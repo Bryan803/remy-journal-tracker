@@ -3,7 +3,15 @@
 import { useState, useCallback } from 'react';
 import Calendar from 'react-calendar';
 import { useRouter } from 'next/navigation';
-import { format, startOfMonth, endOfMonth, subDays, addDays } from 'date-fns';
+import {
+  format,
+  startOfDay,
+  startOfMonth,
+  endOfMonth,
+  subDays,
+  addDays,
+  isAfter,
+} from 'date-fns';
 import { calculateCompletionPercentage } from '@/lib/habits/scheduling';
 import './calendar.css';
 import type { Habit, HabitCompletion } from '@/types/database';
@@ -69,28 +77,24 @@ export function HabitCalendar({
     if (view !== 'month') return '';
 
     const percentage = calculateCompletionPercentage(habits, completions, date);
-    const baseClasses = 'relative transition-colors duration-200';
+    const baseClasses = 'habit-calendar__day';
+    const today = startOfDay(new Date());
+
+    if (isAfter(startOfDay(date), today)) {
+      return `${baseClasses} habit-calendar__day--future`;
+    }
 
     if (percentage === null) {
-      return baseClasses;
+      return `${baseClasses} habit-calendar__day--rest`;
     }
 
     if (percentage === 100) {
-      return `${baseClasses} !bg-green-500 !text-white hover:!bg-green-600`;
-    }
-    if (percentage >= 75) {
-      return `${baseClasses} !bg-lime-500 !text-white hover:!bg-lime-600`;
-    }
-    if (percentage >= 50) {
-      return `${baseClasses} !bg-yellow-500 !text-gray-900 hover:!bg-yellow-600`;
-    }
-    if (percentage >= 25) {
-      return `${baseClasses} !bg-orange-500 !text-white hover:!bg-orange-600`;
+      return `${baseClasses} habit-calendar__day--complete`;
     }
     if (percentage > 0) {
-      return `${baseClasses} !bg-red-500 !text-white hover:!bg-red-600`;
+      return `${baseClasses} habit-calendar__day--progress`;
     }
-    return `${baseClasses} !bg-gray-500 !text-white hover:!bg-gray-600`;
+    return `${baseClasses} habit-calendar__day--missed`;
   };
 
   const getTileContent = ({ date, view }: { date: Date; view: string }) => {
@@ -126,13 +130,11 @@ export function HabitCalendar({
         calendarType="iso8601"
         className={`w-full border-0 ${isLoading ? 'opacity-70' : ''}`}
       />
-      <div className="mt-4 flex flex-wrap gap-3 justify-center text-xs">
-        <LegendItem color="bg-green-500" label="100%" />
-        <LegendItem color="bg-lime-500" label="75%+" />
-        <LegendItem color="bg-yellow-500" label="50%+" />
-        <LegendItem color="bg-orange-500" label="25%+" />
-        <LegendItem color="bg-red-500" label="<25%" />
-        <LegendItem color="bg-gray-500" label="0%" />
+      <div className="mt-5 flex flex-wrap gap-x-4 gap-y-2 text-xs text-[var(--muted-foreground)]">
+        <LegendItem color="bg-[#73a98d]" label="Complete" />
+        <LegendItem color="bg-[#e7bf76]" label="In progress" />
+        <LegendItem color="bg-[#e7dfd5]" label="Not done" />
+        <LegendItem color="bg-[#d9d4c8]" label="Upcoming" />
       </div>
     </div>
   );
@@ -142,7 +144,7 @@ function LegendItem({ color, label }: { color: string; label: string }) {
   return (
     <div className="flex items-center gap-1.5">
       <div className={`w-3 h-3 rounded ${color}`} />
-      <span className="text-gray-600 dark:text-gray-400">{label}</span>
+      <span>{label}</span>
     </div>
   );
 }

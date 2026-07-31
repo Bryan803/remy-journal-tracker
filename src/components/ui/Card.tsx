@@ -21,11 +21,11 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
       <div
         ref={ref}
         className={`
-          bg-white dark:bg-gray-800
-          border border-gray-200 dark:border-gray-700
-          rounded-xl shadow-sm
+          bg-[var(--card)] text-[var(--card-foreground)]
+          border border-[var(--border)]
+          rounded-2xl shadow-[0_10px_30px_rgb(48_61_52_/_0.06)]
           ${paddingStyles[padding]}
-          ${hover ? 'hover:shadow-md hover:border-gray-300 dark:hover:border-gray-600 transition-shadow duration-200' : ''}
+          ${hover ? 'hover:-translate-y-0.5 hover:shadow-[0_14px_36px_rgb(48_61_52_/_0.12)] hover:border-[#c9d8ca] dark:hover:border-[#536b5a] transition-all duration-200' : ''}
           ${className}
         `}
         {...props}
@@ -45,7 +45,7 @@ export const CardHeader = forwardRef<HTMLDivElement, CardHeaderProps>(
     return (
       <div
         ref={ref}
-        className={`flex items-center justify-between pb-4 border-b border-gray-200 dark:border-gray-700 ${className}`}
+        className={`flex items-center justify-between pb-4 border-b border-[var(--border)] ${className}`}
         {...props}
       >
         {children}
@@ -63,7 +63,7 @@ export const CardTitle = forwardRef<HTMLHeadingElement, CardTitleProps>(
     return (
       <h3
         ref={ref}
-        className={`text-lg font-semibold text-gray-900 dark:text-white ${className}`}
+        className={`text-lg font-semibold text-[var(--card-foreground)] ${className}`}
         {...props}
       >
         {children}

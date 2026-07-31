@@ -14,11 +14,11 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variantStyles: Record<ButtonVariant, string> = {
   primary:
-    'bg-green-600 text-white hover:bg-green-700 focus:ring-green-500 dark:bg-green-600 dark:hover:bg-green-700',
+    'bg-[#356859] text-white hover:bg-[#294f43] focus:ring-[#6c9a8b] dark:bg-[#78a897] dark:hover:bg-[#629181]',
   secondary:
-    'bg-gray-100 text-gray-900 hover:bg-gray-200 focus:ring-gray-500 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600',
+    'bg-[#ece8de] text-[#34443a] hover:bg-[#e1dacd] focus:ring-[#a8bbaa] dark:bg-[#303a32] dark:text-[#e7eee6] dark:hover:bg-[#3b473e]',
   ghost:
-    'bg-transparent text-gray-700 hover:bg-gray-100 focus:ring-gray-500 dark:text-gray-300 dark:hover:bg-gray-800',
+    'bg-transparent text-[#476457] hover:bg-[#e8efe7] focus:ring-[#8fb2a0] dark:text-[#b9d3c2] dark:hover:bg-[#2b362e]',
   danger:
     'bg-red-600 text-white hover:bg-red-700 focus:ring-red-500 dark:bg-red-600 dark:hover:bg-red-700',
 };
@@ -49,7 +49,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         disabled={disabled || isLoading}
         className={`
           inline-flex items-center justify-center gap-2
-          font-medium rounded-lg
+          font-medium rounded-xl
           transition-colors duration-200
           focus:outline-none focus:ring-2 focus:ring-offset-2
           disabled:opacity-50 disabled:cursor-not-allowed

@@ -1,0 +1,192 @@
+'use client';
+
+import { useCallback, useMemo } from 'react';
+import Link from 'next/link';
+import { format } from 'date-fns';
+import { useRouter } from 'next/navigation';
+import { HabitCalendar } from '@/components/calendar';
+import { TodayHabitList } from '@/components/habits';
+import { TodayJournalLink } from '@/components/journal';
+import { Card } from '@/components/ui';
+import { getCompletionsForDateRange } from '@/lib/habits/completions';
+import { getHabitsDueOnDate } from '@/lib/habits/scheduling';
+import type { Category, Habit, HabitCompletion } from '@/types/database';
+
+type HabitWithCategory = Habit & { categories: Category | null };
+
+interface HomeDashboardProps {
+  userId: string;
+  habits: HabitWithCategory[];
+  initialCompletions: HabitCompletion[];
+  hasJournalEntry: boolean;
+}
+
+export function HomeDashboard({
+  userId,
+  habits,
+  initialCompletions,
+  hasJournalEntry,
+}: HomeDashboardProps) {
+  const router = useRouter();
+  const today = useMemo(() => new Date(), []);
+  const todayKey = format(today, 'yyyy-MM-dd');
+  const dueToday = useMemo(
+    () => getHabitsDueOnDate(habits, today),
+    [habits, today]
+  );
+  const completedToday = useMemo(() => {
+    const completedIds = new Set(
+      initialCompletions
+        .filter(
+          (completion) =>
+            completion.completed_date === todayKey && completion.completed
+        )
+        .map((completion) => completion.habit_id)
+    );
+    return dueToday.filter((habit) => completedIds.has(habit.id)).length;
+  }, [dueToday, initialCompletions, todayKey]);
+
+  const fetchCompletions = useCallback(
+    async (startDate: Date, endDate: Date) => {
+      const result = await getCompletionsForDateRange(
+        userId,
+        startDate,
+        endDate
+      );
+      if (result.error) {
+        throw new Error(result.error.message);
+      }
+      return result.data ?? [];
+    },
+    [userId]
+  );
+
+  const completionLabel =
+    dueToday.length === 0
+      ? 'A slow day, by design'
+      : `${completedToday} of ${dueToday.length} habits complete`;
+
+  return (
+    <div className="mx-auto w-full max-w-6xl px-1 py-3 sm:px-2 sm:py-6">
+      <section className="relative overflow-hidden rounded-3xl bg-[#355e51] px-6 py-8 text-white shadow-[0_18px_45px_rgb(43_80_67_/_0.22)] sm:px-9 sm:py-10">
+        <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-[#9bc7b4]/25 blur-2xl" />
+        <div className="absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-[#e7bf76]/15 blur-2xl" />
+        <div className="relative flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="mb-3 text-sm font-medium tracking-[0.16em] text-[#d4e7dc] uppercase">
+              {format(today, 'EEEE, MMMM d')}
+            </p>
+            <h2 className="max-w-xl text-3xl font-semibold sm:text-4xl">
+              Make a little room for yourself today.
+            </h2>
+            <p className="mt-3 text-sm text-[#d8e8df] sm:text-base">
+              {completionLabel}
+            </p>
+          </div>
+          <TodayJournalLink className="inline-flex w-fit items-center gap-2 rounded-xl bg-[#fffaf1] px-4 py-2.5 text-sm font-semibold text-[#315648] shadow-sm transition-transform hover:-translate-y-0.5 hover:bg-white">
+            <PencilIcon className="h-4 w-4" />
+            {hasJournalEntry ? 'Continue writing' : 'Write today'}
+          </TodayJournalLink>
+        </div>
+      </section>
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(20rem,0.9fr)]">
+        <Card padding="lg" className="overflow-hidden">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium text-[#6c8777]">Monthly rhythm</p>
+              <h1 className="mt-1 text-2xl font-semibold text-[var(--card-foreground)]">
+                Your month at a glance
+              </h1>
+            </div>
+            <Link
+              href={`/day/${todayKey}`}
+              className="text-sm font-semibold text-[#477760] transition-colors hover:text-[#294f43] dark:text-[#9bc7b4] dark:hover:text-[#d6ecdf]"
+            >
+              Open today
+            </Link>
+          </div>
+          <HabitCalendar
+            habits={habits}
+            initialCompletions={initialCompletions}
+            onFetchCompletions={fetchCompletions}
+          />
+        </Card>
+
+        <div className="space-y-6">
+          <Card padding="lg" className="relative overflow-hidden">
+            <div className="absolute right-0 top-0 h-24 w-24 rounded-full bg-[#e4f0e5] blur-xl dark:bg-[#355e51]/40" />
+            <div className="relative">
+              <div className="mb-5 flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-[#6c8777]">Today</p>
+                  <h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">
+                    Keep your promises small
+                  </h2>
+                </div>
+                <span className="rounded-full bg-[#e5f0e8] px-3 py-1 text-xs font-semibold text-[#477760] dark:bg-[#335544] dark:text-[#c7e4d1]">
+                  {dueToday.length === 0
+                    ? 'Open day'
+                    : `${completedToday}/${dueToday.length}`}
+                </span>
+              </div>
+              <TodayHabitList
+                habits={habits}
+                completions={initialCompletions}
+                date={today}
+                userId={userId}
+                onUpdate={() => router.refresh()}
+              />
+            </div>
+          </Card>
+
+          <Card padding="lg" className="bg-[#fbf6ed] dark:bg-[#273127]">
+            <div className="flex items-start gap-4">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#ead6ae] text-[#765e27] dark:bg-[#594b2c] dark:text-[#f3dc9f]">
+                <BookIcon className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-sm font-medium text-[#806d49] dark:text-[#d9c48b]">
+                  A page for later
+                </p>
+                <p className="mt-1 text-sm leading-6 text-[#5c665c] dark:text-[#c0cdc2]">
+                  Capture a thought before it disappears. Even one sentence is
+                  enough.
+                </p>
+                <TodayJournalLink className="mt-3 inline-flex text-sm font-semibold text-[#476f5b] hover:text-[#294f43] dark:text-[#a8cfb6] dark:hover:text-[#d8ecdc]">
+                  Open today&apos;s journal <span aria-hidden="true">→</span>
+                </TodayJournalLink>
+              </div>
+            </div>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PencilIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={2}
+        d="m16.862 4.487 1.65-1.65a2.12 2.12 0 0 1 3 3l-1.65 1.65M16.862 4.487 8.25 13.1m8.612-8.613 3 3M8.25 13.1l-4.1 1.1 1.1-4.1m3 3 8.612 8.613"
+      />
+    </svg>
+  );
+}
+
+function BookIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={1.8}
+        d="M4.5 5.25A2.25 2.25 0 0 1 6.75 3h10.5a2.25 2.25 0 0 1 2.25 2.25v13.5A2.25 2.25 0 0 1 17.25 21H6.75a2.25 2.25 0 0 1-2.25-2.25V5.25Zm3 1.5h9"
+      />
+    </svg>
+  );
+}

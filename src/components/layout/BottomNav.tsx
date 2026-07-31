@@ -20,18 +20,18 @@ export function BottomNav() {
   };
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-800 md:hidden">
-      <div className="flex items-center justify-around h-16">
+    <nav className="fixed bottom-0 left-0 right-0 z-40 border-t border-[var(--border)] bg-[color:color-mix(in_srgb,var(--card)_92%,transparent)] pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
+      <div className="flex h-16 items-center justify-around">
         {navItems.map((item) => {
           const active = isActive(item.href);
           return (
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center justify-center w-full h-full gap-1 transition-colors ${
+              className={`flex h-full w-full flex-col items-center justify-center gap-1 transition-colors ${
                 active
-                  ? 'text-green-600 dark:text-green-500'
-                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                  ? 'text-[#356859] dark:text-[#a8cfb6]'
+                  : 'text-[var(--muted-foreground)] hover:text-[#356859] dark:hover:text-[#d2e4d7]'
               }`}
             >
               <item.icon className="w-6 h-6" />

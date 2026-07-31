@@ -20,27 +20,27 @@ export function Sidebar() {
   };
 
   return (
-    <aside className="hidden md:flex md:flex-col md:w-64 bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 h-screen sticky top-0">
-      <div className="flex items-center gap-2 h-14 px-6 border-b border-gray-200 dark:border-gray-800">
-        <div className="w-8 h-8 bg-green-600 rounded-lg flex items-center justify-center">
+    <aside className="hidden h-screen w-64 shrink-0 sticky top-0 border-r border-[var(--border)] bg-[var(--card)] md:flex md:flex-col">
+      <div className="flex h-16 items-center gap-2.5 border-b border-[var(--border)] px-6">
+        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#356859] shadow-sm dark:bg-[#78a897]">
           <span className="text-white font-bold text-lg">R</span>
         </div>
-        <span className="text-xl font-bold text-gray-900 dark:text-white">
+        <span className="text-xl font-bold tracking-tight text-[var(--foreground)]">
           Remy
         </span>
       </div>
 
-      <nav className="flex-1 px-3 py-4 space-y-1">
+      <nav className="flex-1 space-y-1.5 px-3 py-5">
         {navItems.map((item) => {
           const active = isActive(item.href);
           return (
             <Link
               key={item.href}
               href={item.href}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
+              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 transition-all ${
                 active
-                  ? 'bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-500'
-                  : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800'
+                  ? 'bg-[#e5f0e8] text-[#356859] shadow-sm dark:bg-[#2e4738] dark:text-[#b9ddc6]'
+                  : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[#3f6654] dark:hover:text-[#c7e2d1]'
               }`}
             >
               <item.icon className="w-5 h-5" />
@@ -50,8 +50,8 @@ export function Sidebar() {
         })}
       </nav>
 
-      <div className="p-4 border-t border-gray-200 dark:border-gray-800">
-        <p className="text-xs text-gray-500 dark:text-gray-400 text-center">
+      <div className="border-t border-[var(--border)] p-4">
+        <p className="text-center text-xs text-[var(--muted-foreground)]">
           Remy v0.1.0
         </p>
       </div>

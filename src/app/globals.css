@@ -1,33 +1,33 @@
 @import 'tailwindcss';
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-  --card: #ffffff;
-  --card-foreground: #171717;
-  --primary: #16a34a;
+  --background: #f6f3ed;
+  --foreground: #29342d;
+  --card: #fffdf9;
+  --card-foreground: #29342d;
+  --primary: #356859;
   --primary-foreground: #ffffff;
-  --secondary: #f3f4f6;
-  --secondary-foreground: #1f2937;
-  --muted: #f9fafb;
-  --muted-foreground: #6b7280;
-  --border: #e5e7eb;
-  --ring: #16a34a;
+  --secondary: #ece8de;
+  --secondary-foreground: #3f4d43;
+  --muted: #f2eee6;
+  --muted-foreground: #718076;
+  --border: #e4ddd1;
+  --ring: #6c9a8b;
 }
 
 .dark {
-  --background: #0a0a0a;
-  --foreground: #ededed;
-  --card: #1f2937;
-  --card-foreground: #f9fafb;
-  --primary: #22c55e;
+  --background: #171b18;
+  --foreground: #edf2ec;
+  --card: #222a24;
+  --card-foreground: #edf2ec;
+  --primary: #78a897;
   --primary-foreground: #ffffff;
-  --secondary: #374151;
-  --secondary-foreground: #f3f4f6;
-  --muted: #1f2937;
-  --muted-foreground: #9ca3af;
-  --border: #374151;
-  --ring: #22c55e;
+  --secondary: #303a32;
+  --secondary-foreground: #e5ece4;
+  --muted: #283129;
+  --muted-foreground: #aab7ad;
+  --border: #3d493f;
+  --ring: #9bc7b4;
 }
 
 html {
@@ -36,7 +36,9 @@ html {
 
 body {
   color: var(--foreground);
-  background: var(--background);
+  background:
+    radial-gradient(circle at top right, rgb(205 226 211 / 35%), transparent 28rem),
+    var(--background);
   font-family:
     system-ui,
     -apple-system,
@@ -50,6 +52,12 @@ body {
     'Helvetica Neue',
     sans-serif;
   min-height: 100vh;
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.025em;
 }
 
 * {

@@ -19,15 +19,15 @@ export function Header() {
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800">
-      <div className="flex items-center justify-between h-14 px-4 md:px-6">
+    <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[color:color-mix(in_srgb,var(--background)_88%,transparent)] backdrop-blur-xl">
+      <div className="flex h-16 items-center justify-between px-4 md:px-7">
         <div className="flex items-center gap-3">
           <Link href="/" className="flex items-center gap-2 md:hidden">
-            <span className="text-xl font-bold text-green-600 dark:text-green-500">
+            <span className="text-xl font-bold text-[#356859] dark:text-[#9bc7b4]">
               R
             </span>
           </Link>
-          <h1 className="text-lg font-semibold text-gray-900 dark:text-white">
+          <h1 className="text-lg font-semibold tracking-tight text-[var(--foreground)]">
             {getPageTitle()}
           </h1>
         </div>
