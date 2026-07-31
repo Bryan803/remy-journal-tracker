@@ -7,6 +7,7 @@ import { format, parseISO } from 'date-fns';
 import type { JournalEntry, JournalAttachment } from '@/types/database';
 import {
   upsertJournalEntry,
+  deleteJournalEntry,
   addAttachment as addJournalAttachment,
 } from '@/actions/journal';
 import { AttachmentGrid } from './AttachmentGrid';
@@ -36,6 +37,7 @@ export function JournalEditor({
   initialAttachments = [],
 }: JournalEditorProps) {
   const [content, setContent] = useState(initialEntry?.content_markdown ?? '');
+  const [isPrivate, setIsPrivate] = useState(initialEntry?.is_private ?? false);
   const [entry, setEntry] = useState<JournalEntry | null>(
     initialEntry ?? null
   );
@@ -59,11 +61,28 @@ export function JournalEditor({
     ): Promise<boolean> => {
       setIsSaving(true);
       try {
-        const result = await upsertJournalEntry(
-          userId,
-          date,
-          contentToSave || null
-        );
+        const isEmptyEntry =
+          contentToSave.trim().length === 0 &&
+          attachments.length === 0 &&
+          pendingUploads.length === 0;
+
+        if (isEmptyEntry) {
+          if (entry) {
+            const deleteResult = await deleteJournalEntry(entry.id);
+            if (deleteResult.error) {
+              addToast('Failed to remove empty entry', 'error');
+              return false;
+            }
+            setEntry(null);
+            setLastSaved(new Date());
+          }
+          setHasUnsavedChanges(false);
+          return true;
+        }
+
+        const result = isPrivate
+          ? await upsertJournalEntry(userId, date, contentToSave || null, true)
+          : await upsertJournalEntry(userId, date, contentToSave || null);
 
         if (result.error) {
           addToast('Failed to save entry', 'error');
@@ -123,7 +142,7 @@ export function JournalEditor({
         setIsSaving(false);
       }
     },
-    [userId, date, pendingUploads, addToast]
+    [userId, date, entry, attachments.length, pendingUploads, addToast, isPrivate]
   );
 
   const handleContentChange = useCallback(
@@ -179,13 +198,20 @@ export function JournalEditor({
     clearPendingAutosave();
 
     const needsSave =
-      !entry || hasUnsavedChanges || pendingUploads.length > 0;
+      !entry ||
+      hasUnsavedChanges ||
+      pendingUploads.length > 0 ||
+      (content.trim().length === 0 && attachments.length === 0);
     if (needsSave) {
       const saved = await saveEntry(content);
       if (!saved) return;
     }
 
-    router.push(`/journal/${date}`);
+    if (content.trim().length === 0 && attachments.length === 0) {
+      router.push('/journal');
+    } else {
+      router.push(`/journal/${date}`);
+    }
     router.refresh();
   };
 
@@ -257,6 +283,11 @@ export function JournalEditor({
           }}
         />
       </div>
+
+      <label className="flex items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-sm">
+        <input type="checkbox" checked={isPrivate} onChange={(event) => { setIsPrivate(event.target.checked); setHasUnsavedChanges(true); }} className="mt-1" />
+        <span><span className="font-medium">Private entry</span><span className="mt-1 block text-[var(--muted-foreground)]">Private entries do not appear in previews or search while locked. Set up a PIN in <a href="/private" className="underline">Private</a> first.</span></span>
+      </label>
 
       <AttachmentGrid
         entryId={entry?.id ?? null}

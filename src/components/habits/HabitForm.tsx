@@ -24,6 +24,7 @@ interface HabitFormProps {
     schedule_type: ScheduleType;
     schedule_config: ScheduleConfig;
     category_id: string | null;
+    is_private?: boolean;
   };
   categories: Category[];
   onSuccess?: () => void;
@@ -104,6 +105,7 @@ export function HabitForm({
       new Date().toISOString().split('T')[0]
   );
   const [categoryId, setCategoryId] = useState(habit?.category_id ?? '');
+  const [isPrivate, setIsPrivate] = useState(habit?.is_private ?? false);
   const [availableCategories, setAvailableCategories] = useState(categories);
   const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [isCreatingCategory, setIsCreatingCategory] = useState(false);
@@ -156,6 +158,7 @@ export function HabitForm({
           schedule_type: scheduleType,
           schedule_config: getScheduleConfig(),
           category_id: categoryId || undefined,
+          is_private: isPrivate,
         };
 
         let result;
@@ -351,6 +354,13 @@ export function HabitForm({
             </Button>
           </div>
         )}
+      </div>
+
+      <div>
+        <label className="flex items-start gap-3 rounded-xl border border-[var(--border)] p-3">
+          <input type="checkbox" checked={isPrivate} onChange={(event) => setIsPrivate(event.target.checked)} className="mt-1" />
+          <span><span className="block text-sm font-medium">Private habit</span><span className="mt-1 block text-sm text-[var(--muted-foreground)]">Private habits stay out of Home and statistics while locked. Set up a PIN in <a href="/private" className="underline">Private</a> first.</span></span>
+        </label>
       </div>
 
       <div>

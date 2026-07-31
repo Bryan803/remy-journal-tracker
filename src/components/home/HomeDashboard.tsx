@@ -10,7 +10,7 @@ import { TodayJournalLink } from '@/components/journal';
 import { Card } from '@/components/ui';
 import { getCompletionsForDateRange } from '@/lib/habits/completions';
 import { getHabitsDueOnDate } from '@/lib/habits/scheduling';
-import type { Category, Habit, HabitCompletion } from '@/types/database';
+import type { Category, Habit, HabitCompletion, Note } from '@/types/database';
 
 type HabitWithCategory = Habit & { categories: Category | null };
 
@@ -19,6 +19,7 @@ interface HomeDashboardProps {
   habits: HabitWithCategory[];
   initialCompletions: HabitCompletion[];
   hasJournalEntry: boolean;
+  reminders: Note[];
 }
 
 export function HomeDashboard({
@@ -26,6 +27,7 @@ export function HomeDashboard({
   habits,
   initialCompletions,
   hasJournalEntry,
+  reminders,
 }: HomeDashboardProps) {
   const router = useRouter();
   const today = useMemo(() => new Date(), []);
@@ -114,6 +116,7 @@ export function HomeDashboard({
         </Card>
 
         <div className="space-y-6">
+          {reminders.length > 0 && <Card padding="lg"><p className="text-sm font-medium text-[#806d49]">Reminders</p><h2 className="mt-1 text-xl font-semibold">Keep in mind</h2><div className="mt-4 space-y-3">{reminders.slice(0, 5).map((reminder) => <Link key={reminder.id} href="/notes" className="block rounded-xl bg-[var(--secondary)] p-3"><p className="font-medium">{reminder.title}</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">{reminder.reminder_at && new Date(reminder.reminder_at).toLocaleString()}</p></Link>)}</div></Card>}
           <Card padding="lg" className="relative overflow-hidden">
             <div className="absolute right-0 top-0 h-24 w-24 rounded-full bg-[#e4f0e5] blur-xl dark:bg-[#355e51]/40" />
             <div className="relative">

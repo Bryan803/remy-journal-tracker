@@ -1,10 +1,18 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import SettingsPage from '@/app/settings/page';
 
+vi.mock('@/actions/privacy', () => ({
+  getPrivacySettings: async () => ({ data: { hasPin: false, duration: 15 } }),
+}));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
+}));
+
 describe('SettingsPage', () => {
-  it('links to Data Management', () => {
-    render(<SettingsPage />);
+  it('links to Data Management', async () => {
+    render(await SettingsPage());
 
     expect(screen.getByRole('link', { name: /data management/i })).toHaveAttribute(
       'href',

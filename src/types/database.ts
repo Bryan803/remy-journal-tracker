@@ -3,6 +3,7 @@ export type HabitType = 'yes_no' | 'count' | 'timed' | 'input';
 export type ScheduleType = 'daily' | 'specific_days' | 'times_per_week' | 'every_x_days';
 
 export type AttachmentType = 'image' | 'link';
+export type NoteType = 'regular' | 'reminder';
 
 export interface SpecificDaysConfig {
   days: number[];
@@ -52,6 +53,7 @@ export interface Habit {
   schedule_type: ScheduleType;
   schedule_config: ScheduleConfig;
   is_active: boolean;
+  is_private?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -72,6 +74,7 @@ export interface JournalEntry {
   user_id: string;
   entry_date: string;
   content_markdown: string | null;
+  is_private?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -86,6 +89,29 @@ export interface JournalAttachment {
   created_at: string;
 }
 
+export interface Note {
+  id: string;
+  user_id: string;
+  title: string;
+  body: string;
+  type: NoteType;
+  reminder_at: string | null;
+  is_pinned: boolean;
+  is_completed: boolean;
+  is_dismissed: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PrivacySettings {
+  user_id: string;
+  pin_hash: string | null;
+  unlock_duration_minutes: number;
+  failed_attempts: number;
+  locked_until: string | null;
+  updated_at: string;
+}
+
 export interface HabitWithCategory extends Habit {
   category: Category | null;
 }
@@ -96,6 +122,10 @@ export interface HabitWithCompletions extends Habit {
 
 export interface JournalEntryWithAttachments extends JournalEntry {
   attachments: JournalAttachment[];
+}
+
+export interface JournalListItem extends JournalEntry {
+  journal_attachments?: Pick<JournalAttachment, 'id'>[];
 }
 
 export interface Database {
@@ -151,11 +181,22 @@ export interface Database {
         };
         Update: Partial<Omit<JournalAttachment, 'id' | 'entry_id' | 'created_at'>>;
       };
+      notes: {
+        Row: Note;
+        Insert: Omit<Note, 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
+        Update: Partial<Omit<Note, 'id' | 'user_id' | 'created_at'>>;
+      };
+      privacy_settings: {
+        Row: PrivacySettings;
+        Insert: Omit<PrivacySettings, 'updated_at'> & { updated_at?: string };
+        Update: Partial<Omit<PrivacySettings, 'user_id'>>;
+      };
     };
     Enums: {
       habit_type: HabitType;
       schedule_type: ScheduleType;
       attachment_type: AttachmentType;
+      note_type: NoteType;
     };
   };
 }

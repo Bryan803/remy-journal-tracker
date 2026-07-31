@@ -7,6 +7,7 @@ const navItems = [
   { href: '/', label: 'Home', icon: HomeIcon },
   { href: '/habits', label: 'Habits', icon: CheckCircleIcon },
   { href: '/journal', label: 'Journal', icon: BookOpenIcon },
+  { href: '/notes', label: 'Notes', icon: BookOpenIcon },
   { href: '/stats', label: 'Stats', icon: ChartBarIcon },
   { href: '/settings', label: 'Settings', icon: CogIcon },
 ];

@@ -1,8 +1,7 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
-import type { Database } from '@/types/database';
-import type { AttachmentType } from '@/types/database';
+import type { AttachmentType, Database, JournalListItem } from '@/types/database';
 
 type JournalEntryInsert =
   Database['public']['Tables']['journal_entries']['Insert'];
@@ -18,8 +17,15 @@ interface JournalEntryResult {
 }
 
 interface JournalEntriesResult {
-  data: JournalEntryRow[] | null;
+  data: JournalListItem[] | null;
   error: Error | null;
+}
+
+export type JournalSort = 'newest' | 'oldest' | 'recently_edited';
+
+export interface JournalEntriesQuery {
+  search?: string;
+  sort?: JournalSort;
 }
 
 interface AttachmentResult {
@@ -59,7 +65,8 @@ export async function getJournalEntry(
 export async function upsertJournalEntry(
   userId: string,
   date: string,
-  content: string | null
+  content: string | null,
+  isPrivate: boolean = false
 ): Promise<JournalEntryResult> {
   const supabase = await createClient();
 
@@ -76,6 +83,7 @@ export async function upsertJournalEntry(
     user_id: userId,
     entry_date: date,
     content_markdown: content,
+    is_private: isPrivate,
   };
 
   const { data, error } = await (supabase as any)
@@ -93,7 +101,8 @@ export async function upsertJournalEntry(
 export async function getJournalEntries(
   userId: string,
   limit: number = 30,
-  offset: number = 0
+  offset: number = 0,
+  query: JournalEntriesQuery = {}
 ): Promise<JournalEntriesResult> {
   const supabase = await createClient();
 
@@ -106,14 +115,22 @@ export async function getJournalEntries(
     return { data: null, error: new Error('Unauthorized') };
   }
 
-  const { data, error } = await supabase
+  let request = (supabase as any)
     .from('journal_entries')
-    .select('*')
-    .eq('user_id', userId)
-    .order('entry_date', { ascending: false })
+    .select('*, journal_attachments(id)')
+    .eq('user_id', userId);
+
+  if (query.search?.trim()) {
+    request = request.ilike('content_markdown', `%${query.search.trim()}%`);
+  }
+
+  const { data, error } = await request
+    .order(query.sort === 'recently_edited' ? 'updated_at' : 'entry_date', {
+      ascending: query.sort === 'oldest',
+    })
     .range(offset, offset + limit - 1);
 
-  return { data, error };
+  return { data: data as JournalListItem[] | null, error };
 }
 
 export async function deleteJournalEntry(id: string): Promise<DeleteResult> {
@@ -131,7 +148,8 @@ export async function deleteJournalEntry(id: string): Promise<DeleteResult> {
   const { error } = await supabase
     .from('journal_entries')
     .delete()
-    .eq('id', id);
+    .eq('id', id)
+    .eq('user_id', user.id);
 
   return { error };
 }
