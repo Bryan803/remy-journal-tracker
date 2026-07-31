@@ -52,6 +52,16 @@ Use a dedicated test account.
 - Run Lighthouse with the mobile preset in authenticated and unauthenticated
   sessions.
 
+## Release validation
+
+- Production build: `28edd64`.
+- Quality, public browser, and authenticated browser checks passed before
+  release.
+- Manual production smoke testing was confirmed.
+- Unauthenticated mobile Lighthouse: Performance 100, Accessibility 100, and
+  Best Practices 96.
+- The previous Vercel deployment remains available through Rollback.
+
 ## Monitoring and rollback
 
 - Monitor Vercel function logs and deployment status.
