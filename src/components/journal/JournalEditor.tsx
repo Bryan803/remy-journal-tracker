@@ -52,7 +52,7 @@ export function JournalEditor({
 
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  const formattedDate = format(parseISO(date), 'EEEE, MMMM d, yyyy');
+  const formattedDate = format(parseISO(date), 'EEEE, d MMMM yyyy');
 
   const saveEntry = useCallback(
     async (
@@ -216,17 +216,17 @@ export function JournalEditor({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+          <h1 className="text-2xl font-bold text-[var(--foreground)]">
             {formattedDate}
           </h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+          <p className="mt-1 text-sm text-[var(--muted-foreground)]">
             {lastSaved ? (
-              <>Last saved: {format(lastSaved, 'h:mm a')}</>
+              <>Last saved: {format(lastSaved, 'HH:mm')}</>
             ) : entry ? (
-              <>Last updated: {format(parseISO(entry.updated_at), 'h:mm a')}</>
+              <>Last updated: {format(parseISO(entry.updated_at), 'HH:mm')}</>
             ) : (
               'New entry'
             )}
@@ -269,12 +269,12 @@ export function JournalEditor({
         </div>
       </div>
 
-      <div data-color-mode="auto" className="min-h-[400px]">
+      <div data-color-mode="auto" className="journal-editor min-h-[460px] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-[0_12px_32px_rgb(48_61_52_/_0.06)]">
         <MDEditor
           value={content}
           onChange={handleContentChange}
           preview="live"
-          height={400}
+          height={460}
           visibleDragbar={false}
           hideToolbar={false}
           enableScroll={true}
@@ -303,7 +303,7 @@ export function JournalEditor({
 
 function EditorSkeleton() {
   return (
-    <div className="h-[400px] bg-gray-100 dark:bg-gray-800 rounded-lg animate-pulse flex items-center justify-center">
+    <div className="flex h-[460px] items-center justify-center rounded-2xl bg-[var(--secondary)] animate-pulse">
       <Spinner size="lg" />
     </div>
   );

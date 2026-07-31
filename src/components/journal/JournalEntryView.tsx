@@ -15,9 +15,9 @@ export function JournalEntryView({
 }: JournalEntryViewProps) {
   const formattedDate = format(
     parseISO(entry.entry_date),
-    'EEEE, MMMM d, yyyy'
+    'EEEE, d MMMM yyyy'
   );
-  const updatedAt = format(parseISO(entry.updated_at), 'h:mm a');
+  const updatedAt = format(parseISO(entry.updated_at), 'HH:mm');
 
   return (
     <article className="space-y-8">

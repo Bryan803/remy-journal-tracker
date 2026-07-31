@@ -76,7 +76,7 @@ export function HomeDashboard({
         <div className="relative flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="mb-3 text-sm font-medium tracking-[0.16em] text-[#d4e7dc] uppercase">
-              {format(today, 'EEEE, MMMM d')}
+              {format(today, 'EEEE, d MMMM yyyy')}
             </p>
             <h2 className="max-w-xl text-3xl font-semibold sm:text-4xl">
               Make a little room for yourself today.
@@ -96,7 +96,7 @@ export function HomeDashboard({
         <Card padding="lg" className="overflow-hidden">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
             <div>
-              <p className="text-sm font-medium text-[#6c8777]">Monthly rhythm</p>
+              <p className="text-sm font-medium text-[#6c8777]">Monthly Rhythm</p>
               <h1 className="mt-1 text-2xl font-semibold text-[var(--card-foreground)]">
                 Your month at a glance
               </h1>
@@ -116,7 +116,7 @@ export function HomeDashboard({
         </Card>
 
         <div className="space-y-6">
-          {reminders.length > 0 && <Card padding="lg"><p className="text-sm font-medium text-[#806d49]">Reminders</p><h2 className="mt-1 text-xl font-semibold">Keep in mind</h2><div className="mt-4 space-y-3">{reminders.slice(0, 5).map((reminder) => <Link key={reminder.id} href="/notes" className="block rounded-xl bg-[var(--secondary)] p-3"><p className="font-medium">{reminder.title}</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">{reminder.reminder_at && new Date(reminder.reminder_at).toLocaleString()}</p></Link>)}</div></Card>}
+          {reminders.length > 0 && <Card padding="lg"><p className="text-sm font-medium text-[#806d49] dark:text-[#d9c48b]">Reminders</p><h2 className="mt-1 text-xl font-semibold">Keep in mind</h2><div className="mt-4 space-y-3">{reminders.slice(0, 5).map((reminder) => <Link key={reminder.id} href="/notes" className="block rounded-xl bg-[var(--secondary)] p-3"><p className="font-medium">{reminder.title}</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">{reminder.reminder_at && format(new Date(reminder.reminder_at), 'd MMMM yyyy, HH:mm')}</p></Link>)}</div></Card>}
           <Card padding="lg" className="relative overflow-hidden">
             <div className="absolute right-0 top-0 h-24 w-24 rounded-full bg-[#e4f0e5] blur-xl dark:bg-[#355e51]/40" />
             <div className="relative">

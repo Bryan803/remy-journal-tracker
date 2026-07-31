@@ -9,8 +9,8 @@ const navItems = [
   { href: '/', label: 'Home', icon: HomeIcon },
   { href: '/habits', label: 'Habits', icon: CheckCircleIcon },
   { href: '/journal', label: 'Journal', icon: BookOpenIcon },
-  { href: '/notes', label: 'Notes', icon: BookOpenIcon },
-  { href: '/private', label: 'Private', icon: CogIcon },
+  { href: '/notes', label: 'Notes', icon: NoteIcon },
+  { href: '/private', label: 'Private', icon: UnlockKeyIcon },
   { href: '/stats', label: 'Statistics', icon: ChartBarIcon },
   { href: '/settings', label: 'Settings', icon: CogIcon },
 ];
@@ -57,7 +57,7 @@ export function Sidebar() {
       <div className={`flex h-16 items-center border-b border-[var(--border)] ${collapsed ? 'justify-center px-2' : 'justify-between px-4'}`}>
         <button onClick={toggleCollapsed} className="flex items-center gap-2.5 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#356859] shadow-sm dark:bg-[#78a897]">
-            <span className="text-white font-bold text-lg">R</span>
+            <span className="text-lg font-bold tracking-[-0.08em] text-white">re;</span>
           </div>
           {!collapsed && <span className="text-xl font-bold tracking-tight text-[var(--foreground)]">re;My</span>}
         </button>
@@ -148,6 +148,14 @@ function BookOpenIcon({ className }: { className?: string }) {
       />
     </svg>
   );
+}
+
+function NoteIcon({ className }: { className?: string }) {
+  return <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 3h9l3 3v15H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 3v4h4M8 12h8M8 16h6"/></svg>;
+}
+
+function UnlockKeyIcon({ className }: { className?: string }) {
+  return <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor"><rect x="4" y="10" width="12" height="10" rx="2" strokeWidth={2}/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 10V7a4 4 0 0 1 7.5-2M15 15h5m-2-2v4m-2-2h4"/></svg>;
 }
 
 function ChartBarIcon({ className }: { className?: string }) {

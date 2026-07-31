@@ -17,7 +17,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className="antialiased min-h-screen bg-gray-50 dark:bg-gray-950">
+      <body className="min-h-screen antialiased">
         <ThemeProvider>
           <ToastProvider>
             <div className="flex min-h-screen">
