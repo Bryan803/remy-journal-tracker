@@ -118,7 +118,8 @@ export async function getJournalEntries(
   let request = (supabase as any)
     .from('journal_entries')
     .select('*, journal_attachments(id)')
-    .eq('user_id', userId);
+    .eq('user_id', userId)
+    .eq('is_private', false);
 
   if (query.search?.trim()) {
     request = request.ilike('content_markdown', `%${query.search.trim()}%`);

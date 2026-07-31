@@ -215,3 +215,51 @@ h3 {
 .journal-editor .w-md-editor-text-input {
   caret-color: var(--foreground) !important;
 }
+
+.journal-editor .w-md-editor-text-pre > code,
+.journal-editor .w-md-editor-text-pre .token.content {
+  color: var(--foreground) !important;
+}
+
+.journal-editor .w-md-editor-text-pre .punctuation {
+  color: var(--muted-foreground) !important;
+}
+
+.cozy-form input:not([type='checkbox']):not([type='radio']),
+select,
+.cozy-form textarea {
+  border-color: var(--border) !important;
+  background-color: var(--background) !important;
+  color: var(--foreground) !important;
+  box-shadow: inset 0 1px rgb(255 255 255 / 8%);
+}
+
+.cozy-form input::placeholder,
+.cozy-form textarea::placeholder {
+  color: var(--muted-foreground) !important;
+  opacity: 1;
+}
+
+select {
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted-foreground) 50%), linear-gradient(135deg, var(--muted-foreground) 50%, transparent 50%);
+  background-position: calc(100% - 17px) calc(50% - 2px), calc(100% - 12px) calc(50% - 2px);
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  padding-right: 2.5rem !important;
+}
+
+select option {
+  background: var(--card);
+  color: var(--foreground);
+}
+
+.cozy-form button:not([role='radio']) {
+  box-shadow: 0 3px 10px rgb(48 61 52 / 8%);
+  transition: transform 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.cozy-form button:not([role='radio']):hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgb(48 61 52 / 12%);
+}

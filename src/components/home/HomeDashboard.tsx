@@ -67,6 +67,12 @@ export function HomeDashboard({
     dueToday.length === 0
       ? 'A slow day, by design'
       : `${completedToday} of ${dueToday.length} habits complete`;
+  const welcomeMessage = [
+    'Make a little room for yourself today.',
+    'Small steps still make a day feel like yours.',
+    'A gentle rhythm is enough for today.',
+    'Leave a little space for what matters.',
+  ][today.getDate() % 4];
 
   return (
     <div className="mx-auto w-full max-w-6xl px-1 py-3 sm:px-2 sm:py-6">
@@ -79,7 +85,7 @@ export function HomeDashboard({
               {format(today, 'EEEE, d MMMM yyyy')}
             </p>
             <h2 className="max-w-xl text-3xl font-semibold sm:text-4xl">
-              Make a little room for yourself today.
+              {welcomeMessage}
             </h2>
             <p className="mt-3 text-sm text-[#d8e8df] sm:text-base">
               {completionLabel}
@@ -143,7 +149,7 @@ export function HomeDashboard({
             </div>
           </Card>
 
-          <Card padding="lg" className="bg-[#fbf6ed] dark:bg-[#273127]">
+          <Card padding="lg" className="bg-[#fbf6ed] text-[#29342d] dark:bg-[#273127] dark:text-[#edf2ec]">
             <div className="flex items-start gap-4">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#ead6ae] text-[#765e27] dark:bg-[#594b2c] dark:text-[#f3dc9f]">
                 <BookIcon className="h-5 w-5" />

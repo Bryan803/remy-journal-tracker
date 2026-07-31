@@ -27,24 +27,25 @@ export default async function EditHabitPage({ params }: EditHabitPageProps) {
   const habitData = habit as Habit | null;
 
   if (error || !habitData) notFound();
+  if (habitData.is_private) redirect('/private');
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-8">
+    <div className="cozy-form max-w-2xl mx-auto px-4 py-8">
       <Link
         href={`/habits/${id}`}
-        className="inline-flex min-h-11 items-center text-sm text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+        className="inline-flex min-h-11 items-center text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
       >
         ← Back to habit
       </Link>
       <div className="mt-4 mb-8">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+        <h1 className="text-3xl font-semibold text-[var(--foreground)]">
           Edit Habit
         </h1>
-        <p className="text-gray-500 dark:text-gray-400 mt-1">
+        <p className="mt-1 text-[var(--muted-foreground)]">
           Update the details and schedule for {habitData.name}
         </p>
       </div>
-      <div className="bg-white dark:bg-gray-800 rounded-xl p-4 sm:p-6 shadow-sm border border-gray-200 dark:border-gray-700">
+      <div className="rounded-3xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_16px_42px_rgb(48_61_52_/_0.08)] sm:p-6">
         <HabitForm habit={habitData} categories={categories || []} />
       </div>
     </div>

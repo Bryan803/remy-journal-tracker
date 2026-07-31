@@ -99,6 +99,7 @@ export interface Note {
   is_pinned: boolean;
   is_completed: boolean;
   is_dismissed: boolean;
+  is_private?: boolean;
   created_at: string;
   updated_at: string;
 }

@@ -16,17 +16,17 @@ export default async function NewHabitPage() {
   const { data: categories } = await getCategories();
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-8">
+    <div className="cozy-form max-w-2xl mx-auto px-4 py-8">
       <div className="mb-8">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+        <h1 className="text-3xl font-semibold text-[var(--foreground)]">
           Create New Habit
         </h1>
-        <p className="text-gray-500 dark:text-gray-400 mt-1">
+        <p className="mt-1 text-[var(--muted-foreground)]">
           Set up a new habit to track your progress
         </p>
       </div>
 
-      <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700">
+      <div className="rounded-3xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-[0_16px_42px_rgb(48_61_52_/_0.08)]">
         <HabitForm categories={categories || []} />
       </div>
     </div>

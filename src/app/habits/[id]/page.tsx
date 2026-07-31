@@ -37,6 +37,9 @@ export default async function HabitDetailPage({ params }: PageProps) {
   }
 
   const habitData = habit as HabitWithDetails;
+  if (habitData.is_private) {
+    redirect('/private');
+  }
   const completions = habitData.habit_completions || [];
 
   const endDate = new Date();

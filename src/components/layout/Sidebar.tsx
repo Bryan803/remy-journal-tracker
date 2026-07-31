@@ -57,7 +57,7 @@ export function Sidebar() {
       <div className={`flex h-16 items-center border-b border-[var(--border)] ${collapsed ? 'justify-center px-2' : 'justify-between px-4'}`}>
         <button onClick={toggleCollapsed} className="flex items-center gap-2.5 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#356859] shadow-sm dark:bg-[#78a897]">
-            <span className="text-lg font-bold tracking-[-0.08em] text-white">re;</span>
+            <span className="text-lg font-bold tracking-[-0.04em] text-white">re ;</span>
           </div>
           {!collapsed && <span className="text-xl font-bold tracking-tight text-[var(--foreground)]">re;My</span>}
         </button>

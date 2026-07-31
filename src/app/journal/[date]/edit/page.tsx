@@ -38,6 +38,9 @@ export default async function JournalEditPage({ params }: PageProps) {
   if (entryError) {
     throw new Error(entryError.message);
   }
+  if (entry?.is_private) {
+    redirect('/private');
+  }
 
   const { data: attachments, error: attachmentsError } = entry
     ? await supabase

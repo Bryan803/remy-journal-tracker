@@ -45,6 +45,9 @@ export default async function JournalEntryPage({ params }: PageProps) {
   if (!entry) {
     redirect(`/journal/${date}/edit`);
   }
+  if (entry.is_private) {
+    redirect('/private');
+  }
 
   const { data: attachments } = entry
     ? await supabase

@@ -2,7 +2,6 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { JournalList, TodayJournalLink } from '@/components/journal';
 import type { JournalListItem } from '@/types/database';
-import { isPrivacyUnlocked } from '@/lib/privacy';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +18,7 @@ export default async function JournalPage() {
     .from('journal_entries')
     .select('*, journal_attachments(id)')
     .eq('user_id', userId);
-  if (!(await isPrivacyUnlocked())) entriesQuery = entriesQuery.eq('is_private', false);
+  entriesQuery = entriesQuery.eq('is_private', false);
   const { data: entries } = await entriesQuery.order('entry_date', { ascending: false }).range(0, 9);
   return (
     <div className="mx-auto max-w-5xl px-1 py-3 sm:px-2 sm:py-6">
