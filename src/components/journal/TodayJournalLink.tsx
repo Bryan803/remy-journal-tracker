@@ -16,7 +16,10 @@ export function TodayJournalLink({
   const today = useBrowserToday();
 
   return (
-    <Link href={today ? `/journal/${today}` : '/journal'} className={className}>
+    <Link
+      href={today ? `/journal/${today}/edit` : '/journal'}
+      className={className}
+    >
       {children}
     </Link>
   );

@@ -4,6 +4,15 @@ import { JournalEditor } from '@/components/journal/JournalEditor';
 import { ToastProvider } from '@/components/ui/Toast';
 import { upsertJournalEntry } from '@/actions/journal';
 
+const navigation = vi.hoisted(() => ({
+  push: vi.fn(),
+  refresh: vi.fn(),
+}));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => navigation,
+}));
+
 vi.mock('next/dynamic', () => ({
   default: () =>
     ({
@@ -74,5 +83,79 @@ describe('JournalEditor', () => {
       )
     );
     expect(await screen.findByRole('alert')).toHaveTextContent('Entry saved');
+  });
+
+  it('saves pending changes before returning to reading mode', async () => {
+    vi.mocked(upsertJournalEntry).mockResolvedValue({
+      data: {
+        id: 'entry-1',
+        user_id: 'user-1',
+        entry_date: '2026-07-30',
+        content_markdown: 'Ready to read',
+        created_at: '2026-07-30T00:00:00.000Z',
+        updated_at: '2026-07-30T00:00:00.000Z',
+      },
+      error: null,
+    } as never);
+
+    render(
+      <ToastProvider>
+        <JournalEditor
+          userId="user-1"
+          date="2026-07-30"
+          initialEntry={null}
+        />
+      </ToastProvider>
+    );
+
+    fireEvent.change(
+      screen.getByPlaceholderText('Write your thoughts for today...'),
+      { target: { value: 'Ready to read' } }
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+    await waitFor(() =>
+      expect(upsertJournalEntry).toHaveBeenCalledWith(
+        'user-1',
+        '2026-07-30',
+        'Ready to read'
+      )
+    );
+    await waitFor(() =>
+      expect(navigation.push).toHaveBeenCalledWith('/journal/2026-07-30')
+    );
+    expect(navigation.refresh).toHaveBeenCalled();
+  });
+
+  it('stays in the editor when Done cannot save', async () => {
+    vi.mocked(upsertJournalEntry).mockResolvedValue({
+      data: null,
+      error: new Error('Save failed'),
+    } as never);
+
+    render(
+      <ToastProvider>
+        <JournalEditor
+          userId="user-1"
+          date="2026-07-30"
+          initialEntry={null}
+        />
+      </ToastProvider>
+    );
+
+    fireEvent.change(
+      screen.getByPlaceholderText('Write your thoughts for today...'),
+      { target: { value: 'Do not lose this' } }
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to save entry'
+    );
+    expect(navigation.push).not.toHaveBeenCalled();
+    expect(
+      screen.getByPlaceholderText('Write your thoughts for today...')
+    ).toHaveValue('Do not lose this');
+    expect(screen.getByText('(Unsaved changes)')).toBeInTheDocument();
   });
 });

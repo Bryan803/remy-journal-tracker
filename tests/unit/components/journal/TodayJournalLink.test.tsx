@@ -12,7 +12,7 @@ describe('TodayJournalLink', () => {
     await waitFor(() =>
       expect(screen.getByRole('link', { name: 'Write Today' })).toHaveAttribute(
         'href',
-        `/journal/${format(new Date(), 'yyyy-MM-dd')}`
+        `/journal/${format(new Date(), 'yyyy-MM-dd')}/edit`
       )
     );
   });

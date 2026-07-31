@@ -1,9 +1,12 @@
 import { redirect, notFound } from 'next/navigation';
 import Link from 'next/link';
-import { isValid, parseISO } from 'date-fns';
+import { isMatch } from 'date-fns';
 import { createClient } from '@/lib/supabase/server';
-import { getJournalEntry } from '@/actions/journal';
-import { JournalDateNavigation, JournalEditor } from '@/components/journal';
+import type { JournalEntry } from '@/types/database';
+import {
+  JournalDateNavigation,
+  JournalEntryView,
+} from '@/components/journal';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,8 +17,7 @@ interface PageProps {
 export default async function JournalEntryPage({ params }: PageProps) {
   const { date } = await params;
 
-  const parsedDate = parseISO(date);
-  if (!isValid(parsedDate)) {
+  if (!isMatch(date, 'yyyy-MM-dd')) {
     notFound();
   }
 
@@ -28,7 +30,22 @@ export default async function JournalEntryPage({ params }: PageProps) {
     redirect('/login');
   }
 
-  const { data: entry } = await getJournalEntry(user.id, date);
+  const { data: selectedEntry, error: entryError } = await supabase
+    .from('journal_entries')
+    .select('*')
+    .eq('user_id', user.id)
+    .eq('entry_date', date)
+    .maybeSingle();
+  const entry = selectedEntry as JournalEntry | null;
+
+  if (entryError) {
+    throw new Error(entryError.message);
+  }
+
+  if (!entry) {
+    redirect(`/journal/${date}/edit`);
+  }
+
   const { data: attachments } = entry
     ? await supabase
         .from('journal_attachments')
@@ -51,11 +68,9 @@ export default async function JournalEntryPage({ params }: PageProps) {
         <JournalDateNavigation date={date} />
       </div>
 
-      <JournalEditor
-        userId={user.id}
-        date={date}
-        initialEntry={entry}
-        initialAttachments={attachments ?? []}
+      <JournalEntryView
+        entry={entry}
+        attachments={attachments ?? []}
       />
     </div>
   );
