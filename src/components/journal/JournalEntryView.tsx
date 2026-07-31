@@ -23,27 +23,28 @@ export function JournalEntryView({
     <article className="space-y-8">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+          <p className="text-sm font-medium text-[#92764c]">Journal entry</p>
+          <h1 className="mt-1 text-3xl font-semibold text-[var(--foreground)]">
             {formattedDate}
           </h1>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+          <p className="mt-2 text-sm text-[var(--muted-foreground)]">
             Last updated: {updatedAt}
           </p>
         </div>
         <Link
           href={`/journal/${entry.entry_date}/edit`}
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-green-700"
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#356859] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:-translate-y-0.5 hover:bg-[#294f43] dark:bg-[#78a897] dark:hover:bg-[#629181]"
         >
           <EditIcon className="h-4 w-4" />
           Edit Entry
         </Link>
       </header>
 
-      <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-7">
+      <div className="rounded-3xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-9">
         {entry.content_markdown ? (
           <MarkdownContent source={entry.content_markdown} />
         ) : (
-          <p className="italic text-gray-500 dark:text-gray-400">
+          <p className="italic text-[var(--muted-foreground)]">
             This entry is empty.
           </p>
         )}

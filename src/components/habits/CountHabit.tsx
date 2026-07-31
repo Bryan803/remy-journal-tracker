@@ -67,10 +67,10 @@ export function CountHabit({
   return (
     <div
       data-testid={`habit-count-${habit.id}`}
-      className={`p-4 rounded-lg border transition-all ${
+      className={`rounded-2xl border p-4 transition-all ${
         isCompleted
-          ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800'
-          : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'
+          ? 'border-[#a8cbb3] bg-[#edf6ee] dark:border-[#4d765c] dark:bg-[#263d2d]'
+          : 'border-[var(--border)] bg-[var(--card)]'
       } ${isPending ? 'opacity-70' : ''}`}
     >
       <div className="flex items-center justify-between gap-3">
@@ -82,18 +82,18 @@ export function CountHabit({
                 style={{ backgroundColor: habit.categories.color }}
               />
             )}
-            <span className="font-medium text-gray-900 dark:text-white truncate">
+            <span className="truncate font-medium text-[var(--card-foreground)]">
               {habit.name}
             </span>
             {isCompleted && (
-              <CheckCircleIcon className="w-5 h-5 text-green-600 dark:text-green-500 flex-shrink-0" />
+              <CheckCircleIcon className="h-5 w-5 shrink-0 text-[#4f8a65] dark:text-[#9bc7a9]" />
             )}
           </div>
           <div className="flex items-center gap-2 mt-1">
-            <span className="text-lg font-semibold text-gray-900 dark:text-white">
+            <span className="text-lg font-semibold text-[var(--card-foreground)]">
               {currentValue}
             </span>
-            <span className="text-gray-500 dark:text-gray-400">
+            <span className="text-[var(--muted-foreground)]">
               / {targetValue} {habit.target_unit ?? ''}
             </span>
           </div>
@@ -103,10 +103,10 @@ export function CountHabit({
           <button
             onClick={handleDecrement}
             disabled={isPending || currentValue <= 0}
-            className="p-2 rounded-full bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="rounded-full bg-[var(--secondary)] p-2 transition-colors hover:bg-[#ded8cb] disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-[#445047]"
             aria-label="Decrease count"
           >
-            <MinusIcon className="w-5 h-5 text-gray-700 dark:text-gray-300" />
+            <MinusIcon className="h-5 w-5 text-[var(--muted-foreground)]" />
           </button>
           <button
             onClick={handleIncrement}
@@ -116,17 +116,17 @@ export function CountHabit({
             onTouchStart={handleLongPressStart}
             onTouchEnd={handleLongPressEnd}
             disabled={isPending}
-            className="p-2 rounded-full bg-green-100 dark:bg-green-900/30 hover:bg-green-200 dark:hover:bg-green-900/50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="rounded-full bg-[#e3eee5] p-2 transition-colors hover:bg-[#d4e7d8] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#314a3a] dark:hover:bg-[#3c5c48]"
             aria-label="Increase count (hold for +5)"
           >
-            <PlusIcon className="w-5 h-5 text-green-700 dark:text-green-400" />
+            <PlusIcon className="h-5 w-5 text-[#477760] dark:text-[#b8d8c1]" />
           </button>
         </div>
       </div>
 
-      <div className="mt-3 h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
+      <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#e3e1d9] dark:bg-[#3c473e]">
         <div
-          className="h-full bg-green-500 transition-all duration-300"
+          className="h-full bg-[#6c9a7d] transition-all duration-300"
           style={{ width: `${percentage}%` }}
         />
       </div>

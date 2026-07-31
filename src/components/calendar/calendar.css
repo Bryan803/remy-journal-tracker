@@ -8,28 +8,28 @@
 
 .habit-calendar .react-calendar__navigation {
   display: flex;
-  margin-bottom: 0.5rem;
+  margin-bottom: 1rem;
 }
 
 .habit-calendar .react-calendar__navigation button {
   min-width: 44px;
   background: transparent;
-  font-size: 1rem;
-  font-weight: 600;
+  font-size: 1.05rem;
+  font-weight: 700;
   color: var(--foreground);
   padding: 0.5rem;
-  border-radius: 0.5rem;
+  border-radius: 0.75rem;
   transition: background-color 0.15s;
 }
 
 .habit-calendar .react-calendar__navigation button:enabled:hover,
 .habit-calendar .react-calendar__navigation button:enabled:focus {
-  background-color: rgb(229 231 235);
+  background-color: var(--secondary);
 }
 
 .dark .habit-calendar .react-calendar__navigation button:enabled:hover,
 .dark .habit-calendar .react-calendar__navigation button:enabled:focus {
-  background-color: rgb(55 65 81);
+  background-color: var(--secondary);
 }
 
 .habit-calendar .react-calendar__navigation button:disabled {
@@ -40,15 +40,13 @@
   text-align: center;
   font-size: 0.75rem;
   font-weight: 600;
-  color: rgb(107 114 128);
-}
-
-.dark .habit-calendar .react-calendar__month-view__weekdays {
-  color: rgb(156 163 175);
+  color: var(--muted-foreground);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .habit-calendar .react-calendar__month-view__weekdays__weekday {
-  padding: 0.5rem;
+  padding: 0.5rem 0.25rem;
 }
 
 .habit-calendar .react-calendar__month-view__weekdays__weekday abbr {
@@ -58,33 +56,61 @@
 .habit-calendar .react-calendar__tile {
   aspect-ratio: 1;
   max-width: 100%;
-  padding: 0.5rem;
+  padding: 0.4rem;
   background: transparent;
   text-align: center;
   font-size: 0.875rem;
-  border-radius: 0.5rem;
+  border-radius: 0.85rem;
   color: var(--foreground);
-  transition: all 0.15s;
+  transition: transform 0.15s, background-color 0.15s, color 0.15s;
   position: relative;
 }
 
 .habit-calendar .react-calendar__tile:enabled:hover,
 .habit-calendar .react-calendar__tile:enabled:focus {
-  background-color: rgb(229 231 235);
-}
-
-.dark .habit-calendar .react-calendar__tile:enabled:hover,
-.dark .habit-calendar .react-calendar__tile:enabled:focus {
-  background-color: rgb(55 65 81);
+  transform: translateY(-1px);
 }
 
 .habit-calendar .react-calendar__tile--now {
   font-weight: 700;
 }
 
-.habit-calendar .react-calendar__tile--active {
-  background: rgb(22 163 74) !important;
-  color: white !important;
+.habit-calendar .habit-calendar__day--complete {
+  background: #73a98d !important;
+  color: #fff !important;
+}
+
+.habit-calendar .habit-calendar__day--progress {
+  background: #f1d89e !important;
+  color: #705722 !important;
+}
+
+.habit-calendar .habit-calendar__day--missed {
+  background: #e7dfd5 !important;
+  color: #766b62 !important;
+}
+
+.habit-calendar .habit-calendar__day--rest,
+.habit-calendar .habit-calendar__day--future {
+  color: var(--muted-foreground);
+}
+
+.habit-calendar .habit-calendar__day--future {
+  background: color-mix(in srgb, var(--secondary) 65%, transparent) !important;
+}
+
+.dark .habit-calendar .habit-calendar__day--complete {
+  background: #5e9077 !important;
+}
+
+.dark .habit-calendar .habit-calendar__day--progress {
+  background: #806d42 !important;
+  color: #fff8e7 !important;
+}
+
+.dark .habit-calendar .habit-calendar__day--missed {
+  background: #4a443e !important;
+  color: #eadfd3 !important;
 }
 
 .habit-calendar .react-calendar__month-view__days__day--neighboringMonth {

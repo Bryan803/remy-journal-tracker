@@ -46,22 +46,22 @@ export function YesNoHabit({
   return (
     <div
       data-testid={`habit-yesno-${habit.id}`}
-      className={`flex items-center gap-3 p-4 rounded-lg border transition-all ${
+      className={`flex items-center gap-3 rounded-2xl border p-4 transition-all ${
         isCompleted
-          ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800'
-          : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'
+          ? 'border-[#a8cbb3] bg-[#edf6ee] dark:border-[#4d765c] dark:bg-[#263d2d]'
+          : 'border-[var(--border)] bg-[var(--card)]'
       } ${isPending ? 'opacity-70' : ''}`}
     >
       <button
         onClick={handleToggle}
         disabled={isPending}
-        className="flex-shrink-0 focus:outline-none focus:ring-2 focus:ring-green-500 rounded-full"
+        className="shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-[#8fb2a0]"
         aria-label={isCompleted ? 'Mark as incomplete' : 'Mark as complete'}
       >
         {isCompleted ? (
-          <CheckCircleIcon className="w-7 h-7 text-green-600 dark:text-green-500" />
+          <CheckCircleIcon className="h-7 w-7 text-[#4f8a65] dark:text-[#9bc7a9]" />
         ) : (
-          <CircleIcon className="w-7 h-7 text-gray-400 dark:text-gray-500" />
+          <CircleIcon className="h-7 w-7 text-[#b1bcb1] dark:text-[#718275]" />
         )}
       </button>
       <div className="flex-1 min-w-0">
@@ -75,15 +75,15 @@ export function YesNoHabit({
           <span
             className={`font-medium truncate ${
               isCompleted
-                ? 'line-through text-gray-500 dark:text-gray-400'
-                : 'text-gray-900 dark:text-white'
+                ? 'line-through text-[#7b8b7d] dark:text-[#9cac9e]'
+                : 'text-[var(--card-foreground)]'
             }`}
           >
             {habit.name}
           </span>
         </div>
         {habit.description && (
-          <p className="text-sm text-gray-500 dark:text-gray-400 truncate mt-0.5">
+          <p className="mt-0.5 truncate text-sm text-[var(--muted-foreground)]">
             {habit.description}
           </p>
         )}
