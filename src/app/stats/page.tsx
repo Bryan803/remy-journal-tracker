@@ -1,0 +1,328 @@
+import { redirect } from 'next/navigation';
+import Link from 'next/link';
+import { subDays, format } from 'date-fns';
+import { createClient } from '@/lib/supabase/server';
+import {
+  calculateOverallStats,
+  calculateWeeklyStats,
+  getTopHabits,
+  getHabitsNeedingAttention,
+} from '@/lib/stats';
+import type { Habit, HabitCompletion } from '@/types/database';
+
+export const dynamic = 'force-dynamic';
+
+export default async function StatsPage() {
+  const supabase = await createClient();
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const userId = claimsData?.claims.sub;
+
+  if (!userId) {
+    redirect('/login');
+  }
+
+  const endDate = new Date();
+  const startDate = subDays(endDate, 30);
+
+  const startDateStr = startDate.toISOString().split('T')[0];
+  const endDateStr = endDate.toISOString().split('T')[0];
+  const [habitsResult, completionsResult] = await Promise.all([
+    supabase
+      .from('habits')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('is_active', true)
+      .order('name'),
+    supabase
+      .from('habit_completions')
+      .select(
+        `
+        *,
+        habits!inner (
+          user_id
+        )
+      `
+      )
+      .eq('habits.user_id', userId)
+      .gte('completed_date', startDateStr)
+      .lte('completed_date', endDateStr),
+  ]);
+
+  const habits = (habitsResult.data ?? []) as Habit[];
+  const completions = (completionsResult.data ?? []) as HabitCompletion[];
+
+  const overallStats = calculateOverallStats(
+    habits,
+    completions,
+    startDate,
+    endDate
+  );
+  const weeklyStats = calculateWeeklyStats(habits, completions, endDate);
+  const topHabits = getTopHabits(habits, completions, startDate, endDate, 5);
+  const needsAttention = getHabitsNeedingAttention(
+    habits,
+    completions,
+    startDate,
+    endDate,
+    5
+  );
+
+  return (
+    <div className="max-w-4xl mx-auto px-4 py-8">
+      <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-8">
+        Statistics
+      </h1>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+        <StatCard
+          label="Active Habits"
+          value={overallStats.activeHabits}
+          color="text-blue-600 dark:text-blue-400"
+        />
+        <StatCard
+          label="Overall Rate"
+          value={overallStats.overallCompletionRate}
+          unit="%"
+          color="text-green-600 dark:text-green-400"
+        />
+        <StatCard
+          label="Perfect Days"
+          value={overallStats.currentOverallStreak}
+          unit="streak"
+          color="text-purple-600 dark:text-purple-400"
+        />
+        <StatCard
+          label="Completions"
+          value={overallStats.totalCompletions}
+          unit="30d"
+          color="text-orange-600 dark:text-orange-400"
+        />
+      </div>
+
+      <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 mb-8">
+        <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+          This Week
+        </h2>
+        <div className="grid grid-cols-7 gap-2">
+          {weeklyStats.dailyBreakdown.map((day) => (
+            <div key={day.date} className="text-center">
+              <div className="text-xs text-gray-500 dark:text-gray-400 mb-2">
+                {format(new Date(day.date), 'EEE')}
+              </div>
+              <div
+                className={`w-10 h-10 mx-auto rounded-lg flex items-center justify-center text-sm font-medium ${
+                  day.scheduled === 0
+                    ? 'bg-gray-100 dark:bg-gray-700 text-gray-400'
+                    : day.completionRate === 100
+                      ? 'bg-green-500 text-white'
+                      : day.completionRate >= 50
+                        ? 'bg-yellow-400 text-gray-900'
+                        : 'bg-red-400 text-white'
+                }`}
+              >
+                {day.scheduled > 0 ? `${day.completionRate}%` : '-'}
+              </div>
+              <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                {day.completed}/{day.scheduled}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 flex justify-between text-sm">
+          <span className="text-gray-600 dark:text-gray-400">Week Total</span>
+          <span className="font-medium text-gray-900 dark:text-white">
+            {weeklyStats.totalCompleted}/{weeklyStats.totalScheduled} (
+            {weeklyStats.completionRate}%)
+          </span>
+        </div>
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-8 mb-8">
+        <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700">
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+            Top Performers
+          </h2>
+          {topHabits.length === 0 ? (
+            <p className="text-gray-500 dark:text-gray-400 text-center py-4">
+              No data yet
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {topHabits.map((habit, index) => (
+                <Link
+                  key={habit.habitId}
+                  href={`/habits/${habit.habitId}`}
+                  className="flex items-center justify-between py-2 hover:bg-gray-50 dark:hover:bg-gray-700/50 rounded-lg px-2 -mx-2 transition-colors"
+                >
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${
+                        index === 0
+                          ? 'bg-yellow-400 text-yellow-900'
+                          : index === 1
+                            ? 'bg-gray-300 text-gray-700'
+                            : index === 2
+                              ? 'bg-orange-400 text-orange-900'
+                              : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400'
+                      }`}
+                    >
+                      {index + 1}
+                    </span>
+                    <span className="text-gray-700 dark:text-gray-300">
+                      {habit.habitName}
+                    </span>
+                  </div>
+                  <span className="text-green-600 dark:text-green-400 font-medium">
+                    {habit.completionRate}%
+                  </span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700">
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+            Needs Attention
+          </h2>
+          {needsAttention.length === 0 ? (
+            <p className="text-gray-500 dark:text-gray-400 text-center py-4">
+              No data yet
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {needsAttention.map((habit) => (
+                <Link
+                  key={habit.habitId}
+                  href={`/habits/${habit.habitId}`}
+                  className="flex items-center justify-between py-2 hover:bg-gray-50 dark:hover:bg-gray-700/50 rounded-lg px-2 -mx-2 transition-colors"
+                >
+                  <span className="text-gray-700 dark:text-gray-300">
+                    {habit.habitName}
+                  </span>
+                  <span
+                    className={`font-medium ${
+                      habit.completionRate < 30
+                        ? 'text-red-600 dark:text-red-400'
+                        : habit.completionRate < 60
+                          ? 'text-yellow-600 dark:text-yellow-400'
+                          : 'text-gray-600 dark:text-gray-400'
+                    }`}
+                  >
+                    {habit.completionRate}%
+                  </span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {(overallStats.bestDay || overallStats.worstDay) && (
+        <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700">
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+            Last 30 Days Highlights
+          </h2>
+          <div className="grid md:grid-cols-2 gap-4">
+            {overallStats.bestDay && (
+              <div className="flex items-center gap-3 p-3 bg-green-50 dark:bg-green-900/20 rounded-lg">
+                <div className="w-10 h-10 rounded-full bg-green-500 flex items-center justify-center">
+                  <TrophyIcon className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <div className="text-sm text-gray-600 dark:text-gray-400">
+                    Best Day
+                  </div>
+                  <div className="font-medium text-gray-900 dark:text-white">
+                    {format(new Date(overallStats.bestDay.date), 'MMM d')} -{' '}
+                    {overallStats.bestDay.rate}%
+                  </div>
+                </div>
+              </div>
+            )}
+            {overallStats.worstDay && (
+              <div className="flex items-center gap-3 p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
+                <div className="w-10 h-10 rounded-full bg-red-500 flex items-center justify-center">
+                  <AlertIcon className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <div className="text-sm text-gray-600 dark:text-gray-400">
+                    Needs Improvement
+                  </div>
+                  <div className="font-medium text-gray-900 dark:text-white">
+                    {format(new Date(overallStats.worstDay.date), 'MMM d')} -{' '}
+                    {overallStats.worstDay.rate}%
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  unit,
+  color,
+}: {
+  label: string;
+  value: number;
+  unit?: string;
+  color: string;
+}) {
+  return (
+    <div className="bg-white dark:bg-gray-800 rounded-xl p-4 shadow-sm border border-gray-200 dark:border-gray-700">
+      <div className="text-sm text-gray-500 dark:text-gray-400 mb-1">
+        {label}
+      </div>
+      <div className="flex items-baseline gap-1">
+        <span className={`text-2xl font-bold ${color}`}>{value}</span>
+        {unit && (
+          <span className="text-sm text-gray-500 dark:text-gray-400">
+            {unit}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TrophyIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={2}
+        d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"
+      />
+    </svg>
+  );
+}
+
+function AlertIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={2}
+        d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+      />
+    </svg>
+  );
+}

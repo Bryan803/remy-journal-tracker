@@ -1,0 +1,54 @@
+# End-to-End Testing
+
+Remy runs public-route checks on desktop and mobile Chromium by default. To
+also run the authenticated journeys, provide a dedicated Supabase email/password
+test account. Do not use a personal Google account or production user account.
+
+## One-time test-account setup
+
+1. In the Supabase project used for local development, create a separate email
+   and password account for E2E testing. Confirm its email if your project
+   requires confirmation.
+2. Add the credentials to the ignored `.env.e2e.local` file:
+
+   ```env
+   E2E_TEST_USER_EMAIL=remy-e2e@example.com
+   E2E_TEST_USER_PASSWORD=a-long-unique-test-password
+   ```
+
+3. Use the same two values as protected secrets in CI. Never commit them or a
+   Playwright browser-state file.
+
+## Running the suite
+
+```powershell
+npm run test:e2e
+```
+
+Without the two E2E variables, the command still runs the public desktop and
+mobile checks. With them present, Playwright signs in through Supabase's password
+endpoint, stores a fresh session in `playwright/.auth/user.json`, and then runs
+the signed-in journeys sequentially against that dedicated account.
+
+The account's habits, journal entries, categories, and storage objects are test
+data. Keep it isolated from real user data and clean it periodically in Supabase.
+
+## Testing a preview deployment
+
+Set `PLAYWRIGHT_BASE_URL` to the root HTTPS URL of an accessible preview to run
+the same suite without starting a local Next.js server. The preview must have
+the Supabase browser variables configured, and its URL must be permitted by the
+Supabase and OAuth redirect allowlists. Use the dedicated E2E account only.
+
+```powershell
+$env:PLAYWRIGHT_BASE_URL='https://preview.example.com'
+npm run test:e2e
+```
+
+## Covered journeys
+
+- Public and protected route boundaries on desktop and mobile Chromium
+- Session persistence after a reload
+- Creating and tracking Yes/No, Count, Timed, and Input habits
+- Journal autosave, attachment upload, and attachment deletion
+- Category creation plus habit export/import

@@ -1,0 +1,92 @@
+.habit-calendar .react-calendar {
+  width: 100%;
+  max-width: 100%;
+  background: transparent;
+  border: none;
+  font-family: inherit;
+}
+
+.habit-calendar .react-calendar__navigation {
+  display: flex;
+  margin-bottom: 0.5rem;
+}
+
+.habit-calendar .react-calendar__navigation button {
+  min-width: 44px;
+  background: transparent;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--foreground);
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  transition: background-color 0.15s;
+}
+
+.habit-calendar .react-calendar__navigation button:enabled:hover,
+.habit-calendar .react-calendar__navigation button:enabled:focus {
+  background-color: rgb(229 231 235);
+}
+
+.dark .habit-calendar .react-calendar__navigation button:enabled:hover,
+.dark .habit-calendar .react-calendar__navigation button:enabled:focus {
+  background-color: rgb(55 65 81);
+}
+
+.habit-calendar .react-calendar__navigation button:disabled {
+  opacity: 0.5;
+}
+
+.habit-calendar .react-calendar__month-view__weekdays {
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: rgb(107 114 128);
+}
+
+.dark .habit-calendar .react-calendar__month-view__weekdays {
+  color: rgb(156 163 175);
+}
+
+.habit-calendar .react-calendar__month-view__weekdays__weekday {
+  padding: 0.5rem;
+}
+
+.habit-calendar .react-calendar__month-view__weekdays__weekday abbr {
+  text-decoration: none;
+}
+
+.habit-calendar .react-calendar__tile {
+  aspect-ratio: 1;
+  max-width: 100%;
+  padding: 0.5rem;
+  background: transparent;
+  text-align: center;
+  font-size: 0.875rem;
+  border-radius: 0.5rem;
+  color: var(--foreground);
+  transition: all 0.15s;
+  position: relative;
+}
+
+.habit-calendar .react-calendar__tile:enabled:hover,
+.habit-calendar .react-calendar__tile:enabled:focus {
+  background-color: rgb(229 231 235);
+}
+
+.dark .habit-calendar .react-calendar__tile:enabled:hover,
+.dark .habit-calendar .react-calendar__tile:enabled:focus {
+  background-color: rgb(55 65 81);
+}
+
+.habit-calendar .react-calendar__tile--now {
+  font-weight: 700;
+}
+
+.habit-calendar .react-calendar__tile--active {
+  background: rgb(22 163 74) !important;
+  color: white !important;
+}
+
+.habit-calendar .react-calendar__month-view__days__day--neighboringMonth {
+  opacity: 0.5;
+}

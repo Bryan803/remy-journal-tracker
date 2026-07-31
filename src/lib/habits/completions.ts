@@ -1,0 +1,100 @@
+'use server';
+
+import { createClient } from '@/lib/supabase/server';
+import type { HabitCompletion } from '@/types/database';
+
+interface RecordCompletionParams {
+  habitId: string;
+  date: Date;
+  completed: boolean;
+  value?: number;
+  inputText?: string;
+  inputImageUrl?: string;
+}
+
+export async function recordCompletion(params: RecordCompletionParams) {
+  const supabase = await createClient();
+  const { habitId, date, completed, value, inputText, inputImageUrl } = params;
+
+  const completedDate = date.toISOString().split('T')[0];
+
+  const { data, error } = await (supabase as any)
+    .from('habit_completions')
+    .upsert(
+      {
+        habit_id: habitId,
+        completed_date: completedDate,
+        completed,
+        value: value ?? null,
+        input_text: inputText ?? null,
+        input_image_url: inputImageUrl ?? null,
+      },
+      {
+        onConflict: 'habit_id,completed_date',
+      }
+    )
+    .select()
+    .single();
+
+  return { data, error };
+}
+
+export async function removeCompletion(habitId: string, date: Date) {
+  const supabase = await createClient();
+  const completedDate = date.toISOString().split('T')[0];
+
+  const { error } = await supabase
+    .from('habit_completions')
+    .delete()
+    .eq('habit_id', habitId)
+    .eq('completed_date', completedDate);
+
+  return { error };
+}
+
+export async function getCompletionsForDateRange(
+  userId: string,
+  startDate: Date,
+  endDate: Date
+) {
+  const supabase = await createClient();
+  const startDateStr = startDate.toISOString().split('T')[0];
+  const endDateStr = endDate.toISOString().split('T')[0];
+
+  const { data, error } = await supabase
+    .from('habit_completions')
+    .select(
+      `
+      *,
+      habits!inner (
+        user_id
+      )
+    `
+    )
+    .eq('habits.user_id', userId)
+    .gte('completed_date', startDateStr)
+    .lte('completed_date', endDateStr);
+
+  return { data: data as HabitCompletion[], error };
+}
+
+export async function isHabitCompletedOnDate(
+  habitId: string,
+  date: Date
+): Promise<boolean> {
+  const supabase = await createClient();
+  const completedDate = date.toISOString().split('T')[0];
+
+  const { data, error } = await (supabase as any)
+    .from('habit_completions')
+    .select('completed')
+    .eq('habit_id', habitId)
+    .eq('completed_date', completedDate)
+    .single();
+
+  if (error || !data) {
+    return false;
+  }
+
+  return data.completed;
+}

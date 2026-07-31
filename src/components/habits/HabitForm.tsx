@@ -1,0 +1,526 @@
+'use client';
+
+import { useRef, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import type {
+  HabitType,
+  ScheduleType,
+  ScheduleConfig,
+  Category,
+} from '@/types/database';
+import { createHabit, updateHabit } from '@/actions/habits';
+import { createCategory } from '@/actions/categories';
+import { DEFAULT_CATEGORY_COLORS } from '@/lib/categories';
+import { Button } from '@/components/ui';
+
+interface HabitFormProps {
+  habit?: {
+    id: string;
+    name: string;
+    description: string | null;
+    type: HabitType;
+    target_value: number | null;
+    target_unit: string | null;
+    schedule_type: ScheduleType;
+    schedule_config: ScheduleConfig;
+    category_id: string | null;
+  };
+  categories: Category[];
+  onSuccess?: () => void;
+  onCancel?: () => void;
+}
+
+const HABIT_TYPES: { value: HabitType; label: string; description: string }[] =
+  [
+    {
+      value: 'yes_no',
+      label: 'Yes/No',
+      description: 'Simple completion checkbox',
+    },
+    {
+      value: 'count',
+      label: 'Count',
+      description: 'Track a numeric goal (e.g., 8 glasses of water)',
+    },
+    {
+      value: 'timed',
+      label: 'Timed',
+      description: 'Track time spent (e.g., 30 minutes meditation)',
+    },
+    {
+      value: 'input',
+      label: 'Input',
+      description: 'Write text or add images (e.g., gratitude journal)',
+    },
+  ];
+
+const SCHEDULE_TYPES: { value: ScheduleType; label: string }[] = [
+  { value: 'daily', label: 'Every day' },
+  { value: 'specific_days', label: 'Specific days' },
+  { value: 'times_per_week', label: 'Times per week' },
+  { value: 'every_x_days', label: 'Every X days' },
+];
+
+const DAYS_OF_WEEK = [
+  { value: 1, label: 'Mon' },
+  { value: 2, label: 'Tue' },
+  { value: 3, label: 'Wed' },
+  { value: 4, label: 'Thu' },
+  { value: 5, label: 'Fri' },
+  { value: 6, label: 'Sat' },
+  { value: 0, label: 'Sun' },
+];
+
+export function HabitForm({
+  habit,
+  categories,
+  onSuccess,
+  onCancel,
+}: HabitFormProps) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const isSubmitting = useRef(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [name, setName] = useState(habit?.name ?? '');
+  const [description, setDescription] = useState(habit?.description ?? '');
+  const [type, setType] = useState<HabitType>(habit?.type ?? 'yes_no');
+  const [targetValue, setTargetValue] = useState(habit?.target_value ?? 1);
+  const [targetUnit, setTargetUnit] = useState(habit?.target_unit ?? '');
+  const [scheduleType, setScheduleType] = useState<ScheduleType>(
+    habit?.schedule_type ?? 'daily'
+  );
+  const [selectedDays, setSelectedDays] = useState<number[]>(
+    (habit?.schedule_config as { days?: number[] })?.days ?? [1, 2, 3, 4, 5]
+  );
+  const [timesPerWeek, setTimesPerWeek] = useState(
+    (habit?.schedule_config as { times?: number })?.times ?? 3
+  );
+  const [everyXDays, setEveryXDays] = useState(
+    (habit?.schedule_config as { interval?: number })?.interval ?? 2
+  );
+  const [everyXDaysStartDate] = useState(
+    (habit?.schedule_config as { start_date?: string })?.start_date ??
+      new Date().toISOString().split('T')[0]
+  );
+  const [categoryId, setCategoryId] = useState(habit?.category_id ?? '');
+  const [availableCategories, setAvailableCategories] = useState(categories);
+  const [isAddingCategory, setIsAddingCategory] = useState(false);
+  const [isCreatingCategory, setIsCreatingCategory] = useState(false);
+  const [categoryName, setCategoryName] = useState('');
+  const [categoryColor, setCategoryColor] = useState(
+    DEFAULT_CATEGORY_COLORS[0]
+  );
+  const [categoryError, setCategoryError] = useState<string | null>(null);
+
+  const getScheduleConfig = (): ScheduleConfig => {
+    switch (scheduleType) {
+      case 'daily':
+        return {};
+      case 'specific_days':
+        return { days: selectedDays };
+      case 'times_per_week':
+        return { times: timesPerWeek };
+      case 'every_x_days':
+        return {
+          interval: everyXDays,
+          start_date: everyXDaysStartDate,
+        };
+      default:
+        return {};
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting.current) return;
+
+    setError(null);
+
+    if (!name.trim()) {
+      setError('Name is required');
+      return;
+    }
+
+    isSubmitting.current = true;
+
+    startTransition(async () => {
+      try {
+        const data = {
+          name: name.trim(),
+          description: description.trim() || null,
+          type,
+          target_value:
+            type === 'count' || type === 'timed' ? targetValue : null,
+          target_unit: type === 'count' ? targetUnit || null : null,
+          schedule_type: scheduleType,
+          schedule_config: getScheduleConfig(),
+          category_id: categoryId || undefined,
+        };
+
+        let result;
+        if (habit) {
+          result = await updateHabit(habit.id, data);
+        } else {
+          result = await createHabit(data);
+        }
+
+        if (result.error) {
+          setError(result.error.message);
+          return;
+        }
+
+        if (onSuccess) {
+          onSuccess();
+        } else {
+          router.replace(habit ? `/habits/${habit.id}` : '/habits');
+        }
+      } catch {
+        setError('Something went wrong. Please try again.');
+      } finally {
+        isSubmitting.current = false;
+      }
+    });
+  };
+
+  const toggleDay = (day: number) => {
+    setSelectedDays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort()
+    );
+  };
+
+  const handleTypeChange = (nextType: HabitType) => {
+    setType(nextType);
+
+    if (nextType === 'timed' && targetValue < 60) {
+      setTargetValue(60);
+    }
+  };
+
+  const handleCreateCategory = async () => {
+    const name = categoryName.trim();
+    if (!name) {
+      setCategoryError('Category name is required');
+      return;
+    }
+
+    setIsCreatingCategory(true);
+    setCategoryError(null);
+
+    try {
+      const result = await createCategory({ name, color: categoryColor });
+      if (result.error || !result.data) {
+        setCategoryError(result.error?.message ?? 'Unable to create category');
+        return;
+      }
+
+      const category = result.data as Category;
+      setAvailableCategories((current) =>
+        [...current, category].sort((a, b) => a.name.localeCompare(b.name))
+      );
+      setCategoryId(category.id);
+      setCategoryName('');
+      setCategoryColor(DEFAULT_CATEGORY_COLORS[0]);
+      setIsAddingCategory(false);
+    } catch {
+      setCategoryError('Unable to create category. Please try again.');
+    } finally {
+      setIsCreatingCategory(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-6">
+      {error && (
+        <div className="p-3 rounded-lg bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 text-sm">
+          {error}
+        </div>
+      )}
+
+      <div>
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+          Name *
+        </label>
+        <input
+          type="text"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+          placeholder="e.g., Drink water"
+          required
+        />
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+          Description
+        </label>
+        <input
+          type="text"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+          placeholder="Optional description"
+        />
+      </div>
+
+      <div>
+        <div className="flex items-center justify-between gap-3 mb-1">
+          <label
+            htmlFor="habit-category"
+            className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
+          >
+            Category
+          </label>
+          {!isAddingCategory && (
+            <button
+              type="button"
+              onClick={() => setIsAddingCategory(true)}
+              className="text-sm font-medium text-green-700 dark:text-green-400 hover:text-green-800 dark:hover:text-green-300"
+            >
+              Create a category
+            </button>
+          )}
+        </div>
+        <select
+          id="habit-category"
+          value={categoryId}
+          onChange={(e) => setCategoryId(e.target.value)}
+          className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+        >
+          <option value="">No category</option>
+          {availableCategories.map((cat) => (
+            <option key={cat.id} value={cat.id}>
+              {cat.name}
+            </option>
+          ))}
+        </select>
+
+        {isAddingCategory && (
+          <div className="mt-3 rounded-lg border border-gray-200 dark:border-gray-700 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="font-medium text-gray-900 dark:text-white">
+                New category
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAddingCategory(false);
+                  setCategoryError(null);
+                }}
+                className="text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
+              >
+                Cancel
+              </button>
+            </div>
+            <input
+              type="text"
+              value={categoryName}
+              onChange={(e) => setCategoryName(e.target.value)}
+              placeholder="Category name"
+              className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+            />
+            <div className="flex flex-wrap gap-2" aria-label="Category color">
+              {DEFAULT_CATEGORY_COLORS.map((color) => (
+                <button
+                  key={color}
+                  type="button"
+                  onClick={() => setCategoryColor(color)}
+                  aria-label={`Use ${color} for the category`}
+                  className={`h-7 w-7 rounded-full ${
+                    categoryColor === color
+                      ? 'ring-2 ring-green-500 ring-offset-2 dark:ring-offset-gray-900'
+                      : ''
+                  }`}
+                  style={{ backgroundColor: color }}
+                />
+              ))}
+            </div>
+            {categoryError && (
+              <p className="text-sm text-red-600 dark:text-red-400">
+                {categoryError}
+              </p>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleCreateCategory}
+              isLoading={isCreatingCategory}
+            >
+              Add category
+            </Button>
+          </div>
+        )}
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          Type
+        </label>
+        <div className="grid gap-2">
+          {HABIT_TYPES.map((t) => (
+            <label
+              key={t.value}
+              className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
+                type === t.value
+                  ? 'border-green-500 bg-green-50 dark:bg-green-900/20'
+                  : 'border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800'
+              }`}
+            >
+              <input
+                type="radio"
+                name="type"
+                value={t.value}
+                checked={type === t.value}
+                onChange={() => handleTypeChange(t.value)}
+                className="mt-1"
+              />
+              <div>
+                <div className="font-medium text-gray-900 dark:text-white">
+                  {t.label}
+                </div>
+                <div className="text-sm text-gray-500 dark:text-gray-400">
+                  {t.description}
+                </div>
+              </div>
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {type === 'count' && (
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              Target
+            </label>
+            <input
+              type="number"
+              min="1"
+              value={targetValue}
+              onChange={(e) => setTargetValue(parseInt(e.target.value) || 1)}
+              className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              Unit
+            </label>
+            <input
+              type="text"
+              value={targetUnit}
+              onChange={(e) => setTargetUnit(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+              placeholder="e.g., glasses"
+            />
+          </div>
+        </div>
+      )}
+
+      {type === 'timed' && (
+        <div>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            Target (minutes)
+          </label>
+          <input
+            type="number"
+            min="1"
+            value={Math.max(1, Math.floor(targetValue / 60))}
+            onChange={(e) =>
+              setTargetValue((parseInt(e.target.value) || 1) * 60)
+            }
+            className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+          />
+        </div>
+      )}
+
+      <div>
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          Schedule
+        </label>
+        <select
+          value={scheduleType}
+          onChange={(e) => setScheduleType(e.target.value as ScheduleType)}
+          className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+        >
+          {SCHEDULE_TYPES.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {scheduleType === 'specific_days' && (
+        <div>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            Select days
+          </label>
+          <div className="flex flex-wrap gap-2">
+            {DAYS_OF_WEEK.map((day) => (
+              <button
+                key={day.value}
+                type="button"
+                onClick={() => toggleDay(day.value)}
+                className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                  selectedDays.includes(day.value)
+                    ? 'bg-green-500 text-white'
+                    : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
+                }`}
+              >
+                {day.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {scheduleType === 'times_per_week' && (
+        <div>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            Times per week
+          </label>
+          <input
+            type="number"
+            min="1"
+            max="7"
+            value={timesPerWeek}
+            onChange={(e) => setTimesPerWeek(parseInt(e.target.value) || 1)}
+            className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+          />
+        </div>
+      )}
+
+      {scheduleType === 'every_x_days' && (
+        <div>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            Every X days
+          </label>
+          <input
+            type="number"
+            min="2"
+            value={everyXDays}
+            onChange={(e) => setEveryXDays(parseInt(e.target.value) || 2)}
+            className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+          />
+        </div>
+      )}
+
+      <div className="flex gap-3 pt-4">
+        {onCancel && (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={onCancel}
+            fullWidth
+          >
+            Cancel
+          </Button>
+        )}
+        <Button type="submit" isLoading={isPending} fullWidth>
+          {habit ? 'Update Habit' : 'Create Habit'}
+        </Button>
+      </div>
+    </form>
+  );
+}

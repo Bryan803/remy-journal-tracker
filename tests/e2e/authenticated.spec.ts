@@ -1,0 +1,209 @@
+import { expect, test, type Page } from '@playwright/test';
+
+test.describe('Authenticated journeys', () => {
+  test('keeps the authenticated session after a reload', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible();
+
+    await page.reload();
+
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible();
+
+    await page.goto('/settings');
+    await expect(
+      page.getByRole('main').getByRole('heading', { name: 'Settings' })
+    ).toBeVisible();
+
+    await page.goto('/stats');
+    await expect(
+      page.getByRole('main').getByRole('heading', { name: 'Statistics' })
+    ).toBeVisible();
+  });
+
+  test('creates and tracks every habit type', async ({ page }, testInfo) => {
+    const prefix = testPrefix(testInfo.project.name);
+
+    const yesNoName = `${prefix} yes-no`;
+    await createHabit(page, yesNoName, 'Yes/No');
+    await page.getByRole('button', { name: 'Mark as complete' }).click();
+    await expect(page.getByRole('button', { name: 'Mark as incomplete' })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Mark as incomplete' })).toBeVisible();
+
+    const countName = `${prefix} count`;
+    await createHabit(page, countName, 'Count', { target: '2', unit: 'cups' });
+    const countCard = page.locator('[data-testid^="habit-count-"]');
+    const increaseCount = countCard.getByRole('button', {
+      name: 'Increase count (hold for +5)',
+    });
+    await increaseCount.click();
+    await expect(countCard).toContainText('1');
+    await increaseCount.evaluate((element) =>
+      element.scrollIntoView({ block: 'center' })
+    );
+    await expect(increaseCount).toBeEnabled();
+    await increaseCount.focus();
+    await page.keyboard.press('Enter');
+    await expect(countCard).toContainText('2');
+    await page.reload();
+    await expect(page.locator('[data-testid^="habit-count-"]')).toContainText('2');
+
+    const timedName = `${prefix} timed`;
+    await createHabit(page, timedName, 'Timed', { target: '1' });
+    const timedCard = page.locator('[data-testid^="habit-timed-"]');
+    await timedCard.getByRole('button', { name: 'Start timer' }).click();
+    await expect(timedCard.getByRole('button', { name: 'Pause timer' })).toBeVisible();
+    await page.waitForTimeout(1_100);
+    await timedCard.getByRole('button', { name: 'Pause timer' }).click();
+    await expect(timedCard).toContainText(/0:0[1-9]/);
+    await timedCard.getByRole('button', { name: 'Stop and save timer' }).click();
+    await expect(timedCard.getByRole('button', { name: 'Start timer' })).toBeVisible();
+    await page.reload();
+    await expect(page.locator('[data-testid^="habit-timed-"]')).toContainText(
+      /0:0[1-9]/
+    );
+
+    const inputName = `${prefix} input`;
+    const response = `${prefix} completed`;
+    await createHabit(page, inputName, 'Input');
+    const inputCard = page.locator('[data-testid^="habit-input-"]');
+    await inputCard.getByRole('button', { name: inputName }).click();
+    await inputCard.getByPlaceholder('Enter your response...').fill(response);
+    await inputCard.getByRole('button', { name: 'Save' }).click();
+    await expect(inputCard).toContainText(response);
+    await page.reload();
+    const reloadedInputCard = page.locator('[data-testid^="habit-input-"]');
+    await reloadedInputCard.getByRole('button', { name: inputName }).click();
+    await expect(reloadedInputCard.getByPlaceholder('Enter your response...')).toHaveValue(
+      response
+    );
+  });
+
+  test('manually saves journal changes and uploads then deletes an attachment', async (
+    { page },
+    testInfo
+  ) => {
+    const prefix = testPrefix(testInfo.project.name);
+    const date = new Date().toISOString().slice(0, 10);
+    const content = `${prefix} journal entry`;
+
+    await page.goto(`/journal/${date}`);
+    const editor = page.getByPlaceholder('Write your thoughts for today...');
+    await editor.fill(content);
+    await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Entry saved' })
+    ).toBeVisible();
+    await expect(page.getByText(/Last saved:/)).toBeVisible({ timeout: 10_000 });
+
+    await page.reload();
+    await expect(page.getByPlaceholder('Write your thoughts for today...')).toHaveValue(
+      content
+    );
+
+    const attachmentInput = page.locator('input[type="file"]').first();
+    await attachmentInput.setInputFiles({
+      name: 'remy-e2e.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL8WAAAAABJRU5ErkJggg==',
+        'base64'
+      ),
+    });
+
+    const attachment = page.getByAltText('Attachment');
+    await expect(attachment).toBeVisible({ timeout: 15_000 });
+    await page.reload();
+    await expect(page.getByAltText('Attachment')).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Delete attachment' }).click();
+    await expect(attachment).toHaveCount(0);
+  });
+
+  test('manages categories and exports then imports habits', async ({ page }, testInfo) => {
+    const prefix = testPrefix(testInfo.project.name);
+    const categoryName = `${prefix} category`;
+
+    await page.goto('/settings/categories');
+    await page.getByRole('button', { name: 'Add Category' }).click();
+    await page.getByPlaceholder('Category name').fill(categoryName);
+    await page.getByRole('button', { name: 'Create' }).click();
+    await expect(page.getByText(categoryName)).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Back to Settings' })).toHaveAttribute(
+      'href',
+      '/settings'
+    );
+
+    const habitName = `${prefix} export habit`;
+    await createHabit(page, habitName, 'Yes/No', {
+      categoryName: `${prefix} inline category`,
+    });
+    await page.goto('/settings/data');
+    await expect(page.getByRole('link', { name: 'Back to Settings' })).toHaveAttribute(
+      'href',
+      '/settings'
+    );
+
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export Habits' }).click();
+    const download = await downloadPromise;
+    const exported = JSON.parse(await download.createReadStream().then(readStream));
+    const exportedHabit = exported.find(
+      (habit: { name: string }) => habit.name === habitName
+    );
+    expect(exportedHabit).toBeTruthy();
+
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'habits-export.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify([exportedHabit])),
+    });
+    await expect(page.getByText(/Import complete! Imported/)).toBeVisible();
+  });
+});
+
+async function createHabit(
+  page: Page,
+  name: string,
+  type: 'Yes/No' | 'Count' | 'Timed' | 'Input',
+  options: { target?: string; unit?: string; categoryName?: string } = {}
+) {
+  await page.goto('/habits/new');
+  await page.getByPlaceholder('e.g., Drink water').fill(name);
+  await page.getByRole('radio', { name: type }).check();
+
+  if (options.target) {
+    await page.locator('input[type="number"]').first().fill(options.target);
+  }
+  if (options.unit) {
+    await page.getByPlaceholder('e.g., glasses').fill(options.unit);
+  }
+  if (options.categoryName) {
+    await page.getByRole('button', { name: 'Create a category' }).click();
+    await page.getByPlaceholder('Category name').fill(options.categoryName);
+    await page.getByRole('button', { name: 'Add category' }).click();
+    await expect(page.getByRole('option', { name: options.categoryName })).toHaveCount(1);
+  }
+
+  await page.getByRole('button', { name: 'Create Habit' }).click();
+  await expect(page).toHaveURL(/\/habits$/);
+  await page.getByRole('link', { name: new RegExp(name) }).click();
+  await expect(page.getByRole('heading', { name })).toBeVisible();
+}
+
+function testPrefix(projectName: string) {
+  return `e2e-${projectName.toLowerCase().replaceAll(' ', '-')}-${Date.now()}`;
+}
+
+async function readStream(stream: NodeJS.ReadableStream | null): Promise<string> {
+  if (!stream) {
+    throw new Error('The export download did not provide a readable stream.');
+  }
+
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}

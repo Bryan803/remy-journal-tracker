@@ -1,0 +1,161 @@
+export type HabitType = 'yes_no' | 'count' | 'timed' | 'input';
+
+export type ScheduleType = 'daily' | 'specific_days' | 'times_per_week' | 'every_x_days';
+
+export type AttachmentType = 'image' | 'link';
+
+export interface SpecificDaysConfig {
+  days: number[];
+}
+
+export interface TimesPerWeekConfig {
+  times: number;
+}
+
+export interface EveryXDaysConfig {
+  interval: number;
+  start_date: string;
+}
+
+export type ScheduleConfig = 
+  | Record<string, never>
+  | SpecificDaysConfig
+  | TimesPerWeekConfig
+  | EveryXDaysConfig;
+
+export interface Profile {
+  id: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  timezone: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Category {
+  id: string;
+  user_id: string;
+  name: string;
+  color: string;
+  created_at: string;
+}
+
+export interface Habit {
+  id: string;
+  user_id: string;
+  category_id: string | null;
+  name: string;
+  description: string | null;
+  type: HabitType;
+  target_value: number | null;
+  target_unit: string | null;
+  schedule_type: ScheduleType;
+  schedule_config: ScheduleConfig;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HabitCompletion {
+  id: string;
+  habit_id: string;
+  completed_date: string;
+  completed: boolean;
+  value: number | null;
+  input_text: string | null;
+  input_image_url: string | null;
+  created_at: string;
+}
+
+export interface JournalEntry {
+  id: string;
+  user_id: string;
+  entry_date: string;
+  content_markdown: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface JournalAttachment {
+  id: string;
+  entry_id: string;
+  type: AttachmentType;
+  url: string;
+  caption: string | null;
+  position: number;
+  created_at: string;
+}
+
+export interface HabitWithCategory extends Habit {
+  category: Category | null;
+}
+
+export interface HabitWithCompletions extends Habit {
+  completions: HabitCompletion[];
+}
+
+export interface JournalEntryWithAttachments extends JournalEntry {
+  attachments: JournalAttachment[];
+}
+
+export interface Database {
+  public: {
+    Tables: {
+      profiles: {
+        Row: Profile;
+        Insert: Omit<Profile, 'created_at' | 'updated_at'> & {
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Omit<Profile, 'id' | 'created_at'>>;
+      };
+      categories: {
+        Row: Category;
+        Insert: Omit<Category, 'id' | 'created_at'> & {
+          id?: string;
+          created_at?: string;
+        };
+        Update: Partial<Omit<Category, 'id' | 'user_id' | 'created_at'>>;
+      };
+      habits: {
+        Row: Habit;
+        Insert: Omit<Habit, 'id' | 'created_at' | 'updated_at'> & {
+          id?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Omit<Habit, 'id' | 'user_id' | 'created_at'>>;
+      };
+      habit_completions: {
+        Row: HabitCompletion;
+        Insert: Omit<HabitCompletion, 'id' | 'created_at'> & {
+          id?: string;
+          created_at?: string;
+        };
+        Update: Partial<Omit<HabitCompletion, 'id' | 'habit_id' | 'created_at'>>;
+      };
+      journal_entries: {
+        Row: JournalEntry;
+        Insert: Omit<JournalEntry, 'id' | 'created_at' | 'updated_at'> & {
+          id?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Omit<JournalEntry, 'id' | 'user_id' | 'created_at'>>;
+      };
+      journal_attachments: {
+        Row: JournalAttachment;
+        Insert: Omit<JournalAttachment, 'id' | 'created_at'> & {
+          id?: string;
+          created_at?: string;
+        };
+        Update: Partial<Omit<JournalAttachment, 'id' | 'entry_id' | 'created_at'>>;
+      };
+    };
+    Enums: {
+      habit_type: HabitType;
+      schedule_type: ScheduleType;
+      attachment_type: AttachmentType;
+    };
+  };
+}

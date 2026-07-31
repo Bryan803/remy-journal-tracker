@@ -1,0 +1,1 @@
+export { DEFAULT_CATEGORY_COLORS, DEFAULT_CATEGORIES } from './constants';

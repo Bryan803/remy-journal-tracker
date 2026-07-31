@@ -1,0 +1,268 @@
+# Database Schema Documentation
+
+## Overview
+
+Ramy habit tracker uses PostgreSQL via Supabase with 6 main tables. All tables use UUID primary keys and implement Row Level Security (RLS) for user data isolation.
+
+## Tables
+
+### profiles
+
+Extended user profile information that references Supabase's `auth.users` table.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| id | UUID | PK, FK → auth.users(id) | User ID from Supabase Auth |
+| display_name | TEXT | nullable | User's display name |
+| avatar_url | TEXT | nullable | URL to user's avatar image |
+| timezone | TEXT | NOT NULL, default 'UTC' | User's timezone for date calculations |
+| created_at | TIMESTAMPTZ | NOT NULL, default NOW() | Profile creation timestamp |
+| updated_at | TIMESTAMPTZ | NOT NULL, default NOW() | Last update timestamp |
+
+**Auto-created**: A profile is automatically created via trigger when a new user signs up through Supabase Auth.
+
+### categories
+
+User-defined categories for organizing habits.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| id | UUID | PK, default uuid_generate_v4() | Category ID |
+| user_id | UUID | NOT NULL, FK → auth.users(id) | Owner of the category |
+| name | TEXT | NOT NULL | Category name |
+| color | TEXT | NOT NULL | Hex color code for UI display |
+| created_at | TIMESTAMPTZ | NOT NULL, default NOW() | Creation timestamp |
+
+**Constraints**:
+- UNIQUE(user_id, name) - Each user can only have one category with a given name
+
+### habits
+
+Main habits table with type, schedule configuration, and target values.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| id | UUID | PK, default uuid_generate_v4() | Habit ID |
+| user_id | UUID | NOT NULL, FK → auth.users(id) | Habit owner |
+| category_id | UUID | nullable, FK → categories(id) | Optional category assignment |
+| name | TEXT | NOT NULL | Habit name |
+| description | TEXT | nullable | Optional habit description |
+| type | habit_type | NOT NULL | Habit type: yes_no, count, timed, input |
+| target_value | INTEGER | nullable | Target value for count/timed habits |
+| target_unit | TEXT | nullable | Unit label (e.g., "glasses", "minutes") |
+| schedule_type | schedule_type | NOT NULL, default 'daily' | Schedule type (see below) |
+| schedule_config | JSONB | NOT NULL, default '{}' | Schedule configuration (see below) |
+| is_active | BOOLEAN | NOT NULL, default TRUE | Whether habit is active |
+| created_at | TIMESTAMPTZ | NOT NULL, default NOW() | Creation timestamp |
+| updated_at | TIMESTAMPTZ | NOT NULL, default NOW() | Last update timestamp |
+
+**Indexes**:
+- `idx_habits_user_active` on (user_id, is_active) - Fast active habit queries
+- `idx_habits_category` on (category_id) - Category filtering
+
+### habit_completions
+
+Daily completion records for habits.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| id | UUID | PK, default uuid_generate_v4() | Completion ID |
+| habit_id | UUID | NOT NULL, FK → habits(id) | Associated habit |
+| completed_date | DATE | NOT NULL | Date of completion |
+| completed | BOOLEAN | NOT NULL, default FALSE | Whether completed |
+| value | INTEGER | nullable | Value for count/timed habits (seconds for timed) |
+| input_text | TEXT | nullable | Text input for input-type habits |
+| input_image_url | TEXT | nullable | Image URL for input-type habits |
+| created_at | TIMESTAMPTZ | NOT NULL, default NOW() | Record creation timestamp |
+
+**Constraints**:
+- UNIQUE(habit_id, completed_date) - One completion record per habit per day
+
+**Indexes**:
+- `idx_habit_completions_habit_date` on (habit_id, completed_date DESC) - Efficient date range queries
+
+### journal_entries
+
+Daily journal entries with markdown content.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| id | UUID | PK, default uuid_generate_v4() | Entry ID |
+| user_id | UUID | NOT NULL, FK → auth.users(id) | Journal owner |
+| entry_date | DATE | NOT NULL | Date of journal entry |
+| content_markdown | TEXT | nullable | Markdown-formatted content |
+| created_at | TIMESTAMPTZ | NOT NULL, default NOW() | Creation timestamp |
+| updated_at | TIMESTAMPTZ | NOT NULL, default NOW() | Last update timestamp |
+
+**Constraints**:
+- UNIQUE(user_id, entry_date) - One journal entry per user per day
+
+**Indexes**:
+- `idx_journal_entries_user_date` on (user_id, entry_date DESC) - Efficient date-based queries
+
+### journal_attachments
+
+Images and links attached to journal entries.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| id | UUID | PK, default uuid_generate_v4() | Attachment ID |
+| entry_id | UUID | NOT NULL, FK → journal_entries(id) | Associated journal entry |
+| type | attachment_type | NOT NULL | Attachment type: image or link |
+| url | TEXT | NOT NULL | URL to image or external link |
+| caption | TEXT | nullable | Optional caption/description |
+| position | INTEGER | NOT NULL, default 0 | Display order position |
+| created_at | TIMESTAMPTZ | NOT NULL, default NOW() | Creation timestamp |
+
+**Indexes**:
+- `idx_journal_attachments_entry_position` on (entry_id, position) - Ordered attachment queries
+
+## Enums
+
+### habit_type
+
+- `yes_no` - Simple checkbox habit (completed or not)
+- `count` - Count-based habit (e.g., "8 glasses of water")
+- `timed` - Duration-based habit (e.g., "30 minutes of meditation")
+- `input` - Text or image input habit (e.g., gratitude journal)
+
+### schedule_type
+
+- `daily` - Habit is due every day
+- `specific_days` - Habit is due on specific days of the week
+- `times_per_week` - Habit should be completed X times per week (flexible days)
+- `every_x_days` - Habit is due every X days from a start date
+
+### attachment_type
+
+- `image` - Image attachment (uploaded to Supabase Storage)
+- `link` - External URL link
+
+## schedule_config JSONB Structure
+
+The `schedule_config` column in the `habits` table stores schedule-specific configuration as JSONB. The structure varies based on `schedule_type`:
+
+### daily
+
+No configuration needed - empty object.
+
+```json
+{}
+```
+
+### specific_days
+
+Specifies which days of the week the habit is due.
+
+```json
+{
+  "days": [0, 1, 2, 3, 4, 5, 6]
+}
+```
+
+- `days`: Array of integers (0-6) where 0 = Sunday, 6 = Saturday
+- Example: `[1, 3, 5]` = Monday, Wednesday, Friday
+
+### times_per_week
+
+Specifies how many times per week the habit should be completed (flexible days).
+
+```json
+{
+  "times": 3
+}
+```
+
+- `times`: Integer (1-7) representing target completions per week
+- Example: `{ "times": 5 }` = complete 5 times per week on any days
+
+### every_x_days
+
+Specifies a recurring interval starting from a specific date.
+
+```json
+{
+  "interval": 7,
+  "start_date": "2024-01-01"
+}
+```
+
+- `interval`: Number of days between occurrences
+- `start_date`: ISO date string (YYYY-MM-DD) for the first occurrence
+- Example: `{ "interval": 3, "start_date": "2024-01-01" }` = every 3 days starting Jan 1, 2024
+
+## Row Level Security (RLS)
+
+All tables have RLS enabled with policies ensuring users can only access their own data:
+
+### Standard Policies
+
+Each table has four policies (SELECT, INSERT, UPDATE, DELETE) that enforce:
+
+```sql
+auth.uid() = user_id
+```
+
+### Foreign Key Policies
+
+For tables without direct `user_id` columns (habit_completions, journal_attachments), policies check ownership through joins:
+
+```sql
+EXISTS (
+  SELECT 1 FROM parent_table
+  WHERE parent_table.id = child_table.parent_id
+  AND parent_table.user_id = auth.uid()
+)
+```
+
+This ensures:
+- Users can only view/modify their own profiles, categories, habits, and journal entries
+- Users can only view/modify completions for their own habits
+- Users can only view/modify attachments for their own journal entries
+
+## Triggers
+
+### Auto-update updated_at
+
+The `update_updated_at_column()` function automatically updates the `updated_at` timestamp on UPDATE operations for:
+- profiles
+- habits
+- journal_entries
+
+### Auto-create Profile
+
+The `handle_new_user()` function creates a profile entry when a new user signs up through Supabase Auth, initializing:
+- `id` from auth.users
+- `display_name` from user metadata (full_name) or email
+- `timezone` to 'UTC'
+
+## Relationships
+
+```
+auth.users (Supabase Auth)
+├── profiles (1:1)
+├── categories (1:many)
+├── habits (1:many)
+│   └── habit_completions (1:many)
+└── journal_entries (1:many)
+    └── journal_attachments (1:many)
+
+categories
+└── habits (1:many, nullable FK)
+```
+
+## Data Integrity
+
+### Cascade Deletes
+
+- Deleting a user → cascades to all user-owned data (profiles, categories, habits, journal entries)
+- Deleting a habit → cascades to all completions
+- Deleting a journal entry → cascades to all attachments
+- Deleting a category → sets habit.category_id to NULL (soft reference)
+
+### Unique Constraints
+
+- One profile per user (id = auth.users.id)
+- One category name per user
+- One journal entry per user per day
+- One completion record per habit per day

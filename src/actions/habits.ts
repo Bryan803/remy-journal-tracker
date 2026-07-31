@@ -1,0 +1,166 @@
+'use server';
+
+import { createClient } from '@/lib/supabase/server';
+import type { Database } from '@/types/database';
+import type { HabitType, ScheduleType, ScheduleConfig } from '@/types/database';
+
+type HabitInsert = Database['public']['Tables']['habits']['Insert'];
+type HabitUpdate = Database['public']['Tables']['habits']['Update'];
+
+interface CreateHabitParams {
+  name: string;
+  description?: string | null;
+  type: HabitType;
+  target_value?: number | null;
+  target_unit?: string | null;
+  schedule_type: ScheduleType;
+  schedule_config: ScheduleConfig;
+  category_id?: string;
+}
+
+export async function createHabit(params: CreateHabitParams) {
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return { data: null, error: new Error('Unauthorized') };
+  }
+
+  const habitData: HabitInsert = {
+    user_id: user.id,
+    name: params.name,
+    description: params.description ?? null,
+    type: params.type,
+    target_value: params.target_value ?? null,
+    target_unit: params.target_unit ?? null,
+    schedule_type: params.schedule_type,
+    schedule_config: params.schedule_config,
+    category_id: params.category_id ?? null,
+    is_active: true,
+  };
+
+  const { data, error } = await (supabase as any)
+    .from('habits')
+    .insert(habitData)
+    .select()
+    .single();
+
+  return { data, error };
+}
+
+export async function updateHabit(
+  id: string,
+  params: Partial<CreateHabitParams>
+) {
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return { data: null, error: new Error('Unauthorized') };
+  }
+
+  const habitUpdate: HabitUpdate = {
+    name: params.name,
+    description: params.description,
+    type: params.type,
+    target_value: params.target_value,
+    target_unit: params.target_unit,
+    schedule_type: params.schedule_type,
+    schedule_config: params.schedule_config,
+    category_id: params.category_id ?? undefined,
+  };
+
+  const result = await (supabase as any)
+    .from('habits')
+    .update(habitUpdate)
+    .eq('id', id)
+    .select()
+    .single();
+
+  return { data: result.data, error: result.error };
+}
+
+export async function deleteHabit(id: string) {
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return { error: new Error('Unauthorized') };
+  }
+
+  const { error } = await supabase.from('habits').delete().eq('id', id);
+
+  return { error };
+}
+
+export async function getHabits() {
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return { data: null, error: new Error('Unauthorized') };
+  }
+
+  const { data, error } = await supabase
+    .from('habits')
+    .select(
+      `
+      *,
+      categories (*)
+    `
+    )
+    .eq('user_id', user.id)
+    .eq('is_active', true)
+    .order('name');
+
+  return { data, error };
+}
+
+export async function getHabitById(id: string) {
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return { data: null, error: new Error('Unauthorized') };
+  }
+
+  const { data, error } = await supabase
+    .from('habits')
+    .select(
+      `
+      *,
+      categories (*),
+      habit_completions (*)
+    `
+    )
+    .eq('id', id)
+    .eq('user_id', user.id)
+    .order('completed_date', {
+      foreignTable: 'habit_completions',
+      ascending: false,
+    })
+    .limit(30, { foreignTable: 'habit_completions' })
+    .single();
+
+  return { data, error };
+}
