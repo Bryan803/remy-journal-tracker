@@ -5,6 +5,7 @@ import { getHabitById } from '@/actions/habits';
 import { getCategories } from '@/actions/categories';
 import { HabitForm } from '@/components/habits';
 import type { Habit } from '@/types/database';
+import { isPrivacyUnlocked } from '@/lib/privacy';
 
 interface EditHabitPageProps {
   params: Promise<{ id: string }>;
@@ -27,7 +28,7 @@ export default async function EditHabitPage({ params }: EditHabitPageProps) {
   const habitData = habit as Habit | null;
 
   if (error || !habitData) notFound();
-  if (habitData.is_private) redirect('/private');
+  if (habitData.is_private && !(await isPrivacyUnlocked())) redirect('/private');
 
   return (
     <div className="cozy-form max-w-2xl mx-auto px-4 py-8">

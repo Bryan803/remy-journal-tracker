@@ -4,6 +4,7 @@ import { isMatch } from 'date-fns';
 import { createClient } from '@/lib/supabase/server';
 import { JournalDateNavigation, JournalEditor } from '@/components/journal';
 import type { JournalEntry } from '@/types/database';
+import { isPrivacyUnlocked } from '@/lib/privacy';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,7 +39,7 @@ export default async function JournalEditPage({ params }: PageProps) {
   if (entryError) {
     throw new Error(entryError.message);
   }
-  if (entry?.is_private) {
+  if (entry?.is_private && !(await isPrivacyUnlocked())) {
     redirect('/private');
   }
 

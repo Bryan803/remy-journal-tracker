@@ -116,3 +116,14 @@
 .habit-calendar .react-calendar__month-view__days__day--neighboringMonth {
   opacity: 0.5;
 }
+
+@media (min-width: 1024px) {
+  .habit-calendar .react-calendar__navigation {
+    margin-bottom: 0.65rem;
+  }
+
+  .habit-calendar .react-calendar__tile {
+    aspect-ratio: auto;
+    height: 4.25rem;
+  }
+}

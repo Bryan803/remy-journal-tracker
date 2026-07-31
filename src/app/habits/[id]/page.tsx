@@ -4,6 +4,7 @@ import { format, subDays } from 'date-fns';
 import { createClient } from '@/lib/supabase/server';
 import { getHabitById } from '@/actions/habits';
 import { calculateHabitStats } from '@/lib/stats';
+import { isPrivacyUnlocked } from '@/lib/privacy';
 import { DeleteHabitButton, HabitTodayProgress } from '@/components/habits';
 import type { Habit, HabitCompletion, Category } from '@/types/database';
 
@@ -37,7 +38,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
   }
 
   const habitData = habit as HabitWithDetails;
-  if (habitData.is_private) {
+  if (habitData.is_private && !(await isPrivacyUnlocked())) {
     redirect('/private');
   }
   const completions = habitData.habit_completions || [];

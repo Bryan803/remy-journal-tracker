@@ -6,7 +6,7 @@ import { useMemo, useState, useTransition, type ReactNode } from 'react';
 import { deleteNote, saveNote, setNoteStatus } from '@/actions/notes';
 import type { Note, NoteType } from '@/types/database';
 
-type NoteStatus = 'active' | 'completed' | 'dismissed';
+type NoteStatus = 'active' | 'completed';
 
 export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
   const router = useRouter();
@@ -22,9 +22,13 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
 
   const sections = useMemo(
     () => ({
-      active: notes.filter((note) => !note.is_completed && !note.is_dismissed),
-      completed: notes.filter((note) => note.is_completed),
-      dismissed: notes.filter((note) => note.is_dismissed),
+      notes: notes.filter((note) => note.type === 'regular'),
+      activeReminders: notes.filter(
+        (note) => note.type === 'reminder' && !note.is_completed
+      ),
+      completedReminders: notes.filter(
+        (note) => note.type === 'reminder' && note.is_completed
+      ),
     }),
     [notes]
   );
@@ -72,7 +76,7 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
               ? {
                   ...note,
                   is_completed: status === 'completed',
-                  is_dismissed: status === 'dismissed',
+                  is_dismissed: false,
                 }
               : note
           )
@@ -172,25 +176,25 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
       </section>
 
       <NoteSection
-        title="Active"
-        emptyMessage="No active notes."
-        notes={sections.active}
+        title="Notes"
+        emptyMessage="No notes yet."
+        notes={sections.notes}
         updatingId={updatingId}
         onStatus={changeStatus}
         onDelete={remove}
       />
       <NoteSection
-        title="Completed"
-        emptyMessage="Completed notes will rest here."
-        notes={sections.completed}
+        title="Active reminders"
+        emptyMessage="No active reminders."
+        notes={sections.activeReminders}
         updatingId={updatingId}
         onStatus={changeStatus}
         onDelete={remove}
       />
       <NoteSection
-        title="Dismissed"
-        emptyMessage="Dismissed reminders will rest here."
-        notes={sections.dismissed}
+        title="Completed reminders"
+        emptyMessage="Completed reminders will rest here."
+        notes={sections.completedReminders}
         updatingId={updatingId}
         onStatus={changeStatus}
         onDelete={remove}
@@ -254,11 +258,7 @@ function NoteCard({
   onStatus: (id: string, status: NoteStatus) => void;
   onDelete: (id: string) => void;
 }) {
-  const status: NoteStatus = note.is_completed
-    ? 'completed'
-    : note.is_dismissed
-      ? 'dismissed'
-      : 'active';
+  const status: NoteStatus = note.is_completed ? 'completed' : 'active';
 
   return (
     <article
@@ -288,24 +288,19 @@ function NoteCard({
           {note.body}
         </p>
       )}
-      <div className="mt-4 flex flex-wrap gap-2">
-        {status === 'active' ? (
-          <>
+      {note.type === 'reminder' && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {status === 'active' ? (
             <NoteAction onClick={() => onStatus(note.id, 'completed')}>
               Complete
             </NoteAction>
-            {note.type === 'reminder' && (
-              <NoteAction onClick={() => onStatus(note.id, 'dismissed')}>
-                Dismiss
-              </NoteAction>
-            )}
-          </>
-        ) : (
-          <NoteAction onClick={() => onStatus(note.id, 'active')}>
-            Restore to active
-          </NoteAction>
-        )}
-      </div>
+          ) : (
+            <NoteAction onClick={() => onStatus(note.id, 'active')}>
+              Restore to active
+            </NoteAction>
+          )}
+        </div>
+      )}
     </article>
   );
 }

@@ -22,7 +22,7 @@ export default async function Home() {
   const calendarStart = subDays(startOfMonth(now), 7);
   const calendarEnd = addDays(endOfMonth(now), 7);
 
-  const remindersQuery = supabase.from('notes').select('*').eq('user_id', userId).eq('type', 'reminder').eq('is_completed', false).eq('is_dismissed', false).eq('is_private', false);
+  const remindersQuery = supabase.from('notes').select('*').eq('user_id', userId).eq('type', 'reminder').eq('is_completed', false).eq('is_private', false);
 
   const [habitsResult, completionsResult, journalResult, notesResult] = await Promise.all([
     supabase

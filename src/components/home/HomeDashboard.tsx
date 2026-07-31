@@ -76,15 +76,15 @@ export function HomeDashboard({
 
   return (
     <div className="mx-auto w-full max-w-6xl px-1 py-3 sm:px-2 sm:py-6">
-      <section className="relative overflow-hidden rounded-3xl bg-[#355e51] px-6 py-8 text-white shadow-[0_18px_45px_rgb(43_80_67_/_0.22)] sm:px-9 sm:py-10">
+      <section className="relative overflow-hidden rounded-3xl bg-[#355e51] px-6 py-7 text-white shadow-[0_18px_45px_rgb(43_80_67_/_0.22)] sm:px-8">
         <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-[#9bc7b4]/25 blur-2xl" />
         <div className="absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-[#e7bf76]/15 blur-2xl" />
-        <div className="relative flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="mb-3 text-sm font-medium tracking-[0.16em] text-[#d4e7dc] uppercase">
+            <p className="mb-2 text-sm font-medium tracking-[0.16em] text-[#d4e7dc] uppercase">
               {format(today, 'EEEE, d MMMM yyyy')}
             </p>
-            <h2 className="max-w-xl text-3xl font-semibold sm:text-4xl">
+            <h2 className="max-w-xl text-3xl font-semibold sm:text-[2rem]">
               {welcomeMessage}
             </h2>
             <p className="mt-3 text-sm text-[#d8e8df] sm:text-base">

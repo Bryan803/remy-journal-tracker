@@ -4,6 +4,78 @@ import { createClient } from '@/lib/supabase/server';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 import { getPrivacySettings } from '@/actions/privacy';
 import { PrivacySettings } from '@/components/settings/PrivacySettings';
+import {
+  PrivateItems,
+  type PrivateHabitItem,
+  type PrivateJournalItem,
+  type PrivateNoteItem,
+} from '@/components/private/PrivateItems';
 
 export const dynamic = 'force-dynamic';
-export default async function PrivatePage() { const supabase = await createClient(); const { data: claims } = await supabase.auth.getClaims(); if (!claims?.claims.sub) redirect('/login'); const unlocked = await isPrivacyUnlocked(); const settings = await getPrivacySettings(); if (!unlocked) return <div className="mx-auto max-w-xl px-4 py-10"><h1 className="text-3xl font-semibold">Private</h1><p className="mt-2 text-sm text-[var(--muted-foreground)]">Private items stay hidden until you unlock them for this signed-in device.</p><PrivacySettings hasPin={settings.data?.hasPin ?? false} duration={settings.data?.duration ?? 15} /></div>; const [habits, entries, notes] = await Promise.all([supabase.from('habits').select('id, name').eq('is_private', true).order('name'), supabase.from('journal_entries').select('entry_date').eq('is_private', true).order('entry_date', { ascending: false }), supabase.from('notes').select('id, title').eq('is_private', true).order('updated_at', { ascending: false })]); const privateHabits = (habits.data ?? []) as unknown as Array<{ id: string; name: string }>; const privateEntries = (entries.data ?? []) as unknown as Array<{ entry_date: string }>; const privateNotes = (notes.data ?? []) as Array<{ id: string; title: string }>; const privateCard = 'rounded-xl border border-[var(--border)] bg-[var(--card)] p-3'; return <div className="mx-auto max-w-3xl px-4 py-8"><div className="flex items-center justify-between"><div><h1 className="text-3xl font-semibold">Private</h1><p className="mt-2 text-sm text-[var(--muted-foreground)]">Unlocked temporarily on this device.</p></div><Link href="/settings" className="text-sm font-medium">Privacy settings</Link></div><section className="mt-7"><h2 className="text-lg font-semibold">Habits</h2><div className="mt-3 space-y-2">{privateHabits.length ? privateHabits.map((habit) => <div key={habit.id} className={privateCard}>{habit.name}</div>) : <p className="text-sm text-[var(--muted-foreground)]">No private habits yet.</p>}</div></section><section className="mt-7"><h2 className="text-lg font-semibold">Journal</h2><div className="mt-3 space-y-2">{privateEntries.length ? privateEntries.map((entry) => <div key={entry.entry_date} className={privateCard}>{entry.entry_date}</div>) : <p className="text-sm text-[var(--muted-foreground)]">No private journal entries yet.</p>}</div></section><section className="mt-7"><h2 className="text-lg font-semibold">Notes</h2><div className="mt-3 space-y-2">{privateNotes.length ? privateNotes.map((note) => <div key={note.id} className={privateCard}>{note.title}</div>) : <p className="text-sm text-[var(--muted-foreground)]">No private notes yet.</p>}</div></section></div>; }
+
+export default async function PrivatePage() {
+  const supabase = await createClient();
+  const { data: claims } = await supabase.auth.getClaims();
+  if (!claims?.claims.sub) redirect('/login');
+
+  const unlocked = await isPrivacyUnlocked();
+  const settings = await getPrivacySettings();
+
+  if (!unlocked) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-10">
+        <h1 className="text-3xl font-semibold">Private</h1>
+        <p className="mt-2 text-sm text-[var(--muted-foreground)]">
+          Private items stay hidden until you unlock them for this signed-in
+          device.
+        </p>
+        <PrivacySettings
+          hasPin={settings.data?.hasPin ?? false}
+          duration={settings.data?.duration ?? 15}
+        />
+      </div>
+    );
+  }
+
+  const [habits, entries, notes] = await Promise.all([
+    supabase
+      .from('habits')
+      .select('id, name')
+      .eq('is_private', true)
+      .order('name'),
+    supabase
+      .from('journal_entries')
+      .select('id, entry_date, content_markdown')
+      .eq('is_private', true)
+      .order('entry_date', { ascending: false }),
+    supabase
+      .from('notes')
+      .select('id, title, body, type, reminder_at, is_completed')
+      .eq('is_private', true)
+      .order('updated_at', { ascending: false }),
+  ]);
+
+  return (
+    <div className="mx-auto max-w-4xl px-4 py-8">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-semibold">Private</h1>
+          <p className="mt-2 text-sm text-[var(--muted-foreground)]">
+            Unlocked temporarily on this device.
+          </p>
+        </div>
+        <Link
+          href="/settings"
+          className="rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-3 py-2 text-sm font-medium"
+        >
+          Privacy settings
+        </Link>
+      </div>
+      <PrivateItems
+        initialHabits={(habits.data ?? []) as PrivateHabitItem[]}
+        initialEntries={(entries.data ?? []) as PrivateJournalItem[]}
+        initialNotes={(notes.data ?? []) as PrivateNoteItem[]}
+      />
+    </div>
+  );
+}

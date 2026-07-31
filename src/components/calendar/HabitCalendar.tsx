@@ -130,7 +130,7 @@ export function HabitCalendar({
         calendarType="iso8601"
         className={`w-full border-0 ${isLoading ? 'opacity-70' : ''}`}
       />
-      <div className="mt-5 flex flex-wrap gap-x-4 gap-y-2 text-xs text-[var(--muted-foreground)]">
+      <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-[var(--muted-foreground)]">
         <LegendItem color="bg-[#73a98d]" label="Complete" />
         <LegendItem color="bg-[#e7bf76]" label="In progress" />
         <LegendItem color="bg-[#e7dfd5]" label="Not done" />

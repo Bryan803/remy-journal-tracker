@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { isMatch } from 'date-fns';
 import { createClient } from '@/lib/supabase/server';
 import type { JournalEntry } from '@/types/database';
+import { isPrivacyUnlocked } from '@/lib/privacy';
 import {
   JournalDateNavigation,
   JournalEntryView,
@@ -45,7 +46,7 @@ export default async function JournalEntryPage({ params }: PageProps) {
   if (!entry) {
     redirect(`/journal/${date}/edit`);
   }
-  if (entry.is_private) {
+  if (entry.is_private && !(await isPrivacyUnlocked())) {
     redirect('/private');
   }
 
