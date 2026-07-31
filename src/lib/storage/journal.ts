@@ -2,19 +2,53 @@ import imageCompression from 'browser-image-compression';
 import { createClient } from '@/lib/supabase/client';
 
 const BUCKET_NAME = 'journal-images';
-const MAX_FILE_SIZE_MB = 5;
-const MAX_WIDTH_PX = 1920;
-const MAX_HEIGHT_PX = 1920;
+export const MAX_SOURCE_FILE_SIZE_BYTES = 25 * 1024 * 1024;
+export const MAX_STORED_FILE_SIZE_BYTES = 5 * 1024 * 1024;
+export const TARGET_STORED_FILE_SIZE_MB = 2;
+export const MAX_IMAGE_DIMENSION_PX = 2048;
 
 const ALLOWED_IMAGE_TYPES = [
   'image/jpeg',
   'image/jpg',
   'image/png',
   'image/webp',
+  'image/heic',
+  'image/heif',
 ];
 
+const MIME_TYPES_BY_EXTENSION: Record<string, string> = {
+  '.heic': 'image/heic',
+  '.heif': 'image/heif',
+  '.jpeg': 'image/jpeg',
+  '.jpg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+};
+
+const EXTENSIONS_BY_MIME_TYPE: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+};
+
+export type JournalImageUploadStage = 'compressing' | 'uploading';
+
+export interface SignedJournalImage {
+  path: string;
+  signedUrl: string;
+  url: string;
+}
+
+export interface JournalImageUploadData extends SignedJournalImage {
+  originalSize: number;
+  storedSize: number;
+  mimeType: string;
+  storagePath: string;
+}
+
 interface UploadResult {
-  data: { path: string; signedUrl: string; url: string } | null;
+  data: JournalImageUploadData | null;
   error: Error | null;
 }
 
@@ -36,7 +70,7 @@ function toStoragePath(value: string): string | null {
 
 export async function createSignedJournalImageUrl(
   path: string
-): Promise<UploadResult['data']> {
+): Promise<SignedJournalImage | null> {
   const storagePath = toStoragePath(path);
   if (!storagePath) return null;
 
@@ -77,12 +111,68 @@ function getFileExtension(filename: string): string {
   return filename.slice(lastDot);
 }
 
+function getImageMimeType(file: File): string | null {
+  const mimeType = file.type.toLowerCase();
+  if (ALLOWED_IMAGE_TYPES.includes(mimeType)) {
+    return mimeType;
+  }
+
+  return MIME_TYPES_BY_EXTENSION[getFileExtension(file.name).toLowerCase()] ?? null;
+}
+
+function isHeic(mimeType: string): boolean {
+  return mimeType === 'image/heic' || mimeType === 'image/heif';
+}
+
+function supportsWebPEncoding(): boolean {
+  if (typeof document === 'undefined') return false;
+
+  try {
+    const canvas = document.createElement('canvas');
+    return canvas.toDataURL('image/webp').startsWith('data:image/webp');
+  } catch {
+    return false;
+  }
+}
+
+function filenameForMimeType(originalFilename: string, mimeType: string): string {
+  const sanitizedName = sanitizeFilename(originalFilename) || 'image';
+  const extension = getFileExtension(sanitizedName);
+  const baseFilename = extension
+    ? sanitizedName.slice(0, -extension.length)
+    : sanitizedName;
+  const outputExtension = EXTENSIONS_BY_MIME_TYPE[mimeType] ?? '.jpg';
+
+  return `${Date.now()}_${baseFilename || 'image'}${outputExtension}`;
+}
+
+async function convertHeicToJpeg(file: File): Promise<File> {
+  const { default: heic2any } = await import('heic2any');
+  const converted = await heic2any({
+    blob: file,
+    toType: 'image/jpeg',
+    quality: 0.92,
+  });
+  const jpegBlob = Array.isArray(converted) ? converted[0] : converted;
+
+  if (!jpegBlob) {
+    throw new Error('Unable to convert this HEIC image');
+  }
+
+  return new File([jpegBlob], 'converted.jpg', {
+    type: 'image/jpeg',
+    lastModified: file.lastModified,
+  });
+}
+
 export async function uploadJournalImage(
   file: File,
-  userId: string
+  userId: string,
+  onProgress?: (stage: JournalImageUploadStage) => void
 ): Promise<UploadResult> {
   try {
-    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+    const inputMimeType = getImageMimeType(file);
+    if (!inputMimeType) {
       return {
         data: null,
         error: new Error(
@@ -91,23 +181,50 @@ export async function uploadJournalImage(
       };
     }
 
+    if (file.size > MAX_SOURCE_FILE_SIZE_BYTES) {
+      return {
+        data: null,
+        error: new Error('Images must be 25 MB or smaller before compression'),
+      };
+    }
+
+    onProgress?.('compressing');
+    const sourceFile = isHeic(inputMimeType)
+      ? await convertHeicToJpeg(file)
+      : file;
+    const requestedMimeType = supportsWebPEncoding()
+      ? 'image/webp'
+      : 'image/jpeg';
+
     const options = {
-      maxSizeMB: MAX_FILE_SIZE_MB,
-      maxWidthOrHeight: Math.max(MAX_WIDTH_PX, MAX_HEIGHT_PX),
+      maxSizeMB: TARGET_STORED_FILE_SIZE_MB,
+      maxWidthOrHeight: MAX_IMAGE_DIMENSION_PX,
       useWebWorker: true,
-      fileType: file.type,
+      fileType: requestedMimeType,
+      initialQuality: 0.82,
+      preserveExif: false,
     };
 
-    const compressedFile = await imageCompression(file, options);
+    const compressedFile = await imageCompression(sourceFile, options);
 
-    const timestamp = Date.now();
-    const sanitizedName = sanitizeFilename(file.name);
-    const extension = getFileExtension(sanitizedName) || '.jpg';
-    const baseFilename = sanitizedName.replace(extension, '');
-    const filename = `${timestamp}_${baseFilename}${extension}`;
+    if (compressedFile.size > MAX_STORED_FILE_SIZE_BYTES) {
+      return {
+        data: null,
+        error: new Error(
+          'This image is still larger than the 5 MB storage limit after compression'
+        ),
+      };
+    }
+
+    const outputMimeType =
+      EXTENSIONS_BY_MIME_TYPE[compressedFile.type] && compressedFile.type
+        ? compressedFile.type
+        : requestedMimeType;
+    const filename = filenameForMimeType(file.name, outputMimeType);
     const filePath = `${userId}/${filename}`;
 
     const supabase = createClient();
+    onProgress?.('uploading');
     const { data, error } = await supabase.storage
       .from(BUCKET_NAME)
       .upload(filePath, compressedFile, {
@@ -128,7 +245,16 @@ export async function uploadJournalImage(
       };
     }
 
-    return { data: signed, error: null };
+    return {
+      data: {
+        ...signed,
+        originalSize: file.size,
+        storedSize: compressedFile.size,
+        mimeType: outputMimeType,
+        storagePath: data.path,
+      },
+      error: null,
+    };
   } catch (error) {
     return {
       data: null,

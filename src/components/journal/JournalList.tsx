@@ -82,7 +82,7 @@ export function JournalList({ userId, initialEntries = [] }: JournalListProps) {
           Start writing your first journal entry today!
         </p>
         <Link
-          href={`/journal/${format(new Date(), 'yyyy-MM-dd')}`}
+          href={`/journal/${format(new Date(), 'yyyy-MM-dd')}/edit`}
           className="inline-flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
         >
           <PlusIcon className="w-5 h-5" />

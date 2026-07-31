@@ -29,6 +29,9 @@ export function AttachmentGrid({
   onPendingUploadsChange,
 }: AttachmentGridProps) {
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadStage, setUploadStage] = useState<
+    'compressing' | 'uploading' | null
+  >(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -53,10 +56,11 @@ export function AttachmentGrid({
     if (!files || files.length === 0) return;
 
     setIsUploading(true);
+    setUploadStage('compressing');
 
     for (const file of Array.from(files)) {
       try {
-        const uploadResult = await uploadJournalImage(file, userId);
+        const uploadResult = await uploadJournalImage(file, userId, setUploadStage);
         if (uploadResult.error) {
           addToast(
             `Failed to upload ${file.name}: ${uploadResult.error.message}`,
@@ -68,6 +72,10 @@ export function AttachmentGrid({
         const image = uploadResult.data;
         if (!image) continue;
         setSignedUrls((current) => ({ ...current, [image.path]: image.signedUrl }));
+        addToast(
+          `Uploaded ${file.name} (${formatFileSize(image.originalSize)} → ${formatFileSize(image.storedSize)})`,
+          'success'
+        );
 
         if (entryId) {
           const attachResult = await addAttachment(entryId, 'image', image.path);
@@ -90,6 +98,7 @@ export function AttachmentGrid({
     }
 
     setIsUploading(false);
+    setUploadStage(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
@@ -144,7 +153,7 @@ export function AttachmentGrid({
           {isUploading ? (
             <>
               <Spinner size="sm" />
-              Uploading...
+              {uploadStage === 'compressing' ? 'Compressing...' : 'Uploading...'}
             </>
           ) : (
             <>
@@ -158,7 +167,7 @@ export function AttachmentGrid({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp"
+        accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
         multiple
         onChange={handleFileSelect}
         className="hidden"
@@ -222,6 +231,14 @@ export function AttachmentGrid({
       )}
     </div>
   );
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function ImageIcon({ className }: { className?: string }) {

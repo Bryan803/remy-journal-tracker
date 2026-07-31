@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
 import { format, parseISO } from 'date-fns';
 import type { JournalEntry, JournalAttachment } from '@/types/database';
 import {
@@ -45,13 +46,17 @@ export function JournalEditor({
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const { addToast } = useToast();
+  const router = useRouter();
 
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   const formattedDate = format(parseISO(date), 'EEEE, MMMM d, yyyy');
 
   const saveEntry = useCallback(
-    async (contentToSave: string, announceSuccess = false) => {
+    async (
+      contentToSave: string,
+      announceSuccess = false
+    ): Promise<boolean> => {
       setIsSaving(true);
       try {
         const result = await upsertJournalEntry(
@@ -62,13 +67,15 @@ export function JournalEditor({
 
         if (result.error) {
           addToast('Failed to save entry', 'error');
-          return;
+          return false;
         }
 
         if (result.data) {
           const savedEntry = result.data;
           setEntry(savedEntry);
 
+          const savedAttachments: JournalAttachment[] = [];
+          const failedUploads: string[] = [];
           if (pendingUploads.length > 0) {
             for (const url of pendingUploads) {
               const attachmentResult = await addJournalAttachment(
@@ -78,20 +85,40 @@ export function JournalEditor({
               );
               const attachment = attachmentResult.data;
               if (attachment) {
-                setAttachments((current) => [...current, attachment]);
+                savedAttachments.push(attachment);
+              } else {
+                failedUploads.push(url);
               }
             }
-            setPendingUploads([]);
+
+            if (savedAttachments.length > 0) {
+              setAttachments((current) => [
+                ...current,
+                ...savedAttachments,
+              ]);
+            }
+            setPendingUploads(failedUploads);
           }
 
           setLastSaved(new Date());
           setHasUnsavedChanges(false);
+
+          if (failedUploads.length > 0) {
+            addToast('Entry saved, but an attachment could not be saved', 'error');
+            return false;
+          }
+
           if (announceSuccess) {
             addToast('Entry saved', 'success');
           }
+          return true;
         }
+
+        addToast('Failed to save entry', 'error');
+        return false;
       } catch {
         addToast('Failed to save entry', 'error');
+        return false;
       } finally {
         setIsSaving(false);
       }
@@ -136,11 +163,30 @@ export function JournalEditor({
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [hasUnsavedChanges]);
 
-  const handleManualSave = () => {
+  const clearPendingAutosave = () => {
     if (saveTimeoutRef.current) {
       clearTimeout(saveTimeoutRef.current);
+      saveTimeoutRef.current = null;
     }
-    void saveEntry(content, true);
+  };
+
+  const handleManualSave = async () => {
+    clearPendingAutosave();
+    await saveEntry(content, true);
+  };
+
+  const handleDone = async () => {
+    clearPendingAutosave();
+
+    const needsSave =
+      !entry || hasUnsavedChanges || pendingUploads.length > 0;
+    if (needsSave) {
+      const saved = await saveEntry(content);
+      if (!saved) return;
+    }
+
+    router.push(`/journal/${date}`);
+    router.refresh();
   };
 
   return (
@@ -165,23 +211,36 @@ export function JournalEditor({
             )}
           </p>
         </div>
-        <button
-          onClick={handleManualSave}
-          disabled={isSaving || !hasUnsavedChanges}
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-        >
-          {isSaving ? (
-            <>
-              <Spinner size="sm" className="text-white" />
-              Saving...
-            </>
-          ) : (
-            <>
-              <SaveIcon className="w-4 h-4" />
-              Save
-            </>
-          )}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => void handleManualSave()}
+            disabled={
+              isSaving ||
+              (!hasUnsavedChanges && pendingUploads.length === 0)
+            }
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-green-700 bg-green-50 border border-green-200 rounded-lg hover:bg-green-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors dark:text-green-300 dark:bg-green-950/40 dark:border-green-900 dark:hover:bg-green-950/70"
+          >
+            <SaveIcon className="w-4 h-4" />
+            Save
+          </button>
+          <button
+            onClick={() => void handleDone()}
+            disabled={isSaving}
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          >
+            {isSaving ? (
+              <>
+                <Spinner size="sm" className="text-white" />
+                Saving...
+              </>
+            ) : (
+              <>
+                <DoneIcon className="w-4 h-4" />
+                Done
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       <div data-color-mode="auto" className="min-h-[400px]">
@@ -232,6 +291,24 @@ function SaveIcon({ className }: { className?: string }) {
         strokeLinejoin="round"
         strokeWidth={2}
         d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"
+      />
+    </svg>
+  );
+}
+
+function DoneIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={2}
+        d="M5 13l4 4L19 7"
       />
     </svg>
   );

@@ -86,9 +86,10 @@ test.describe('Authenticated journeys', () => {
   ) => {
     const prefix = testPrefix(testInfo.project.name);
     const date = new Date().toISOString().slice(0, 10);
-    const content = `${prefix} journal entry`;
+    const heading = `${prefix} journal entry`;
+    const content = `# ${heading}`;
 
-    await page.goto(`/journal/${date}`);
+    await page.goto(`/journal/${date}/edit`);
     const editor = page.getByPlaceholder('Write your thoughts for today...');
     await editor.fill(content);
     await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
@@ -98,7 +99,11 @@ test.describe('Authenticated journeys', () => {
     ).toBeVisible();
     await expect(page.getByText(/Last saved:/)).toBeVisible({ timeout: 10_000 });
 
-    await page.reload();
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(page).toHaveURL(new RegExp(`/journal/${date}$`));
+    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    await page.getByRole('link', { name: 'Edit Entry' }).click();
+    await expect(page).toHaveURL(new RegExp(`/journal/${date}/edit$`));
     await expect(page.getByPlaceholder('Write your thoughts for today...')).toHaveValue(
       content
     );
@@ -113,10 +118,28 @@ test.describe('Authenticated journeys', () => {
       ),
     });
 
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Uploaded remy-e2e.png' })
+    ).toBeVisible();
     const attachment = page.getByAltText('Attachment');
-    await expect(attachment).toBeVisible({ timeout: 15_000 });
+    await expect(attachment).toHaveCount(1, { timeout: 15_000 });
     await page.reload();
-    await expect(page.getByAltText('Attachment')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByAltText('Attachment')).toHaveCount(1, {
+      timeout: 15_000,
+    });
+    await page.getByRole('link', { name: 'Back to Entry' }).click();
+    await expect(page).toHaveURL(new RegExp(`/journal/${date}$`));
+    await page.getByRole('button', { name: 'Open image 1 of 1' }).click();
+    await expect(page.getByRole('dialog', { name: 'Image viewer' })).toBeVisible();
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await expect(page.getByRole('button', { name: 'Reset zoom' })).toHaveText(
+      '125%'
+    );
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Image viewer' })).toHaveCount(
+      0
+    );
+    await page.getByRole('link', { name: 'Edit Entry' }).click();
     await page.getByRole('button', { name: 'Delete attachment' }).click();
     await expect(attachment).toHaveCount(0);
   });

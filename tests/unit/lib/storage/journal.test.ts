@@ -1,5 +1,17 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { uploadJournalImage, deleteJournalImage } from '@/lib/storage/journal';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import {
+  MAX_IMAGE_DIMENSION_PX,
+  MAX_SOURCE_FILE_SIZE_BYTES,
+  MAX_STORED_FILE_SIZE_BYTES,
+  TARGET_STORED_FILE_SIZE_MB,
+  deleteJournalImage,
+  uploadJournalImage,
+} from '@/lib/storage/journal';
+
+const { mockImageCompression, mockHeic2any } = vi.hoisted(() => ({
+  mockImageCompression: vi.fn(),
+  mockHeic2any: vi.fn(),
+}));
 
 global.File = class MockFile {
   name: string;
@@ -8,7 +20,11 @@ global.File = class MockFile {
 
   constructor(bits: BlobPart[], filename: string, options?: FilePropertyBag) {
     this.name = filename;
-    this.size = bits.reduce((acc, bit) => acc + (bit as string).length, 0);
+    this.size = bits.reduce((acc, bit) => {
+      if (typeof bit === 'string') return acc + bit.length;
+      if (bit instanceof Blob) return acc + bit.size;
+      return acc;
+    }, 0);
     this.type = options?.type || '';
   }
 } as any;
@@ -18,15 +34,21 @@ global.Blob = class MockBlob {
   type: string;
 
   constructor(bits: BlobPart[], options?: BlobPropertyBag) {
-    this.size = bits.reduce((acc, bit) => acc + (bit as string).length, 0);
+    this.size = bits.reduce((acc, bit) => {
+      if (typeof bit === 'string') return acc + bit.length;
+      if (bit instanceof Blob) return acc + bit.size;
+      return acc;
+    }, 0);
     this.type = options?.type || '';
   }
 } as any;
 
 vi.mock('browser-image-compression', () => ({
-  default: async (file: File) => {
-    return new File(['compressed'], file.name, { type: file.type });
-  },
+  default: mockImageCompression,
+}));
+
+vi.mock('heic2any', () => ({
+  default: mockHeic2any,
 }));
 
 const mockUpload = vi.fn();
@@ -57,11 +79,24 @@ vi.mock('@/lib/supabase/client', () => ({
 describe('Journal Storage Functions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      'data:image/webp;base64,compressed'
+    );
+    mockImageCompression.mockImplementation(async (file: File) => {
+      return new File(['compressed'], file.name, { type: file.type });
+    });
+    mockHeic2any.mockResolvedValue(
+      new Blob(['converted image'], { type: 'image/jpeg' })
+    );
     mockUpload.mockImplementation(async (path: string) => ({
       data: { path },
       error: null,
     }));
     mockRemove.mockResolvedValue({ data: null, error: null });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   describe('uploadJournalImage', () => {
@@ -93,7 +128,7 @@ describe('Journal Storage Functions', () => {
       expect(result1.data?.url).not.toBe(result2.data?.url);
     });
 
-    it('should preserve file extension', async () => {
+    it('should match the stored filename extension to the generated MIME type', async () => {
       const file = new File(['content'], 'photo.png', { type: 'image/png' });
       const userId = 'user-123';
 
@@ -101,6 +136,7 @@ describe('Journal Storage Functions', () => {
 
       expect(result.error).toBeNull();
       expect(result.data?.url).toContain('.png');
+      expect(result.data?.mimeType).toBe('image/png');
     });
 
     it('should handle JPEG images', async () => {
@@ -136,7 +172,7 @@ describe('Journal Storage Functions', () => {
     });
 
     it('should compress large images before upload', async () => {
-      const largeContent = 'x'.repeat(5 * 1024 * 1024);
+      const largeContent = 'x'.repeat(24 * 1024 * 1024);
       const file = new File([largeContent], 'large.jpg', {
         type: 'image/jpeg',
       });
@@ -146,6 +182,77 @@ describe('Journal Storage Functions', () => {
 
       expect(result.error).toBeNull();
       expect(mockUpload).toHaveBeenCalled();
+      expect(mockImageCompression).toHaveBeenCalledWith(
+        file,
+        expect.objectContaining({
+          maxSizeMB: TARGET_STORED_FILE_SIZE_MB,
+          maxWidthOrHeight: MAX_IMAGE_DIMENSION_PX,
+          initialQuality: 0.82,
+          preserveExif: false,
+        })
+      );
+    });
+
+    it('should reject source images larger than 25 MB before compression', async () => {
+      const file = new File(['content'], 'too-large.jpg', {
+        type: 'image/jpeg',
+      });
+      Object.defineProperty(file, 'size', {
+        value: MAX_SOURCE_FILE_SIZE_BYTES + 1,
+      });
+
+      const result = await uploadJournalImage(file, 'user-123');
+
+      expect(result.error?.message).toContain('25 MB');
+      expect(mockImageCompression).not.toHaveBeenCalled();
+      expect(mockUpload).not.toHaveBeenCalled();
+    });
+
+    it('should convert HEIC files before compressing them', async () => {
+      const file = new File(['heic source'], 'phone-photo.HEIC', {
+        type: 'image/heic',
+      });
+
+      const result = await uploadJournalImage(file, 'user-123');
+
+      expect(result.error).toBeNull();
+      expect(mockHeic2any).toHaveBeenCalledWith(
+        expect.objectContaining({ blob: file, toType: 'image/jpeg' })
+      );
+      expect(mockImageCompression).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'image/jpeg' }),
+        expect.any(Object)
+      );
+    });
+
+    it('should report compression and upload progress plus storage metadata', async () => {
+      const stages: string[] = [];
+      const file = new File(['content'], 'test.jpg', { type: 'image/jpeg' });
+
+      const result = await uploadJournalImage(file, 'user-123', (stage) => {
+        stages.push(stage);
+      });
+
+      expect(stages).toEqual(['compressing', 'uploading']);
+      expect(result.data).toMatchObject({
+        originalSize: file.size,
+        storedSize: 10,
+        storagePath: expect.stringContaining('user-123/'),
+      });
+    });
+
+    it('should reject images that remain above the bucket limit after compression', async () => {
+      mockImageCompression.mockResolvedValueOnce(
+        Object.assign(new File(['compressed'], 'large.jpg', { type: 'image/jpeg' }), {
+          size: MAX_STORED_FILE_SIZE_BYTES + 1,
+        })
+      );
+      const file = new File(['content'], 'large.jpg', { type: 'image/jpeg' });
+
+      const result = await uploadJournalImage(file, 'user-123');
+
+      expect(result.error?.message).toContain('5 MB');
+      expect(mockUpload).not.toHaveBeenCalled();
     });
 
     it('should return error when upload fails', async () => {
