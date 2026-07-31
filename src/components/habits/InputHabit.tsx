@@ -99,10 +99,10 @@ export function InputHabit({
   return (
     <div
       data-testid={`habit-input-${habit.id}`}
-      className={`rounded-lg border transition-all ${
+      className={`rounded-2xl border transition-all ${
         isCompleted
-          ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800'
-          : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'
+          ? 'border-[#a8cbb3] bg-[#edf6ee] dark:border-[#4d765c] dark:bg-[#263d2d]'
+          : 'border-[var(--border)] bg-[var(--card)]'
       } ${isPending ? 'opacity-70' : ''}`}
     >
       <button
@@ -116,17 +116,17 @@ export function InputHabit({
               style={{ backgroundColor: habit.categories.color }}
             />
           )}
-          <span className="font-medium text-gray-900 dark:text-white truncate">
+          <span className="truncate font-medium text-[var(--card-foreground)]">
             {habit.name}
           </span>
           {isCompleted && (
-            <CheckCircleIcon className="w-5 h-5 text-green-600 dark:text-green-500 flex-shrink-0" />
+            <CheckCircleIcon className="h-5 w-5 shrink-0 text-[#4f8a65] dark:text-[#9bc7a9]" />
           )}
         </div>
         {isExpanded ? (
-          <ChevronUpIcon className="w-5 h-5 text-gray-400 flex-shrink-0" />
+          <ChevronUpIcon className="h-5 w-5 shrink-0 text-[#99aa9d]" />
         ) : (
-          <ChevronDownIcon className="w-5 h-5 text-gray-400 flex-shrink-0" />
+          <ChevronDownIcon className="h-5 w-5 shrink-0 text-[#99aa9d]" />
         )}
       </button>
 
@@ -136,7 +136,7 @@ export function InputHabit({
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             placeholder={habit.description ?? 'Enter your response...'}
-            className="w-full p-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white placeholder-gray-500 focus:ring-2 focus:ring-green-500 focus:border-transparent resize-none"
+            className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:border-transparent focus:ring-2 focus:ring-[#8fb2a0]"
             rows={3}
           />
 
@@ -183,7 +183,7 @@ export function InputHabit({
             <button
               onClick={() => fileInputRef.current?.click()}
               disabled={isUploading}
-              className="flex items-center gap-2 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-50 transition-colors"
+              className="flex items-center gap-2 rounded-xl bg-[var(--secondary)] px-3 py-2 text-sm text-[var(--secondary-foreground)] transition-colors hover:bg-[#ded8cb] disabled:opacity-50 dark:hover:bg-[#445047]"
             >
               <CameraIcon className="w-5 h-5" />
               {isUploading ? 'Uploading...' : 'Add Image'}
@@ -200,11 +200,11 @@ export function InputHabit({
           </div>
 
           {completion?.input_text && completion.input_text !== inputText && (
-            <div className="pt-2 border-t border-gray-200 dark:border-gray-700">
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">
+            <div className="border-t border-[var(--border)] pt-2">
+              <p className="mb-1 text-xs text-[var(--muted-foreground)]">
                 Previous entry:
               </p>
-              <p className="text-sm text-gray-700 dark:text-gray-300 italic">
+              <p className="text-sm italic text-[var(--muted-foreground)]">
                 {completion.input_text}
               </p>
             </div>

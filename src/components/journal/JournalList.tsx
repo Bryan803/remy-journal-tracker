@@ -93,27 +93,29 @@ export function JournalList({ userId, initialEntries = [] }: JournalListProps) {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="grid gap-4 md:grid-cols-2">
       {entries.map((entry) => (
         <Link
           key={entry.id}
           href={`/journal/${entry.entry_date}`}
           className="block"
         >
-          <Card hover className="cursor-pointer">
+          <Card hover className="h-full cursor-pointer">
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 mb-2">
-                  <CalendarIcon className="w-4 h-4 text-gray-400" />
-                  <span className="text-sm font-medium text-gray-900 dark:text-white">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f2e5c9] text-[#896a37] dark:bg-[#59482c] dark:text-[#f3d899]">
+                    <CalendarIcon className="h-4 w-4" />
+                  </span>
+                  <span className="text-sm font-semibold text-[var(--card-foreground)]">
                     {format(parseISO(entry.entry_date), 'EEEE, MMMM d, yyyy')}
                   </span>
                 </div>
-                <p className="text-gray-600 dark:text-gray-400 text-sm line-clamp-2">
+                <p className="text-sm leading-6 text-[var(--muted-foreground)] line-clamp-3">
                   {getPreview(entry.content_markdown)}
                 </p>
               </div>
-              <ChevronRightIcon className="w-5 h-5 text-gray-400 flex-shrink-0" />
+              <ChevronRightIcon className="h-5 w-5 shrink-0 text-[#9aae9f]" />
             </div>
           </Card>
         </Link>

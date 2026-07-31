@@ -68,10 +68,16 @@ export default async function StatsPage() {
   );
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-8">
-      <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-8">
-        Statistics
-      </h1>
+    <div className="mx-auto max-w-5xl px-1 py-3 sm:px-2 sm:py-6">
+      <div className="mb-8">
+        <p className="text-sm font-medium text-[#6c8777]">Look back gently</p>
+        <h1 className="mt-1 text-3xl font-semibold text-[var(--foreground)]">
+          Statistics
+        </h1>
+        <p className="mt-2 text-sm text-[var(--muted-foreground)]">
+          Notice the rhythm, not just the result.
+        </p>
+      </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
         <StatCard
@@ -99,8 +105,8 @@ export default async function StatsPage() {
         />
       </div>
 
-      <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 mb-8">
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+      <div className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)]">
+        <h2 className="text-xl font-semibold text-[var(--card-foreground)] mb-5">
           This Week
         </h2>
         <div className="grid grid-cols-7 gap-2">
@@ -112,12 +118,12 @@ export default async function StatsPage() {
               <div
                 className={`w-10 h-10 mx-auto rounded-lg flex items-center justify-center text-sm font-medium ${
                   day.scheduled === 0
-                    ? 'bg-gray-100 dark:bg-gray-700 text-gray-400'
+                    ? 'bg-[#ece8de] text-[#8b968d] dark:bg-[#39443b] dark:text-[#aab8ad]'
                     : day.completionRate === 100
-                      ? 'bg-green-500 text-white'
+                      ? 'bg-[#6c9a7d] text-white'
                       : day.completionRate >= 50
-                        ? 'bg-yellow-400 text-gray-900'
-                        : 'bg-red-400 text-white'
+                        ? 'bg-[#e7bf76] text-[#5e4a1e]'
+                        : 'bg-[#e7dfd5] text-[#766b62] dark:bg-[#4a443e] dark:text-[#eadfd3]'
                 }`}
               >
                 {day.scheduled > 0 ? `${day.completionRate}%` : '-'}
@@ -128,9 +134,9 @@ export default async function StatsPage() {
             </div>
           ))}
         </div>
-        <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 flex justify-between text-sm">
-          <span className="text-gray-600 dark:text-gray-400">Week Total</span>
-          <span className="font-medium text-gray-900 dark:text-white">
+        <div className="mt-5 flex justify-between border-t border-[var(--border)] pt-4 text-sm">
+          <span className="text-[var(--muted-foreground)]">Week total</span>
+          <span className="font-semibold text-[var(--card-foreground)]">
             {weeklyStats.totalCompleted}/{weeklyStats.totalScheduled} (
             {weeklyStats.completionRate}%)
           </span>
@@ -138,8 +144,8 @@ export default async function StatsPage() {
       </div>
 
       <div className="grid md:grid-cols-2 gap-8 mb-8">
-        <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+        <div className="rounded-3xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)]">
+          <h2 className="text-xl font-semibold text-[var(--card-foreground)] mb-4">
             Top Performers
           </h2>
           {topHabits.length === 0 ? (
@@ -181,8 +187,8 @@ export default async function StatsPage() {
           )}
         </div>
 
-        <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+        <div className="rounded-3xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)]">
+          <h2 className="text-xl font-semibold text-[var(--card-foreground)] mb-4">
             Needs Attention
           </h2>
           {needsAttention.length === 0 ? (
@@ -219,8 +225,8 @@ export default async function StatsPage() {
       </div>
 
       {(overallStats.bestDay || overallStats.worstDay) && (
-        <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+        <div className="rounded-3xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)]">
+          <h2 className="text-xl font-semibold text-[var(--card-foreground)] mb-4">
             Last 30 Days Highlights
           </h2>
           <div className="grid md:grid-cols-2 gap-4">
@@ -275,14 +281,14 @@ function StatCard({
   color: string;
 }) {
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-xl p-4 shadow-sm border border-gray-200 dark:border-gray-700">
-      <div className="text-sm text-gray-500 dark:text-gray-400 mb-1">
+    <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)]">
+      <div className="mb-1 text-sm text-[var(--muted-foreground)]">
         {label}
       </div>
       <div className="flex items-baseline gap-1">
         <span className={`text-2xl font-bold ${color}`}>{value}</span>
         {unit && (
-          <span className="text-sm text-gray-500 dark:text-gray-400">
+          <span className="text-sm text-[var(--muted-foreground)]">
             {unit}
           </span>
         )}
