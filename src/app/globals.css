@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   --background: #f6f3ed;
@@ -214,15 +215,12 @@ h3 {
 
 .journal-editor .w-md-editor-text-input {
   caret-color: var(--foreground) !important;
-}
-
-.journal-editor .w-md-editor-text-pre > code,
-.journal-editor .w-md-editor-text-pre .token.content {
   color: var(--foreground) !important;
+  -webkit-text-fill-color: var(--foreground) !important;
 }
 
-.journal-editor .w-md-editor-text-pre .punctuation {
-  color: var(--muted-foreground) !important;
+.journal-editor .w-md-editor-text-pre {
+  opacity: 0 !important;
 }
 
 .cozy-form input:not([type='checkbox']):not([type='radio']),
@@ -262,4 +260,44 @@ select option {
 .cozy-form button:not([role='radio']):hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow: 0 6px 14px rgb(48 61 52 / 12%);
+}
+
+.cozy-form input[type='checkbox'],
+.cozy-form input[type='radio'] {
+  accent-color: #6f96a3;
+}
+
+.cozy-form .border-green-500 {
+  border-color: #7e9fac !important;
+}
+
+.cozy-form .bg-green-50,
+.cozy-form .bg-green-500 {
+  background-color: #e7f0f2 !important;
+}
+
+.cozy-form .bg-green-500 {
+  background-color: #6f96a3 !important;
+  color: #ffffff !important;
+}
+
+.cozy-form .text-green-700,
+.cozy-form .text-green-600 {
+  color: #527b8a !important;
+}
+
+.cozy-form input:focus,
+.cozy-form select:focus,
+.cozy-form textarea:focus {
+  border-color: #7e9fac !important;
+  outline: none;
+  box-shadow: 0 0 0 3px rgb(126 159 172 / 22%) !important;
+}
+
+.dark .cozy-form [class*='dark:bg-green-900'] {
+  background-color: #2c4149 !important;
+}
+
+.dark .cozy-form [class*='dark:text-green'] {
+  color: #b9d5dd !important;
 }

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
+import { useTheme } from 'next-themes';
 import { format, parseISO } from 'date-fns';
 import type { JournalEntry, JournalAttachment } from '@/types/database';
 import {
@@ -49,6 +50,7 @@ export function JournalEditor({
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const { addToast } = useToast();
   const router = useRouter();
+  const { resolvedTheme } = useTheme();
 
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -244,7 +246,7 @@ export function JournalEditor({
               isSaving ||
               (!hasUnsavedChanges && pendingUploads.length === 0)
             }
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-green-700 bg-green-50 border border-green-200 rounded-lg hover:bg-green-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors dark:text-green-300 dark:bg-green-950/40 dark:border-green-900 dark:hover:bg-green-950/70"
+            className="inline-flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-4 py-2 text-sm font-medium text-[var(--secondary-foreground)] shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <SaveIcon className="w-4 h-4" />
             Save
@@ -252,7 +254,7 @@ export function JournalEditor({
           <button
             onClick={() => void handleDone()}
             disabled={isSaving}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="inline-flex items-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isSaving ? (
               <>
@@ -269,7 +271,7 @@ export function JournalEditor({
         </div>
       </div>
 
-      <div data-color-mode="auto" className="journal-editor min-h-[460px] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-[0_12px_32px_rgb(48_61_52_/_0.06)]">
+      <div data-color-mode={resolvedTheme === 'dark' ? 'dark' : 'light'} className="journal-editor min-h-[460px] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-[0_12px_32px_rgb(48_61_52_/_0.06)]">
         <MDEditor
           value={content}
           onChange={handleContentChange}

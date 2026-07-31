@@ -8,8 +8,8 @@ import { ThemeToggle } from './ThemeToggle';
 const navItems = [
   { href: '/', label: 'Home', icon: HomeIcon },
   { href: '/habits', label: 'Habits', icon: CheckCircleIcon },
-  { href: '/journal', label: 'Journal', icon: BookOpenIcon },
   { href: '/notes', label: 'Notes', icon: NoteIcon },
+  { href: '/journal', label: 'Journal', icon: BookOpenIcon },
   { href: '/private', label: 'Private', icon: UnlockKeyIcon },
   { href: '/stats', label: 'Statistics', icon: ChartBarIcon },
   { href: '/settings', label: 'Settings', icon: CogIcon },
