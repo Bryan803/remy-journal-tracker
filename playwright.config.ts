@@ -79,7 +79,7 @@ export default defineConfig({
   webServer: process.env.PLAYWRIGHT_BASE_URL
     ? undefined
     : {
-        command: 'npm.cmd run dev',
+        command: 'npm run dev',
         url: baseURL,
         timeout: 120_000,
         reuseExistingServer: !process.env.CI,
