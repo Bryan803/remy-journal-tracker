@@ -3,6 +3,7 @@ export { CountHabit } from './CountHabit';
 export { TimedHabit } from './TimedHabit';
 export { InputHabit } from './InputHabit';
 export { TodayHabitList } from './TodayHabitList';
+export { HabitList } from './HabitList';
 export { HabitForm } from './HabitForm';
 export { HabitTodayProgress } from './HabitTodayProgress';
 export { DeleteHabitButton } from './DeleteHabitButton';

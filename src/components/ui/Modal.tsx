@@ -57,8 +57,8 @@ export function Modal({
         <div
           className={`
             w-full ${sizeStyles[size]}
-            bg-white dark:bg-gray-800
-            rounded-xl shadow-xl
+            border border-[var(--border)] bg-[var(--card)]
+            rounded-3xl shadow-[0_24px_70px_rgb(28_41_33_/_0.3)]
             transform transition-all
           `}
           role="dialog"
@@ -67,16 +67,16 @@ export function Modal({
           onClick={(e) => e.stopPropagation()}
         >
           {title && (
-            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700">
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
               <h2
                 id="modal-title"
-                className="text-lg font-semibold text-gray-900 dark:text-white"
+                className="text-lg font-semibold text-[var(--foreground)]"
               >
                 {title}
               </h2>
               <button
                 onClick={onClose}
-                className="p-1 text-gray-400 hover:text-gray-500 dark:hover:text-gray-300 transition-colors rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+                className="rounded-xl p-2 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
                 aria-label="Close modal"
               >
                 <CloseIcon className="w-5 h-5" />
@@ -121,7 +121,7 @@ interface ModalFooterProps {
 export function ModalFooter({ children, className = '' }: ModalFooterProps) {
   return (
     <div
-      className={`flex items-center justify-end gap-3 pt-4 border-t border-gray-200 dark:border-gray-700 mt-4 -mx-6 -mb-6 px-6 py-4 bg-gray-50 dark:bg-gray-800/50 rounded-b-xl ${className}`}
+      className={`mt-4 -mx-6 -mb-6 flex items-center justify-end gap-3 rounded-b-3xl border-t border-[var(--border)] bg-[var(--secondary)] px-6 py-4 pt-4 ${className}`}
     >
       {children}
     </div>

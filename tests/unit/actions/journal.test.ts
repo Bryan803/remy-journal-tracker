@@ -41,6 +41,31 @@ vi.mock('@/lib/supabase/server', () => ({
                     },
                     error: null,
                   }),
+                  order: () => ({
+                    range: () => ({
+                      data: [
+                        {
+                          id: 'entry-1',
+                          user_id: 'user-1',
+                          entry_date: '2024-01-15',
+                          content_markdown: '# Entry 1',
+                          is_private: false,
+                          created_at: '2024-01-15T10:00:00Z',
+                          updated_at: '2024-01-15T10:00:00Z',
+                        },
+                        {
+                          id: 'entry-2',
+                          user_id: 'user-1',
+                          entry_date: '2024-01-14',
+                          content_markdown: '# Entry 2',
+                          is_private: false,
+                          created_at: '2024-01-14T10:00:00Z',
+                          updated_at: '2024-01-14T10:00:00Z',
+                        },
+                      ],
+                      error: null,
+                    }),
+                  }),
                 }),
                 order: () => ({
                   range: () => ({
@@ -84,7 +109,9 @@ vi.mock('@/lib/supabase/server', () => ({
             }),
             delete: () => ({
               eq: () => ({
-                error: null,
+                eq: () => ({
+                  error: null,
+                }),
               }),
             }),
           };

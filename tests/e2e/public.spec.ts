@@ -3,20 +3,19 @@ import { test, expect } from '@playwright/test';
 test.describe('Home Page', () => {
   test('should display the app title', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('main h1')).toContainText('Remy');
+    await expect(page.locator('main h1')).toContainText('re;My');
   });
 
   test('should have correct meta title', async ({ page }) => {
     await page.goto('/');
-    await expect(page).toHaveTitle(/Remy/);
+    await expect(page).toHaveTitle(/re;My/);
   });
 });
 
 test.describe('Navigation', () => {
   test('should navigate to login page', async ({ page }) => {
     await page.goto('/login');
-    // Target the main content h1, not the header h1
-    await expect(page.locator('.text-center h1')).toContainText('Remy');
+    await expect(page.locator('main h1')).toContainText('re;My');
   });
 
   test('should redirect unauthenticated users from protected routes', async ({

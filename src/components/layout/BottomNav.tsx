@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 const navItems = [
   { href: '/', label: 'Home', icon: HomeIcon },
   { href: '/habits', label: 'Habits', icon: CheckCircleIcon },
+  { href: '/notes', label: 'Notes', icon: NoteIcon },
   { href: '/journal', label: 'Journal', icon: BookOpenIcon },
   { href: '/stats', label: 'Stats', icon: ChartBarIcon },
   { href: '/settings', label: 'Settings', icon: CogIcon },
@@ -96,6 +97,10 @@ function BookOpenIcon({ className }: { className?: string }) {
       />
     </svg>
   );
+}
+
+function NoteIcon({ className }: { className?: string }) {
+  return <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 3h9l3 3v15H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 3v4h4M8 12h8M8 16h6"/></svg>;
 }
 
 function ChartBarIcon({ className }: { className?: string }) {

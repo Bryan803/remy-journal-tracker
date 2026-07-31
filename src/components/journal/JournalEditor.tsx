@@ -3,10 +3,12 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
+import { useTheme } from 'next-themes';
 import { format, parseISO } from 'date-fns';
 import type { JournalEntry, JournalAttachment } from '@/types/database';
 import {
   upsertJournalEntry,
+  deleteJournalEntry,
   addAttachment as addJournalAttachment,
 } from '@/actions/journal';
 import { AttachmentGrid } from './AttachmentGrid';
@@ -36,6 +38,7 @@ export function JournalEditor({
   initialAttachments = [],
 }: JournalEditorProps) {
   const [content, setContent] = useState(initialEntry?.content_markdown ?? '');
+  const [isPrivate, setIsPrivate] = useState(initialEntry?.is_private ?? false);
   const [entry, setEntry] = useState<JournalEntry | null>(
     initialEntry ?? null
   );
@@ -47,10 +50,11 @@ export function JournalEditor({
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const { addToast } = useToast();
   const router = useRouter();
+  const { resolvedTheme } = useTheme();
 
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  const formattedDate = format(parseISO(date), 'EEEE, MMMM d, yyyy');
+  const formattedDate = format(parseISO(date), 'EEEE, d MMMM yyyy');
 
   const saveEntry = useCallback(
     async (
@@ -59,11 +63,28 @@ export function JournalEditor({
     ): Promise<boolean> => {
       setIsSaving(true);
       try {
-        const result = await upsertJournalEntry(
-          userId,
-          date,
-          contentToSave || null
-        );
+        const isEmptyEntry =
+          contentToSave.trim().length === 0 &&
+          attachments.length === 0 &&
+          pendingUploads.length === 0;
+
+        if (isEmptyEntry) {
+          if (entry) {
+            const deleteResult = await deleteJournalEntry(entry.id);
+            if (deleteResult.error) {
+              addToast('Failed to remove empty entry', 'error');
+              return false;
+            }
+            setEntry(null);
+            setLastSaved(new Date());
+          }
+          setHasUnsavedChanges(false);
+          return true;
+        }
+
+        const result = isPrivate
+          ? await upsertJournalEntry(userId, date, contentToSave || null, true)
+          : await upsertJournalEntry(userId, date, contentToSave || null);
 
         if (result.error) {
           addToast('Failed to save entry', 'error');
@@ -123,7 +144,7 @@ export function JournalEditor({
         setIsSaving(false);
       }
     },
-    [userId, date, pendingUploads, addToast]
+    [userId, date, entry, attachments.length, pendingUploads, addToast, isPrivate]
   );
 
   const handleContentChange = useCallback(
@@ -179,28 +200,35 @@ export function JournalEditor({
     clearPendingAutosave();
 
     const needsSave =
-      !entry || hasUnsavedChanges || pendingUploads.length > 0;
+      !entry ||
+      hasUnsavedChanges ||
+      pendingUploads.length > 0 ||
+      (content.trim().length === 0 && attachments.length === 0);
     if (needsSave) {
       const saved = await saveEntry(content);
       if (!saved) return;
     }
 
-    router.push(`/journal/${date}`);
+    if (content.trim().length === 0 && attachments.length === 0) {
+      router.push('/journal');
+    } else {
+      router.push(`/journal/${date}`);
+    }
     router.refresh();
   };
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+          <h1 className="text-2xl font-bold text-[var(--foreground)]">
             {formattedDate}
           </h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+          <p className="mt-1 text-sm text-[var(--muted-foreground)]">
             {lastSaved ? (
-              <>Last saved: {format(lastSaved, 'h:mm a')}</>
+              <>Last saved: {format(lastSaved, 'HH:mm')}</>
             ) : entry ? (
-              <>Last updated: {format(parseISO(entry.updated_at), 'h:mm a')}</>
+              <>Last updated: {format(parseISO(entry.updated_at), 'HH:mm')}</>
             ) : (
               'New entry'
             )}
@@ -218,7 +246,7 @@ export function JournalEditor({
               isSaving ||
               (!hasUnsavedChanges && pendingUploads.length === 0)
             }
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-green-700 bg-green-50 border border-green-200 rounded-lg hover:bg-green-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors dark:text-green-300 dark:bg-green-950/40 dark:border-green-900 dark:hover:bg-green-950/70"
+            className="inline-flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-4 py-2 text-sm font-medium text-[var(--secondary-foreground)] shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <SaveIcon className="w-4 h-4" />
             Save
@@ -226,7 +254,7 @@ export function JournalEditor({
           <button
             onClick={() => void handleDone()}
             disabled={isSaving}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="inline-flex items-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isSaving ? (
               <>
@@ -243,12 +271,12 @@ export function JournalEditor({
         </div>
       </div>
 
-      <div data-color-mode="auto" className="min-h-[400px]">
+      <div data-color-mode={resolvedTheme === 'dark' ? 'dark' : 'light'} className="journal-editor min-h-[460px] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-[0_12px_32px_rgb(48_61_52_/_0.06)]">
         <MDEditor
           value={content}
           onChange={handleContentChange}
           preview="live"
-          height={400}
+          height={460}
           visibleDragbar={false}
           hideToolbar={false}
           enableScroll={true}
@@ -257,6 +285,11 @@ export function JournalEditor({
           }}
         />
       </div>
+
+      <label className="flex items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-sm">
+        <input type="checkbox" checked={isPrivate} onChange={(event) => { setIsPrivate(event.target.checked); setHasUnsavedChanges(true); }} className="mt-1" />
+        <span><span className="font-medium">Private entry</span><span className="mt-1 block text-[var(--muted-foreground)]">Private entries do not appear in previews or search while locked. Set up a PIN in <a href="/private" className="underline">Private</a> first.</span></span>
+      </label>
 
       <AttachmentGrid
         entryId={entry?.id ?? null}
@@ -272,7 +305,7 @@ export function JournalEditor({
 
 function EditorSkeleton() {
   return (
-    <div className="h-[400px] bg-gray-100 dark:bg-gray-800 rounded-lg animate-pulse flex items-center justify-center">
+    <div className="flex h-[460px] items-center justify-center rounded-2xl bg-[var(--secondary)] animate-pulse">
       <Spinner size="lg" />
     </div>
   );

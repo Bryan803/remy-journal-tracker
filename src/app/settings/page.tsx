@@ -1,6 +1,10 @@
 import Link from 'next/link';
+import { SignOutButton } from '@/components/settings/SignOutButton';
+import { PrivacySettings } from '@/components/settings/PrivacySettings';
+import { getPrivacySettings } from '@/actions/privacy';
 
-export default function SettingsPage() {
+export default async function SettingsPage() {
+  const privacy = await getPrivacySettings();
   return (
     <div className="mx-auto max-w-3xl px-1 py-3 sm:px-2 sm:py-6">
       <div className="mb-8">
@@ -28,12 +32,13 @@ export default function SettingsPage() {
           tone="sage"
           icon={<DataIcon className="h-5 w-5" />}
         />
-        <SettingsPlaceholder
-          title="Profile"
-          description="Personal details and preferences"
-          tone="blue"
-          icon={<ProfileIcon className="h-5 w-5" />}
-        />
+        <section className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)]">
+          <div className="flex items-center gap-4">
+            <IconBubble tone="blue"><ProfileIcon className="h-5 w-5" /></IconBubble>
+            <div><h2 className="font-semibold text-[var(--card-foreground)]">Account</h2><p className="mt-1 text-sm text-[var(--muted-foreground)]">Manage your current session</p></div>
+          </div>
+          <SignOutButton />
+        </section>
         <SettingsPlaceholder
           title="Notifications"
           description="Gentle reminders, when you need them"
@@ -41,6 +46,7 @@ export default function SettingsPage() {
           icon={<BellIcon className="h-5 w-5" />}
         />
       </div>
+      <PrivacySettings hasPin={privacy.data?.hasPin ?? false} duration={privacy.data?.duration ?? 15} />
     </div>
   );
 }

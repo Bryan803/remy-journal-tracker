@@ -10,7 +10,7 @@ import { TodayJournalLink } from '@/components/journal';
 import { Card } from '@/components/ui';
 import { getCompletionsForDateRange } from '@/lib/habits/completions';
 import { getHabitsDueOnDate } from '@/lib/habits/scheduling';
-import type { Category, Habit, HabitCompletion } from '@/types/database';
+import type { Category, Habit, HabitCompletion, Note } from '@/types/database';
 
 type HabitWithCategory = Habit & { categories: Category | null };
 
@@ -19,6 +19,7 @@ interface HomeDashboardProps {
   habits: HabitWithCategory[];
   initialCompletions: HabitCompletion[];
   hasJournalEntry: boolean;
+  reminders: Note[];
 }
 
 export function HomeDashboard({
@@ -26,6 +27,7 @@ export function HomeDashboard({
   habits,
   initialCompletions,
   hasJournalEntry,
+  reminders,
 }: HomeDashboardProps) {
   const router = useRouter();
   const today = useMemo(() => new Date(), []);
@@ -65,19 +67,25 @@ export function HomeDashboard({
     dueToday.length === 0
       ? 'A slow day, by design'
       : `${completedToday} of ${dueToday.length} habits complete`;
+  const welcomeMessage = [
+    'Make a little room for yourself today.',
+    'Small steps still make a day feel like yours.',
+    'A gentle rhythm is enough for today.',
+    'Leave a little space for what matters.',
+  ][today.getDate() % 4];
 
   return (
     <div className="mx-auto w-full max-w-6xl px-1 py-3 sm:px-2 sm:py-6">
-      <section className="relative overflow-hidden rounded-3xl bg-[#355e51] px-6 py-8 text-white shadow-[0_18px_45px_rgb(43_80_67_/_0.22)] sm:px-9 sm:py-10">
+      <section className="relative overflow-hidden rounded-3xl bg-[#355e51] px-6 py-7 text-white shadow-[0_18px_45px_rgb(43_80_67_/_0.22)] sm:px-8">
         <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-[#9bc7b4]/25 blur-2xl" />
         <div className="absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-[#e7bf76]/15 blur-2xl" />
-        <div className="relative flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="mb-3 text-sm font-medium tracking-[0.16em] text-[#d4e7dc] uppercase">
-              {format(today, 'EEEE, MMMM d')}
+            <p className="mb-2 text-sm font-medium tracking-[0.16em] text-[#d4e7dc] uppercase">
+              {format(today, 'EEEE, d MMMM yyyy')}
             </p>
-            <h2 className="max-w-xl text-3xl font-semibold sm:text-4xl">
-              Make a little room for yourself today.
+            <h2 className="max-w-xl text-3xl font-semibold sm:text-[2rem]">
+              {welcomeMessage}
             </h2>
             <p className="mt-3 text-sm text-[#d8e8df] sm:text-base">
               {completionLabel}
@@ -94,7 +102,7 @@ export function HomeDashboard({
         <Card padding="lg" className="overflow-hidden">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
             <div>
-              <p className="text-sm font-medium text-[#6c8777]">Monthly rhythm</p>
+              <p className="text-sm font-medium text-[#6c8777]">Monthly Rhythm</p>
               <h1 className="mt-1 text-2xl font-semibold text-[var(--card-foreground)]">
                 Your month at a glance
               </h1>
@@ -114,8 +122,8 @@ export function HomeDashboard({
         </Card>
 
         <div className="space-y-6">
+          {reminders.length > 0 && <Card padding="lg"><p className="text-sm font-medium text-[#806d49] dark:text-[#d9c48b]">Reminders</p><h2 className="mt-1 text-xl font-semibold">Keep in mind</h2><div className="mt-4 space-y-3">{reminders.slice(0, 5).map((reminder) => <Link key={reminder.id} href="/notes" className="block rounded-xl bg-[var(--secondary)] p-3"><p className="font-medium">{reminder.title}</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">{reminder.reminder_at && format(new Date(reminder.reminder_at), 'd MMMM yyyy, HH:mm')}</p></Link>)}</div></Card>}
           <Card padding="lg" className="relative overflow-hidden">
-            <div className="absolute right-0 top-0 h-24 w-24 rounded-full bg-[#e4f0e5] blur-xl dark:bg-[#355e51]/40" />
             <div className="relative">
               <div className="mb-5 flex items-start justify-between gap-3">
                 <div>
@@ -140,7 +148,7 @@ export function HomeDashboard({
             </div>
           </Card>
 
-          <Card padding="lg" className="bg-[#fbf6ed] dark:bg-[#273127]">
+          <Card padding="lg" className="bg-[#fbf6ed] text-[#29342d] dark:bg-[#273127] dark:text-[#edf2ec]">
             <div className="flex items-start gap-4">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#ead6ae] text-[#765e27] dark:bg-[#594b2c] dark:text-[#f3dc9f]">
                 <BookIcon className="h-5 w-5" />

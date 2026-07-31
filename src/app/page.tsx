@@ -3,7 +3,7 @@ import { addDays, endOfMonth, startOfMonth, subDays } from 'date-fns';
 import { createClient } from '@/lib/supabase/server';
 import { getCompletionsForDateRange } from '@/lib/habits/completions';
 import { HomeDashboard } from '@/components/home/HomeDashboard';
-import type { Category, Habit, HabitCompletion } from '@/types/database';
+import type { Category, Habit, HabitCompletion, Note } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,12 +22,15 @@ export default async function Home() {
   const calendarStart = subDays(startOfMonth(now), 7);
   const calendarEnd = addDays(endOfMonth(now), 7);
 
-  const [habitsResult, completionsResult, journalResult] = await Promise.all([
+  const remindersQuery = supabase.from('notes').select('*').eq('user_id', userId).eq('type', 'reminder').eq('is_completed', false).eq('is_private', false);
+
+  const [habitsResult, completionsResult, journalResult, notesResult] = await Promise.all([
     supabase
       .from('habits')
       .select('*, categories (*)')
       .eq('user_id', userId)
       .eq('is_active', true)
+      .eq('is_private', false)
       .order('name'),
     getCompletionsForDateRange(userId, calendarStart, calendarEnd),
     supabase
@@ -36,6 +39,7 @@ export default async function Home() {
       .eq('user_id', userId)
       .eq('entry_date', now.toISOString().slice(0, 10))
       .maybeSingle(),
+    remindersQuery.order('reminder_at'),
   ]);
 
   return (
@@ -44,6 +48,7 @@ export default async function Home() {
       habits={(habitsResult.data ?? []) as HabitWithCategory[]}
       initialCompletions={(completionsResult.data ?? []) as HabitCompletion[]}
       hasJournalEntry={Boolean(journalResult.data)}
+      reminders={(notesResult.data ?? []) as Note[]}
     />
   );
 }

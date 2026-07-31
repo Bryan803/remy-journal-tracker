@@ -16,6 +16,7 @@ interface CreateHabitParams {
   schedule_type: ScheduleType;
   schedule_config: ScheduleConfig;
   category_id?: string;
+  is_private?: boolean;
 }
 
 export async function createHabit(params: CreateHabitParams) {
@@ -41,6 +42,8 @@ export async function createHabit(params: CreateHabitParams) {
     schedule_config: params.schedule_config,
     category_id: params.category_id ?? null,
     is_active: true,
+    is_private: false,
+    ...(params.is_private !== undefined ? { is_private: params.is_private } : {}),
   };
 
   const { data, error } = await (supabase as any)
@@ -76,6 +79,7 @@ export async function updateHabit(
     schedule_type: params.schedule_type,
     schedule_config: params.schedule_config,
     category_id: params.category_id ?? undefined,
+    is_private: params.is_private,
   };
 
   const result = await (supabase as any)
@@ -100,9 +104,31 @@ export async function deleteHabit(id: string) {
     return { error: new Error('Unauthorized') };
   }
 
-  const { error } = await supabase.from('habits').delete().eq('id', id);
+  const { error } = await supabase
+    .from('habits')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', user.id);
 
   return { error };
+}
+
+export async function deleteHabits(ids: string[]) {
+  const uniqueIds = [...new Set(ids)].filter(Boolean);
+  if (uniqueIds.length === 0) return { deletedCount: 0, error: null };
+
+  const supabase = await createClient();
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError || !user) return { deletedCount: 0, error: new Error('Unauthorized') };
+
+  const { data, error } = await (supabase as any)
+    .from('habits')
+    .delete()
+    .eq('user_id', user.id)
+    .in('id', uniqueIds)
+    .select('id');
+
+  return { deletedCount: data?.length ?? 0, error };
 }
 
 export async function getHabits() {

@@ -38,7 +38,7 @@ vi.mock('@/lib/supabase/server', () => ({
       }),
       delete: () => ({
         eq: () => ({
-          error: null,
+          eq: () => ({ error: null }),
         }),
       }),
       select: () => ({

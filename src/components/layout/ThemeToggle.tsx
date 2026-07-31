@@ -16,7 +16,7 @@ export function ThemeToggle() {
   if (!mounted) {
     return (
       <button
-        className="p-2 rounded-lg bg-gray-100 dark:bg-gray-800"
+        className="rounded-lg border border-[var(--border)] bg-[var(--secondary)] p-2 text-[var(--foreground)]"
         aria-label="Toggle theme"
       >
         <div className="w-5 h-5" />
@@ -29,12 +29,12 @@ export function ThemeToggle() {
   return (
     <button
       onClick={() => setTheme(isDark ? 'light' : 'dark')}
-      className="p-2 rounded-lg bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+      className="rounded-lg border border-[var(--border)] bg-[var(--secondary)] p-2 text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]"
       aria-label={`Switch to ${isDark ? 'light' : 'dark'} mode`}
     >
       {isDark ? (
         <svg
-          className="w-5 h-5 text-yellow-500"
+          className="h-5 w-5 text-[#d59f36]"
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"
@@ -48,7 +48,7 @@ export function ThemeToggle() {
         </svg>
       ) : (
         <svg
-          className="w-5 h-5 text-gray-700"
+          className="h-5 w-5 text-[#356859] dark:text-[#b9ddc6]"
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"

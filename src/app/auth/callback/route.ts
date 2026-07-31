@@ -6,12 +6,9 @@ export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
   const code = requestUrl.searchParams.get('code');
   const error = requestUrl.searchParams.get('error');
-  const errorDescription = requestUrl.searchParams.get('error_description');
   const origin = requestUrl.origin;
 
-  // Handle OAuth errors
   if (error) {
-    console.error('OAuth error:', error, errorDescription);
     return NextResponse.redirect(
       `${origin}/login?error=${encodeURIComponent(error)}`
     );
@@ -39,7 +36,7 @@ export async function GET(request: NextRequest) {
       }
     );
 
-    const { data, error: exchangeError } =
+    const { error: exchangeError } =
       await supabase.auth.exchangeCodeForSession(code);
 
     if (exchangeError) {
@@ -52,9 +49,6 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    console.log('Session established for user:', data.user?.email);
-
-    // Return the response WITH the cookies set
     return redirectResponse;
   }
 
