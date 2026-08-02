@@ -10,7 +10,7 @@ test('keeps a mobile session and tracks a newly created habit', async ({ page })
   await page.getByRole('link', { name: 'Habits' }).click();
   await expect(page).toHaveURL(/\/habits$/);
 
-  await page.getByRole('link', { name: /Add Habit|Create Habit/ }).first().click();
+  await page.getByRole('link', { name: /Add habit|Create habit/i }).first().click();
   await page.getByPlaceholder('e.g., Drink water').fill(habitName);
   await page.getByRole('radio', { name: 'Yes/No' }).check();
   await page.getByRole('button', { name: 'Create Habit' }).click();

@@ -9,7 +9,7 @@ interface TimedHabitProps {
   habit: Habit & { categories?: Category | null };
   completion: HabitCompletion | null;
   date: Date;
-  onUpdate?: () => void;
+  onUpdate?: (completion?: HabitCompletion) => void;
 }
 
 type TimerState = 'idle' | 'running' | 'paused';
@@ -133,13 +133,13 @@ export function TimedHabit({
 
     startTransition(async () => {
       try {
-        await recordCompletion({
+        const result = await recordCompletion({
           habitId: habit.id,
           date,
           completed: elapsedSeconds >= targetSeconds,
           value: elapsedSeconds,
         });
-        onUpdate?.();
+        onUpdate?.(result.data as HabitCompletion);
       } catch (error) {
         console.error('Failed to save timer:', error);
       }

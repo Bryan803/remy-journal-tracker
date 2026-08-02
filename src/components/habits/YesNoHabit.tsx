@@ -9,7 +9,7 @@ interface YesNoHabitProps {
   habit: Habit & { categories?: Category | null };
   completion: HabitCompletion | null;
   date: Date;
-  onUpdate?: () => void;
+  onUpdate?: (completion?: HabitCompletion) => void;
 }
 
 export function YesNoHabit({
@@ -30,12 +30,12 @@ export function YesNoHabit({
 
     startTransition(async () => {
       try {
-        await recordCompletion({
+        const result = await recordCompletion({
           habitId: habit.id,
           date,
           completed: newCompleted,
         });
-        onUpdate?.();
+        onUpdate?.(result.data as HabitCompletion);
       } catch (error) {
         setOptimisticCompleted(!newCompleted);
         console.error('Failed to toggle habit:', error);

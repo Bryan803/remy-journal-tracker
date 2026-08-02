@@ -20,7 +20,7 @@ interface InputHabitProps {
   completion: HabitCompletion | null;
   date: Date;
   userId: string;
-  onUpdate?: () => void;
+  onUpdate?: (completion?: HabitCompletion) => void;
 }
 
 export function InputHabit({
@@ -53,7 +53,7 @@ export function InputHabit({
 
     startTransition(async () => {
       try {
-        await recordCompletion({
+        const result = await recordCompletion({
           habitId: habit.id,
           date,
           completed: true,
@@ -61,7 +61,7 @@ export function InputHabit({
           inputImageUrl: imagePath || undefined,
         });
         setIsExpanded(false);
-        onUpdate?.();
+        onUpdate?.(result.data as HabitCompletion);
       } catch (error) {
         console.error('Failed to save input:', error);
       }

@@ -4,6 +4,7 @@ export type ScheduleType = 'daily' | 'specific_days' | 'times_per_week' | 'every
 
 export type AttachmentType = 'image' | 'link';
 export type NoteType = 'regular' | 'reminder';
+export type DayTaskType = 'time' | 'track';
 
 export interface SpecificDaysConfig {
   days: number[];
@@ -67,6 +68,24 @@ export interface HabitCompletion {
   input_text: string | null;
   input_image_url: string | null;
   created_at: string;
+  submitted_at?: string;
+  completed_at?: string | null;
+}
+
+export interface DayTask {
+  id: string;
+  user_id: string;
+  name: string;
+  task_date: string;
+  type: DayTaskType;
+  target_value: number | null;
+  target_unit: string | null;
+  current_value: number | null;
+  completed_time: string | null;
+  submitted_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface JournalEntry {
@@ -165,6 +184,15 @@ export interface Database {
         };
         Update: Partial<Omit<HabitCompletion, 'id' | 'habit_id' | 'created_at'>>;
       };
+      day_tasks: {
+        Row: DayTask;
+        Insert: Omit<DayTask, 'id' | 'created_at' | 'updated_at'> & {
+          id?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Omit<DayTask, 'id' | 'user_id' | 'created_at'>>;
+      };
       journal_entries: {
         Row: JournalEntry;
         Insert: Omit<JournalEntry, 'id' | 'created_at' | 'updated_at'> & {
@@ -198,6 +226,7 @@ export interface Database {
       schedule_type: ScheduleType;
       attachment_type: AttachmentType;
       note_type: NoteType;
+      day_task_type: DayTaskType;
     };
   };
 }

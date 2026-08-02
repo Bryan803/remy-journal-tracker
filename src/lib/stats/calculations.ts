@@ -46,6 +46,15 @@ export interface OverallStats {
   currentOverallStreak: number;
 }
 
+export interface CompletionTimeInsight {
+  habitId: string;
+  habitName: string;
+  samples: number;
+  averageMinutes: number;
+  earliestMinutes: number;
+  latestMinutes: number;
+}
+
 export function calculateCompletionRate(
   completed: number,
   total: number
@@ -331,5 +340,45 @@ export function getHabitsNeedingAttention(
   return stats
     .filter((s) => s.totalScheduled > 0)
     .sort((a, b) => a.completionRate - b.completionRate)
+    .slice(0, limit);
+}
+
+export function getCompletionTimeInsights(
+  habits: Habit[],
+  completions: HabitCompletion[],
+  limit: number = 5,
+  timeZone: string = 'UTC'
+): CompletionTimeInsight[] {
+  const habitMap = new Map(habits.map((habit) => [habit.id, habit]));
+  const byHabit = new Map<string, number[]>();
+
+  completions.filter((completion) => completion.completed).forEach((completion) => {
+    const timestamp = completion.completed_at ?? completion.submitted_at ?? completion.created_at;
+    if (!timestamp || !habitMap.has(completion.habit_id)) return;
+    const date = new Date(timestamp);
+    if (Number.isNaN(date.getTime())) return;
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(date);
+    const hour = Number(parts.find((part) => part.type === 'hour')?.value);
+    const minute = Number(parts.find((part) => part.type === 'minute')?.value);
+    if (!Number.isInteger(hour) || !Number.isInteger(minute)) return;
+    const minutes = hour * 60 + minute;
+    byHabit.set(completion.habit_id, [...(byHabit.get(completion.habit_id) ?? []), minutes]);
+  });
+
+  return [...byHabit.entries()]
+    .map(([habitId, minutes]) => ({
+      habitId,
+      habitName: habitMap.get(habitId)!.name,
+      samples: minutes.length,
+      averageMinutes: Math.round(minutes.reduce((sum, value) => sum + value, 0) / minutes.length),
+      earliestMinutes: Math.min(...minutes),
+      latestMinutes: Math.max(...minutes),
+    }))
+    .sort((a, b) => b.samples - a.samples || a.habitName.localeCompare(b.habitName))
     .slice(0, limit);
 }

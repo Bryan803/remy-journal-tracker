@@ -1,20 +1,56 @@
 'use client';
 
 import Link from 'next/link';
+import { useCallback, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { useState, useTransition } from 'react';
-import type { Category, Habit } from '@/types/database';
 import { deleteHabits } from '@/actions/habits';
 import { Button, Modal, ModalFooter } from '@/components/ui';
+import { isHabitCompletionComplete } from '@/lib/habits/status';
+import type { Category, Habit, HabitCompletion } from '@/types/database';
 
-export interface HabitWithCategory extends Habit { categories: Category | null; }
+export interface HabitWithCategory extends Habit { categories: Category | null }
+type DisplayFilter = 'all' | 'incomplete' | 'completed';
+type SortMode = 'name' | 'status';
 
-export function HabitList({ habits }: { habits: HabitWithCategory[] }) {
-  const router = useRouter(); const [selecting, setSelecting] = useState(false); const [selected, setSelected] = useState<string[]>([]); const [confirming, setConfirming] = useState(false); const [error, setError] = useState<string | null>(null); const [pending, startTransition] = useTransition();
-  const toggle = (id: string) => setSelected((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+export function HabitList({ habits, completions, page = 1, hasNextPage = false }: { habits: HabitWithCategory[]; completions: HabitCompletion[]; page?: number; hasNextPage?: boolean }) {
+  const router = useRouter();
+  const [filter, setFilter] = useState<DisplayFilter>('all');
+  const [sort, setSort] = useState<SortMode>('name');
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const completionMap = useMemo(() => new Map(completions.map((item) => [item.habit_id, item])), [completions]);
+  const isComplete = useCallback((habit: Habit) => isHabitCompletionComplete(habit, completionMap.get(habit.id)), [completionMap]);
+  const visible = useMemo(() => habits.filter((habit) => filter === 'all' || (filter === 'completed' ? isComplete(habit) : !isComplete(habit))).sort((a, b) => sort === 'status' ? Number(isComplete(a)) - Number(isComplete(b)) || a.name.localeCompare(b.name) : a.name.localeCompare(b.name)), [habits, filter, sort, isComplete]);
+  const toggle = (id: string) => setSelected((items) => items.includes(id) ? items.filter((item) => item !== id) : [...items, id]);
   const cancel = () => { setSelecting(false); setSelected([]); setError(null); };
   const remove = () => startTransition(async () => { const result = await deleteHabits(selected); if (result.error || result.deletedCount !== selected.length) { setError(result.error?.message ?? 'Some selected habits could not be deleted.'); return; } setConfirming(false); cancel(); router.refresh(); });
-  if (habits.length === 0) return <div className="rounded-3xl border border-dashed border-[#c9d8ca] bg-[#fbf8f2] p-10 text-center dark:border-[#496051] dark:bg-[#222b24]"><p className="mx-auto max-w-sm text-[var(--muted-foreground)]">Nothing to tend yet. Start with one small promise to yourself.</p><Link href="/habits/new" className="mt-5 inline-flex rounded-xl bg-[#356859] px-4 py-2.5 text-sm font-semibold text-white">Create habit</Link></div>;
-  return <><div className="mb-4 flex flex-wrap items-center justify-between gap-3">{selecting ? <><span className="text-sm font-medium">{selected.length} selected</span><div className="flex gap-2"><button onClick={() => setSelected(selected.length === habits.length ? [] : habits.map((habit) => habit.id))} className="rounded-xl border border-[var(--border)] px-3 py-2 text-sm">{selected.length === habits.length ? 'Clear all' : 'Select all'}</button><button onClick={() => setConfirming(true)} disabled={selected.length === 0} className="rounded-xl bg-red-700 px-3 py-2 text-sm font-medium text-white disabled:opacity-40">Delete selected</button><button onClick={cancel} className="rounded-xl border border-[var(--border)] px-3 py-2 text-sm">Cancel</button></div></> : <button onClick={() => setSelecting(true)} className="rounded-xl border border-[var(--border)] px-3 py-2 text-sm font-medium">Select habits</button>}</div><div className="grid gap-3 md:grid-cols-2">{habits.map((habit) => selecting ? <button key={habit.id} onClick={() => toggle(habit.id)} aria-pressed={selected.includes(habit.id)} className={`flex items-center gap-3 rounded-2xl border p-5 text-left ${selected.includes(habit.id) ? 'border-[#356859] bg-[#e5f0e8] dark:bg-[#2e4738]' : 'border-[var(--border)] bg-[var(--card)]'}`}><span className={`flex h-5 w-5 items-center justify-center rounded border ${selected.includes(habit.id) ? 'border-[#356859] bg-[#356859] text-white' : 'border-[var(--border)]'}`}>{selected.includes(habit.id) && '✓'}</span><HabitSummary habit={habit} /></button> : <Link key={habit.id} href={`/habits/${habit.id}`} className="block rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)]"><HabitSummary habit={habit} /></Link>)}</div><Modal isOpen={confirming} onClose={() => !pending && setConfirming(false)} title="Delete selected habits?" size="sm"><p className="text-sm text-[var(--muted-foreground)]">Delete exactly <strong>{selected.length}</strong> {selected.length === 1 ? 'habit' : 'habits'} and their completion history? This cannot be undone.</p>{error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}<ModalFooter><Button variant="secondary" onClick={() => setConfirming(false)} disabled={pending}>Cancel</Button><Button variant="danger" onClick={remove} isLoading={pending}>Delete {selected.length} {selected.length === 1 ? 'habit' : 'habits'}</Button></ModalFooter></Modal></>;
+
+  return <>
+    <div className="mb-5 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 shadow-[0_8px_24px_rgb(48_61_52_/_0.04)]">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="grid grid-cols-3 rounded-xl bg-[var(--secondary)] p-1" aria-label="Habit completion view">
+          {(['all', 'incomplete', 'completed'] as DisplayFilter[]).map((value) => <button key={value} onClick={() => setFilter(value)} aria-pressed={filter === value} className={`min-h-11 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${filter === value ? 'bg-[var(--card)] text-[var(--foreground)] shadow-sm' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}>{value === 'incomplete' ? 'Not complete' : value[0].toUpperCase() + value.slice(1)}</button>)}
+        </div>
+        <div className="flex items-center gap-2"><label className="text-sm text-[var(--muted-foreground)]" htmlFor="habit-sort">Sort</label><select id="habit-sort" value={sort} onChange={(event) => setSort(event.target.value as SortMode)} className="min-h-11 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"><option value="name">Name</option><option value="status">Completion</option></select>{!selecting && <Button variant="secondary" onClick={() => setSelecting(true)}>Select</Button>}</div>
+      </div>
+      {selecting && <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-3"><span className="text-sm font-medium">{selected.length} selected</span><div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => setSelected(selected.length === visible.length ? [] : visible.map((habit) => habit.id))}>{selected.length === visible.length ? 'Clear visible' : 'Select visible'}</Button><Button size="sm" variant="danger" onClick={() => setConfirming(true)} disabled={selected.length === 0}>Delete selected</Button><Button size="sm" variant="ghost" onClick={cancel}>Cancel</Button></div></div>}
+    </div>
+
+    {visible.length === 0 ? <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--secondary)]/40 p-8 text-center text-sm text-[var(--muted-foreground)]">No {filter === 'all' ? '' : filter === 'incomplete' ? 'not-complete ' : 'completed '}habits to show.</div> : <div className="space-y-3">{visible.map((habit) => {
+      const complete = isComplete(habit);
+      const content = <HabitSummary habit={habit} complete={complete} />;
+      return selecting ? <button key={habit.id} onClick={() => toggle(habit.id)} aria-pressed={selected.includes(habit.id)} className={`flex min-h-20 w-full items-center gap-3 rounded-2xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${selected.includes(habit.id) ? 'border-[#356859] bg-[#e5f0e8] dark:bg-[#2e4738]' : 'border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)]/50'}`}><span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border ${selected.includes(habit.id) ? 'border-[#356859] bg-[#356859] text-white' : 'border-[var(--border)]'}`}>{selected.includes(habit.id) && '✓'}</span>{content}</button> : <Link key={habit.id} prefetch={false} href={`/habits/${habit.id}`} className="block min-h-20 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)] transition-all hover:-translate-y-0.5 hover:border-[#c7d9ca] hover:shadow-[0_12px_28px_rgb(48_61_52_/_0.09)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">{content}</Link>;
+    })}</div>}
+
+    {(page > 1 || hasNextPage) && <nav aria-label="Habit list pages" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 text-sm"><span className="text-[var(--muted-foreground)]">Page {page}</span><div className="flex gap-2">{page > 1 && <Link prefetch={false} href={page === 2 ? '/habits' : `/habits?page=${page - 1}`} className="inline-flex min-h-11 items-center rounded-xl bg-[var(--secondary)] px-4 font-medium text-[var(--foreground)] transition-colors hover:bg-[#e1dacd] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Previous</Link>}{hasNextPage && <Link prefetch={false} href={`/habits?page=${page + 1}`} className="inline-flex min-h-11 items-center rounded-xl bg-[var(--secondary)] px-4 font-medium text-[var(--foreground)] transition-colors hover:bg-[#e1dacd] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Next</Link>}</div></nav>}
+
+    <Modal isOpen={confirming} onClose={() => !pending && setConfirming(false)} title="Delete selected habits?" size="sm"><p className="text-sm text-[var(--muted-foreground)]">Delete exactly <strong>{selected.length}</strong> {selected.length === 1 ? 'habit' : 'habits'} and their completion history? This cannot be undone.</p>{error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}<ModalFooter><Button variant="secondary" onClick={() => setConfirming(false)} disabled={pending}>Cancel</Button><Button variant="danger" onClick={remove} isLoading={pending}>Delete {selected.length}</Button></ModalFooter></Modal>
+  </>;
 }
-function HabitSummary({ habit }: { habit: HabitWithCategory }) { return <div className="flex min-w-0 flex-1 items-center gap-3">{habit.categories && <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: habit.categories.color }} />}<div><div className="font-semibold text-[var(--card-foreground)]">{habit.name}</div><div className="mt-1 text-sm text-[var(--muted-foreground)]">{habit.schedule_type === 'daily' ? 'Daily' : habit.schedule_type.replaceAll('_', ' ')}</div></div></div>; }
+
+function HabitSummary({ habit, complete }: { habit: HabitWithCategory; complete: boolean }) {
+  return <div className="flex min-w-0 flex-1 items-center justify-between gap-4"><div className="flex min-w-0 items-center gap-3">{habit.categories && <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: habit.categories.color }} />}<div className="min-w-0"><div className="truncate font-semibold text-[var(--card-foreground)]">{habit.name}</div><div className="mt-1 text-sm capitalize text-[var(--muted-foreground)]">{habit.schedule_type === 'daily' ? 'Daily' : habit.schedule_type.replaceAll('_', ' ')}</div></div></div><span className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${complete ? 'bg-[#e5f0e8] text-[#477760] dark:bg-[#335544] dark:text-[#c7e4d1]' : 'bg-[var(--secondary)] text-[var(--muted-foreground)]'}`}>{complete ? 'Completed' : 'Not complete'}</span></div>;
+}

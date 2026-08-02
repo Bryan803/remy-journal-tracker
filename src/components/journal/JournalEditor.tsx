@@ -29,7 +29,7 @@ interface JournalEditorProps {
   initialAttachments?: JournalAttachment[];
 }
 
-const AUTOSAVE_DELAY_MS = 2000;
+const AUTOSAVE_DELAY_MS = 5000;
 
 export function JournalEditor({
   userId,
@@ -53,6 +53,7 @@ export function JournalEditor({
   const { resolvedTheme } = useTheme();
 
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const lastSavedContentRef = useRef(initialEntry?.content_markdown ?? '');
 
   const formattedDate = format(parseISO(date), 'EEEE, d MMMM yyyy');
 
@@ -123,6 +124,7 @@ export function JournalEditor({
 
           setLastSaved(new Date());
           setHasUnsavedChanges(false);
+          lastSavedContentRef.current = contentToSave;
 
           if (failedUploads.length > 0) {
             addToast('Entry saved, but an attachment could not be saved', 'error');
@@ -151,15 +153,18 @@ export function JournalEditor({
     (value: string | undefined) => {
       const newContent = value ?? '';
       setContent(newContent);
-      setHasUnsavedChanges(true);
+      const changed = newContent !== lastSavedContentRef.current;
+      setHasUnsavedChanges(changed);
 
       if (saveTimeoutRef.current) {
         clearTimeout(saveTimeoutRef.current);
       }
 
-      saveTimeoutRef.current = setTimeout(() => {
-        void saveEntry(newContent);
-      }, AUTOSAVE_DELAY_MS);
+      if (changed) {
+        saveTimeoutRef.current = setTimeout(() => {
+          void saveEntry(newContent);
+        }, AUTOSAVE_DELAY_MS);
+      }
     },
     [saveEntry]
   );
@@ -214,7 +219,6 @@ export function JournalEditor({
     } else {
       router.push(`/journal/${date}`);
     }
-    router.refresh();
   };
 
   return (

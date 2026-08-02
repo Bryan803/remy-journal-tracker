@@ -23,11 +23,10 @@ export default async function HabitDetailPage({ params }: PageProps) {
   const { id } = await params;
 
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { data: claims } = await supabase.auth.getClaims();
+  const userId = claims?.claims.sub;
 
-  if (!user) {
+  if (!userId) {
     redirect('/login');
   }
 
@@ -140,7 +139,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
           habit={habitData}
           completion={todayCompletion}
           date={endDate}
-          userId={user.id}
+          userId={userId}
         />
       </section>
 

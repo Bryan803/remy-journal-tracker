@@ -5,11 +5,9 @@ import { HabitForm } from '@/components/habits';
 
 export default async function NewHabitPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { data: claims } = await supabase.auth.getClaims();
 
-  if (!user) {
+  if (!claims?.claims.sub) {
     redirect('/login');
   }
 

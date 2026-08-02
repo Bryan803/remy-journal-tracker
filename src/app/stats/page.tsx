@@ -7,8 +7,9 @@ import {
   calculateWeeklyStats,
   getTopHabits,
   getHabitsNeedingAttention,
+  getCompletionTimeInsights,
 } from '@/lib/stats';
-import type { Habit, HabitCompletion } from '@/types/database';
+import type { Habit, HabitCompletion, Profile } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,7 +27,7 @@ export default async function StatsPage() {
 
   const startDateStr = startDate.toISOString().split('T')[0];
   const endDateStr = endDate.toISOString().split('T')[0];
-  const [habitsResult, completionsResult] = await Promise.all([
+  const [habitsResult, completionsResult, profileResult] = await Promise.all([
     supabase
       .from('habits')
       .select('*')
@@ -46,10 +47,16 @@ export default async function StatsPage() {
       .eq('habits.user_id', userId)
       .gte('completed_date', startDateStr)
       .lte('completed_date', endDateStr),
+    supabase
+      .from('profiles')
+      .select('timezone')
+      .eq('id', userId)
+      .maybeSingle(),
   ]);
 
   const habits = (habitsResult.data ?? []) as Habit[];
   const completions = (completionsResult.data ?? []) as HabitCompletion[];
+  const profile = profileResult.data as Pick<Profile, 'timezone'> | null;
 
   const overallStats = calculateOverallStats(
     habits,
@@ -65,6 +72,12 @@ export default async function StatsPage() {
     startDate,
     endDate,
     5
+  );
+  const completionTimes = getCompletionTimeInsights(
+    habits,
+    completions,
+    5,
+    profile?.timezone ?? 'UTC'
   );
 
   return (
@@ -224,6 +237,13 @@ export default async function StatsPage() {
         </div>
       </div>
 
+      {completionTimes.length > 0 && (
+        <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
+          <div className="mb-5"><p className="text-sm font-medium text-[#6c8777]">Completion rhythm</p><h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">When habits get done</h2><p className="mt-1 text-sm text-[var(--muted-foreground)]">Based on the time each habit reached completion in the last 30 days.</p></div>
+          <div className="divide-y divide-[var(--border)]">{completionTimes.map((insight) => <Link key={insight.habitId} prefetch={false} href={`/habits/${insight.habitId}`} className="grid min-h-20 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 py-3 transition-colors hover:text-[#356859] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"><div className="min-w-0"><p className="truncate font-medium text-[var(--card-foreground)]">{insight.habitName}</p><p className="mt-1 text-sm text-[var(--muted-foreground)]">{insight.samples} {insight.samples === 1 ? 'completion' : 'completions'} · earliest {formatClockTime(insight.earliestMinutes)} · latest {formatClockTime(insight.latestMinutes)}</p></div><div className="text-right"><p className="text-xs font-medium uppercase tracking-wide text-[var(--muted-foreground)]">Typical time</p><p className="mt-1 font-mono text-lg font-semibold text-[#477760] dark:text-[#b8d8c1]">{formatClockTime(insight.averageMinutes)}</p></div></Link>)}</div>
+        </section>
+      )}
+
       {(overallStats.bestDay || overallStats.worstDay) && (
         <div className="rounded-3xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)]">
           <h2 className="text-xl font-semibold text-[var(--card-foreground)] mb-4">
@@ -267,6 +287,14 @@ export default async function StatsPage() {
       )}
     </div>
   );
+}
+
+function formatClockTime(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  const suffix = hours >= 12 ? 'PM' : 'AM';
+  const hour = hours % 12 || 12;
+  return `${hour}:${String(mins).padStart(2, '0')} ${suffix}`;
 }
 
 function StatCard({

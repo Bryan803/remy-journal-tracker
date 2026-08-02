@@ -68,6 +68,11 @@ export default defineConfig({
             testMatch: /mobile\.spec\.ts/,
             use: {
               ...devices['Pixel 5'],
+              // The bundled Chromium's mobile emulation reports a scaled layout
+              // viewport, which makes fixed controls impossible to hit. Keep the
+              // phone viewport and touch input while exercising the real CSS layout.
+              isMobile: false,
+              hasTouch: true,
               storageState: 'playwright/.auth/user.json',
             },
             dependencies: ['setup'],

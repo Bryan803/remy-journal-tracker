@@ -128,6 +128,8 @@ export async function exportCompletions(): Promise<ExportResult<string>> {
     'Value',
     'Input Text',
     'Input Image URL',
+    'Submitted At',
+    'Completed At',
   ].join(',');
 
   const csvRows = (completions || []).map((completion: any) => {
@@ -138,6 +140,8 @@ export async function exportCompletions(): Promise<ExportResult<string>> {
       completion.value ?? '',
       `"${(completion.input_text || '').replace(/"/g, '""')}"`,
       completion.input_image_url || '',
+      completion.submitted_at || completion.created_at,
+      completion.completed_at || '',
     ].join(',');
   });
 
