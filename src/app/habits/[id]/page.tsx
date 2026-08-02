@@ -57,22 +57,23 @@ export default async function HabitDetailPage({ params }: PageProps) {
     ) ?? null;
 
   return (
-    <div className="max-w-3xl mx-auto px-4 py-8">
-      <div className="flex items-center justify-between mb-6">
+    <div className="mx-auto max-w-5xl px-1 py-3 sm:px-2 sm:py-6">
+      <div className="mb-6 flex items-center justify-between">
         <Link
           href="/habits"
-          className="inline-flex items-center gap-1 text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
+          prefetch={false}
+          className="inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-sm font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
         >
           <ChevronLeftIcon className="w-5 h-5" />
           Back
         </Link>
       </div>
 
-      <div className="mb-8">
-        <div className="flex items-center gap-3 mb-2">
+      <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-7">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
           {habitData.categories && (
             <span
-              className="px-2 py-1 text-xs font-medium rounded"
+              className="rounded-full px-3 py-1 text-xs font-semibold"
               style={{
                 backgroundColor: `${habitData.categories.color}20`,
                 color: habitData.categories.color,
@@ -81,28 +82,28 @@ export default async function HabitDetailPage({ params }: PageProps) {
               {habitData.categories.name}
             </span>
           )}
-          <span className="px-2 py-1 text-xs font-medium bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded">
+          <span className="rounded-full bg-[var(--secondary)] px-3 py-1 text-xs font-semibold text-[var(--muted-foreground)]">
             {getHabitTypeLabel(habitData.type)}
           </span>
         </div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+        <h1 className="text-3xl font-semibold text-[var(--card-foreground)]">
           {habitData.name}
         </h1>
         {habitData.description && (
-          <p className="mt-2 text-gray-600 dark:text-gray-400">
+          <p className="mt-2 max-w-2xl leading-6 text-[var(--muted-foreground)]">
             {habitData.description}
           </p>
         )}
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+        <div className="mt-5 flex flex-col gap-2 sm:flex-row">
           <Link
             href={`/habits/${habitData.id}/edit`}
-            className="min-h-11 px-3 py-2 text-center rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800 transition-colors"
+            className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[var(--secondary)] px-4 text-sm font-semibold text-[var(--foreground)] transition-colors hover:bg-[#e1dacd] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           >
             Edit habit
           </Link>
           <DeleteHabitButton habitId={habitData.id} habitName={habitData.name} />
         </div>
-      </div>
+      </section>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
         <StatCard
@@ -131,8 +132,9 @@ export default async function HabitDetailPage({ params }: PageProps) {
         />
       </div>
 
-      <section className="bg-white dark:bg-gray-800 rounded-xl p-4 sm:p-6 shadow-sm border border-gray-200 dark:border-gray-700 mb-8">
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+      <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
+        <p className="text-sm font-medium text-[#6c8777]">Today</p>
+        <h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">
           Today&apos;s Progress
         </h2>
         <HabitTodayProgress
@@ -144,65 +146,68 @@ export default async function HabitDetailPage({ params }: PageProps) {
       </section>
 
       {habitData.target_value && (
-        <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 mb-8">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+        <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
+          <p className="text-sm font-medium text-[#6c8777]">Goal</p>
+          <h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">
             Target
           </h2>
           <div className="flex items-baseline gap-2">
-            <span className="text-3xl font-bold text-gray-900 dark:text-white">
+            <span className="text-3xl font-semibold text-[var(--card-foreground)]">
               {habitData.target_value}
             </span>
-            <span className="text-gray-500 dark:text-gray-400">
+            <span className="text-[var(--muted-foreground)]">
               {habitData.target_unit || 'units'}
             </span>
           </div>
           {stats.averageValue !== undefined && (
-            <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
+            <p className="mt-2 text-sm text-[var(--muted-foreground)]">
               Average: {stats.averageValue} {habitData.target_unit || 'units'}
             </p>
           )}
-        </div>
+        </section>
       )}
 
-      <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 mb-8">
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+      <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
+        <p className="text-sm font-medium text-[#6c8777]">Rhythm</p>
+        <h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">
           Schedule
         </h2>
-        <p className="text-gray-700 dark:text-gray-300">
+        <p className="mt-3 text-[var(--muted-foreground)]">
           {getScheduleDescription(habitData)}
         </p>
-      </div>
+      </section>
 
-      <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700">
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+      <section className="rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
+        <p className="text-sm font-medium text-[#6c8777]">History</p>
+        <h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">
           Recent Completions
         </h2>
         {last30DaysCompletions.length === 0 ? (
-          <p className="text-gray-500 dark:text-gray-400 text-center py-4">
+          <p className="py-6 text-center text-sm text-[var(--muted-foreground)]">
             No completions yet
           </p>
         ) : (
-          <div className="space-y-2">
+            <div className="mt-4 divide-y divide-[var(--border)]">
             {last30DaysCompletions.map((completion) => (
               <div
                 key={completion.id}
-                className="flex items-center justify-between py-2 border-b border-gray-100 dark:border-gray-700 last:border-0"
+                className="flex min-h-16 items-center justify-between gap-3 py-3"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
-                    <CheckIcon className="w-4 h-4 text-green-600 dark:text-green-400" />
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e5f0e8] text-[#477760] dark:bg-[#335544] dark:text-[#c7e4d1]">
+                    <CheckIcon className="h-4 w-4" />
                   </div>
-                  <span className="text-gray-700 dark:text-gray-300">
+                  <span className="text-sm font-medium text-[var(--card-foreground)]">
                     {format(new Date(completion.completed_date), 'EEEE, MMM d')}
                   </span>
                 </div>
                 {completion.value !== null && (
-                  <span className="text-gray-900 dark:text-white font-medium">
+                  <span className="shrink-0 font-medium text-[var(--card-foreground)]">
                     {completion.value} {habitData.target_unit || ''}
                   </span>
                 )}
                 {completion.input_text && (
-                  <span className="text-gray-600 dark:text-gray-400 text-sm max-w-xs truncate">
+                  <span className="max-w-xs truncate text-sm text-[var(--muted-foreground)]">
                     {completion.input_text}
                   </span>
                 )}
@@ -210,7 +215,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
             ))}
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }
@@ -227,13 +232,13 @@ function StatCard({
   color: string;
 }) {
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-xl p-4 shadow-sm border border-gray-200 dark:border-gray-700">
-      <div className="text-sm text-gray-500 dark:text-gray-400 mb-1">
+    <div className="min-w-0 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)]">
+      <div className="mb-1 text-sm text-[var(--muted-foreground)]">
         {label}
       </div>
       <div className="flex items-baseline gap-1">
         <span className={`text-2xl font-bold ${color}`}>{value}</span>
-        <span className="text-sm text-gray-500 dark:text-gray-400">{unit}</span>
+        <span className="text-sm text-[var(--muted-foreground)]">{unit}</span>
       </div>
     </div>
   );
