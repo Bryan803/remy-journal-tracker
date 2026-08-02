@@ -23,18 +23,17 @@ export default async function DayViewPage({ params }: PageProps) {
   }
 
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { data: claims } = await supabase.auth.getClaims();
+  const userId = claims?.claims.sub;
 
-  if (!user) {
+  if (!userId) {
     redirect('/login');
   }
 
   const [habitsResult, completionsResult, journalResult] = await Promise.all([
     getHabits(),
-    getCompletionsForDateRange(user.id, parsedDate, parsedDate),
-    getJournalEntry(user.id, date),
+    getCompletionsForDateRange(userId, parsedDate, parsedDate),
+    getJournalEntry(userId, date),
   ]);
 
   const habits = (habitsResult.data || []) as Habit[];

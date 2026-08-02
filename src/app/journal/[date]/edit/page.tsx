@@ -20,18 +20,17 @@ export default async function JournalEditPage({ params }: PageProps) {
   }
 
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { data: claims } = await supabase.auth.getClaims();
+  const userId = claims?.claims.sub;
 
-  if (!user) {
+  if (!userId) {
     redirect('/login');
   }
 
   const { data: selectedEntry, error: entryError } = await supabase
     .from('journal_entries')
     .select('*')
-    .eq('user_id', user.id)
+    .eq('user_id', userId)
     .eq('entry_date', date)
     .maybeSingle();
   const entry = selectedEntry as JournalEntry | null;
@@ -70,7 +69,7 @@ export default async function JournalEditPage({ params }: PageProps) {
       </div>
 
       <JournalEditor
-        userId={user.id}
+        userId={userId}
         date={date}
         initialEntry={entry}
         initialAttachments={attachments ?? []}

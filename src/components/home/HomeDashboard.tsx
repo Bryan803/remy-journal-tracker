@@ -1,16 +1,16 @@
 'use client';
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { format } from 'date-fns';
-import { useRouter } from 'next/navigation';
 import { HabitCalendar } from '@/components/calendar';
 import { TodayHabitList } from '@/components/habits';
 import { TodayJournalLink } from '@/components/journal';
 import { Card } from '@/components/ui';
+import { DayTaskList } from '@/components/day-tasks';
 import { getCompletionsForDateRange } from '@/lib/habits/completions';
 import { getHabitsDueOnDate } from '@/lib/habits/scheduling';
-import type { Category, Habit, HabitCompletion, Note } from '@/types/database';
+import type { Category, DayTask, Habit, HabitCompletion, Note } from '@/types/database';
 
 type HabitWithCategory = Habit & { categories: Category | null };
 
@@ -20,6 +20,7 @@ interface HomeDashboardProps {
   initialCompletions: HabitCompletion[];
   hasJournalEntry: boolean;
   reminders: Note[];
+  dayTasks: DayTask[];
 }
 
 export function HomeDashboard({
@@ -28,8 +29,9 @@ export function HomeDashboard({
   initialCompletions,
   hasJournalEntry,
   reminders,
+  dayTasks,
 }: HomeDashboardProps) {
-  const router = useRouter();
+  const [completions, setCompletions] = useState(initialCompletions);
   const today = useMemo(() => new Date(), []);
   const todayKey = format(today, 'yyyy-MM-dd');
   const dueToday = useMemo(
@@ -38,7 +40,7 @@ export function HomeDashboard({
   );
   const completedToday = useMemo(() => {
     const completedIds = new Set(
-      initialCompletions
+      completions
         .filter(
           (completion) =>
             completion.completed_date === todayKey && completion.completed
@@ -46,7 +48,7 @@ export function HomeDashboard({
         .map((completion) => completion.habit_id)
     );
     return dueToday.filter((habit) => completedIds.has(habit.id)).length;
-  }, [dueToday, initialCompletions, todayKey]);
+  }, [dueToday, completions, todayKey]);
 
   const fetchCompletions = useCallback(
     async (startDate: Date, endDate: Date) => {
@@ -98,7 +100,7 @@ export function HomeDashboard({
         </div>
       </section>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(20rem,0.9fr)]">
+      <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(20rem,0.9fr)]">
         <Card padding="lg" className="overflow-hidden">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -116,7 +118,7 @@ export function HomeDashboard({
           </div>
           <HabitCalendar
             habits={habits}
-            initialCompletions={initialCompletions}
+            initialCompletions={completions}
             onFetchCompletions={fetchCompletions}
           />
         </Card>
@@ -140,13 +142,18 @@ export function HomeDashboard({
               </div>
               <TodayHabitList
                 habits={habits}
-                completions={initialCompletions}
+                completions={completions}
                 date={today}
                 userId={userId}
-                onUpdate={() => router.refresh()}
+                onUpdate={(completion) => {
+                  if (!completion) return;
+                  setCompletions((items) => [...items.filter((item) => item.id !== completion.id && !(item.habit_id === completion.habit_id && item.completed_date === completion.completed_date)), completion]);
+                }}
               />
             </div>
           </Card>
+
+          <Card padding="lg"><DayTaskList initialTasks={dayTasks} date={todayKey} /></Card>
 
           <Card padding="lg" className="bg-[#fbf6ed] text-[#29342d] dark:bg-[#273127] dark:text-[#edf2ec]">
             <div className="flex items-start gap-4">

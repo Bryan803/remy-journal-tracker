@@ -2,7 +2,7 @@
 
 ## Overview
 
-Ramy habit tracker uses PostgreSQL via Supabase with 6 main tables. All tables use UUID primary keys and implement Row Level Security (RLS) for user data isolation.
+re;My uses PostgreSQL via Supabase. All user-data tables use UUID primary keys and Row Level Security (RLS) for user data isolation.
 
 ## Tables
 
@@ -74,12 +74,36 @@ Daily completion records for habits.
 | input_text | TEXT | nullable | Text input for input-type habits |
 | input_image_url | TEXT | nullable | Image URL for input-type habits |
 | created_at | TIMESTAMPTZ | NOT NULL, default NOW() | Record creation timestamp |
+| submitted_at | TIMESTAMPTZ | NOT NULL, default NOW() | Latest time progress was submitted |
+| completed_at | TIMESTAMPTZ | nullable | Latest time the completion reached its target |
 
 **Constraints**:
 - UNIQUE(habit_id, completed_date) - One completion record per habit per day
 
 **Indexes**:
 - `idx_habit_completions_habit_date` on (habit_id, completed_date DESC) - Efficient date range queries
+
+### day_tasks
+
+One-off tasks assigned to a specific calendar date.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| id | UUID | PK, default uuid_generate_v4() | Day task ID |
+| user_id | UUID | NOT NULL, FK → auth.users(id) | Task owner |
+| name | TEXT | NOT NULL | Task name |
+| task_date | DATE | NOT NULL | Date the task appears on Home |
+| type | day_task_type | NOT NULL | `time` or `track` |
+| target_value | INTEGER | nullable, > 0 when tracking | Numeric tracking target |
+| target_unit | TEXT | nullable | Display unit for tracked tasks |
+| current_value | INTEGER | nullable, default 0 when tracking | Saved numeric progress |
+| completed_time | TIME | nullable | Clock time recorded for a `time` task |
+| submitted_at | TIMESTAMPTZ | nullable | Latest progress submission |
+| completed_at | TIMESTAMPTZ | nullable | Latest time the target was reached |
+| created_at | TIMESTAMPTZ | NOT NULL, default NOW() | Creation timestamp |
+| updated_at | TIMESTAMPTZ | NOT NULL, default NOW() | Last update timestamp |
+
+**Index**: `idx_day_tasks_user_date` on (user_id, task_date, created_at).
 
 ### journal_entries
 
@@ -137,6 +161,11 @@ Images and links attached to journal entries.
 
 - `image` - Image attachment (uploaded to Supabase Storage)
 - `link` - External URL link
+
+### day_task_type
+
+- `time` - One-off task that records a clock time, such as wake-up time
+- `track` - Numeric one-off task with a user-facing unit
 
 ## schedule_config JSONB Structure
 
@@ -227,6 +256,7 @@ This ensures:
 The `update_updated_at_column()` function automatically updates the `updated_at` timestamp on UPDATE operations for:
 - profiles
 - habits
+- day_tasks
 - journal_entries
 
 ### Auto-create Profile

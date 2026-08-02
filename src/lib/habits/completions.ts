@@ -17,6 +17,7 @@ export async function recordCompletion(params: RecordCompletionParams) {
   const { habitId, date, completed, value, inputText, inputImageUrl } = params;
 
   const completedDate = date.toISOString().split('T')[0];
+  const submittedAt = new Date().toISOString();
 
   const { data, error } = await (supabase as any)
     .from('habit_completions')
@@ -28,6 +29,8 @@ export async function recordCompletion(params: RecordCompletionParams) {
         value: value ?? null,
         input_text: inputText ?? null,
         input_image_url: inputImageUrl ?? null,
+        submitted_at: submittedAt,
+        completed_at: completed ? submittedAt : null,
       },
       {
         onConflict: 'habit_id,completed_date',

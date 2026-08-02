@@ -7,6 +7,7 @@ import { YesNoHabit } from './YesNoHabit';
 import { CountHabit } from './CountHabit';
 import { TimedHabit } from './TimedHabit';
 import { InputHabit } from './InputHabit';
+import { isHabitCompletionComplete } from '@/lib/habits/status';
 
 type HabitWithCategory = Habit & { categories?: Category | null };
 
@@ -15,7 +16,7 @@ interface TodayHabitListProps {
   completions: HabitCompletion[];
   date: Date;
   userId: string;
-  onUpdate?: () => void;
+  onUpdate?: (completion?: HabitCompletion) => void;
 }
 
 export function TodayHabitList({
@@ -40,29 +41,11 @@ export function TodayHabitList({
       }
     });
 
-    const isHabitComplete = (habit: Habit) => {
-      const completion = map.get(habit.id);
-      if (!completion) return false;
-
-      switch (habit.type) {
-        case 'yes_no':
-          return completion.completed;
-        case 'count':
-          return (completion.value ?? 0) >= (habit.target_value ?? 1);
-        case 'timed':
-          return (completion.value ?? 0) >= (habit.target_value ?? 0);
-        case 'input':
-          return !!(completion.input_text || completion.input_image_url);
-        default:
-          return completion.completed;
-      }
-    };
-
     const incomplete: HabitWithCategory[] = [];
     const completed: HabitWithCategory[] = [];
 
     dueHabits.forEach((habit) => {
-      if (isHabitComplete(habit)) {
+      if (isHabitCompletionComplete(habit, map.get(habit.id))) {
         completed.push(habit);
       } else {
         incomplete.push(habit);

@@ -9,7 +9,7 @@ interface CountHabitProps {
   habit: Habit & { categories?: Category | null };
   completion: HabitCompletion | null;
   date: Date;
-  onUpdate?: () => void;
+  onUpdate?: (completion?: HabitCompletion) => void;
 }
 
 export function CountHabit({
@@ -34,13 +34,13 @@ export function CountHabit({
 
     startTransition(async () => {
       try {
-        await recordCompletion({
+        const result = await recordCompletion({
           habitId: habit.id,
           date,
           completed: clampedValue >= targetValue,
           value: clampedValue,
         });
-        onUpdate?.();
+        onUpdate?.(result.data as HabitCompletion);
       } catch (error) {
         setOptimisticValue(currentValue);
         console.error('Failed to update count:', error);

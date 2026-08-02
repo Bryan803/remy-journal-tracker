@@ -48,7 +48,7 @@ NEXT_PUBLIC_SITE_URL=http://localhost:3000
 
 7. Verify tables were created:
    - Go to **Database** → **Tables**
-   - You should see 6 tables: `profiles`, `categories`, `habits`, `habit_completions`, `journal_entries`, `journal_attachments`
+   - Core tables include `profiles`, `categories`, `habits`, `habit_completions`, `day_tasks`, `journal_entries`, `journal_attachments`, `notes`, and `privacy_settings`
 
 8. Verify Row Level Security (RLS) is enabled:
    - Each table should show "RLS enabled" badge

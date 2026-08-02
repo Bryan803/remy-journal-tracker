@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { JournalEditor } from '@/components/journal/JournalEditor';
 import { ToastProvider } from '@/components/ui/Toast';
@@ -124,7 +124,7 @@ describe('JournalEditor', () => {
     await waitFor(() =>
       expect(navigation.push).toHaveBeenCalledWith('/journal/2026-07-30')
     );
-    expect(navigation.refresh).toHaveBeenCalled();
+    expect(navigation.refresh).not.toHaveBeenCalled();
   });
 
   it('stays in the editor when Done cannot save', async () => {
@@ -157,5 +157,17 @@ describe('JournalEditor', () => {
       screen.getByPlaceholderText('Write your thoughts for today...')
     ).toHaveValue('Do not lose this');
     expect(screen.getByText('(Unsaved changes)')).toBeInTheDocument();
+  });
+
+  it('waits five seconds before autosaving', async () => {
+    vi.useFakeTimers();
+    vi.mocked(upsertJournalEntry).mockResolvedValue({ data: { id: 'entry-1', user_id: 'user-1', entry_date: '2026-07-30', content_markdown: 'Slow down', created_at: '', updated_at: '' }, error: null } as never);
+    render(<ToastProvider><JournalEditor userId="user-1" date="2026-07-30" initialEntry={null} /></ToastProvider>);
+    fireEvent.change(screen.getByPlaceholderText('Write your thoughts for today...'), { target: { value: 'Slow down' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(4999); });
+    expect(upsertJournalEntry).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(upsertJournalEntry).toHaveBeenCalledOnce();
+    vi.useRealTimers();
   });
 });

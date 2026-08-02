@@ -7,6 +7,7 @@ export {
   calculateOverallStats,
   getTopHabits,
   getHabitsNeedingAttention,
+  getCompletionTimeInsights,
 } from './calculations';
 
 export type {
@@ -14,4 +15,5 @@ export type {
   DailyStats,
   WeeklyStats,
   OverallStats,
+  CompletionTimeInsight,
 } from './calculations';

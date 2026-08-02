@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import { getCompletionTimeInsights } from '@/lib/stats';
+import type { Habit, HabitCompletion } from '@/types/database';
+
+const habits: Habit[] = [{ id: 'wake', user_id: 'user', category_id: null, name: 'Wake up', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, created_at: '', updated_at: '' }];
+const completion = (time: string): HabitCompletion => ({ id: time, habit_id: 'wake', completed_date: '2026-08-02', completed: true, value: null, input_text: null, input_image_url: null, created_at: time, submitted_at: time, completed_at: time });
+const localTime = (hours: number, minutes: number) => new Date(2026, 7, 2, hours, minutes).toISOString();
+
+describe('completion time insights', () => {
+  it('summarizes actual habit-completion times', () => {
+    const insights = getCompletionTimeInsights(habits, [completion(localTime(6, 30)), completion(localTime(7, 30))], 5, Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect(insights).toEqual([expect.objectContaining({ habitId: 'wake', samples: 2, averageMinutes: 420, earliestMinutes: 390, latestMinutes: 450 })]);
+  });
+
+  it('uses the profile timezone instead of the server timezone', () => {
+    const timestamp = '2026-08-01T23:30:00.000Z';
+    const insights = getCompletionTimeInsights(habits, [completion(timestamp)], 5, 'Asia/Bangkok');
+    expect(insights[0]).toMatchObject({ averageMinutes: 390, earliestMinutes: 390, latestMinutes: 390 });
+  });
+
+  it('ignores incomplete records', () => {
+    const incomplete = { ...completion(localTime(8, 0)), completed: false };
+    expect(getCompletionTimeInsights(habits, [incomplete])).toEqual([]);
+  });
+});

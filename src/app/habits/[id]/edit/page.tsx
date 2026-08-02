@@ -14,11 +14,9 @@ interface EditHabitPageProps {
 export default async function EditHabitPage({ params }: EditHabitPageProps) {
   const { id } = await params;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { data: claims } = await supabase.auth.getClaims();
 
-  if (!user) redirect('/login');
+  if (!claims?.claims.sub) redirect('/login');
 
   const [{ data: habit, error }, { data: categories }] = await Promise.all([
     getHabitById(id),
