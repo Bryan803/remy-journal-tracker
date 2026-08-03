@@ -5,7 +5,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { ToastProvider } from '@/components/ui/Toast';
 
 export const metadata: Metadata = {
-  title: 're; - Habit Tracker & Journal',
+  title: 're;My - Habit Tracker & Journal',
   description: 'Track your habits and journal your thoughts',
 };
 

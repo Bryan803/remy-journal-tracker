@@ -24,7 +24,7 @@ export default async function Home() {
 
   const remindersQuery = supabase.from('notes').select('*').eq('user_id', userId).eq('type', 'reminder').eq('is_completed', false).eq('is_private', false);
 
-  const [habitsResult, completionsResult, journalResult, notesResult, dayTasksResult] = await Promise.all([
+  const [habitsResult, completionsResult, journalResult, notesResult, dayTasksResult, profileResult] = await Promise.all([
     supabase
       .from('habits')
       .select('*, categories (*)')
@@ -41,6 +41,7 @@ export default async function Home() {
       .maybeSingle(),
     remindersQuery.order('reminder_at'),
     supabase.from('day_tasks').select('*').eq('user_id', userId).eq('task_date', now.toISOString().slice(0, 10)).order('created_at'),
+    supabase.from('profiles').select('calendar_failure_threshold').eq('id', userId).maybeSingle(),
   ]);
 
   return (
@@ -51,6 +52,7 @@ export default async function Home() {
       hasJournalEntry={Boolean(journalResult.data)}
       reminders={(notesResult.data ?? []) as Note[]}
       dayTasks={(dayTasksResult.data ?? []) as DayTask[]}
+      calendarFailureThreshold={(profileResult.data as unknown as { calendar_failure_threshold: number } | null)?.calendar_failure_threshold ?? 65}
     />
   );
 }

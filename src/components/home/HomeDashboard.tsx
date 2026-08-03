@@ -21,6 +21,7 @@ interface HomeDashboardProps {
   hasJournalEntry: boolean;
   reminders: Note[];
   dayTasks: DayTask[];
+  calendarFailureThreshold: number;
 }
 
 export function HomeDashboard({
@@ -30,6 +31,7 @@ export function HomeDashboard({
   hasJournalEntry,
   reminders,
   dayTasks,
+  calendarFailureThreshold,
 }: HomeDashboardProps) {
   const [completions, setCompletions] = useState(initialCompletions);
   const today = useMemo(() => new Date(), []);
@@ -120,6 +122,7 @@ export function HomeDashboard({
             habits={habits}
             initialCompletions={completions}
             onFetchCompletions={fetchCompletions}
+            failureThreshold={calendarFailureThreshold}
           />
         </Card>
 

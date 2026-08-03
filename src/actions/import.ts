@@ -16,6 +16,7 @@ interface HabitImportData {
   type: HabitType;
   target_value?: number | null;
   target_unit?: string | null;
+  target_time?: string | null;
   schedule_type: ScheduleType;
   schedule_config: ScheduleConfig;
   category_name?: string | null;
@@ -135,6 +136,11 @@ function validateHabitImportData(
     target_value:
       typeof habit.target_value === 'number' ? habit.target_value : null,
     target_unit: habit.target_unit ? sanitizeString(habit.target_unit) : null,
+    target_time:
+      habit.type === 'time' &&
+      /^\d{2}:\d{2}(:\d{2})?$/.test(habit.target_time ?? '')
+        ? habit.target_time.slice(0, 5)
+        : null,
     schedule_type: habit.schedule_type,
     schedule_config: habit.schedule_config || {},
     category_name: habit.category_name
@@ -261,6 +267,7 @@ export async function importHabits(jsonData: string): Promise<ImportResult> {
         type: habit.type,
         target_value: habit.target_value,
         target_unit: habit.target_unit,
+        target_time: habit.target_time,
         schedule_type: habit.schedule_type,
         schedule_config: habit.schedule_config,
         category_id: categoryId,

@@ -23,6 +23,7 @@ interface HabitCalendarProps {
     startDate: Date,
     endDate: Date
   ) => Promise<HabitCompletion[]>;
+  failureThreshold?: number;
 }
 
 type CalendarValue = Date | [Date | null, Date | null] | null;
@@ -30,12 +31,15 @@ export type CalendarDayStatus = 'future' | 'rest' | 'complete' | 'progress' | 'l
 
 export function getCalendarDayStatus(
   percentage: number | null,
-  isFuture: boolean
+  isFuture: boolean,
+  isToday = false,
+  failureThreshold = 65
 ): CalendarDayStatus {
   if (isFuture) return 'future';
   if (percentage === null) return 'rest';
   if (percentage === 100) return 'complete';
-  if (percentage < 65) return 'low';
+  if (isToday) return 'progress';
+  if (percentage < failureThreshold) return 'low';
   return 'progress';
 }
 
@@ -43,12 +47,17 @@ export function HabitCalendar({
   habits,
   initialCompletions,
   onFetchCompletions,
+  failureThreshold = 65,
 }: HabitCalendarProps) {
   const router = useRouter();
   const [activeDate, setActiveDate] = useState(new Date());
   const [completions, setCompletions] =
     useState<HabitCompletion[]>(initialCompletions);
   const [isLoading, setIsLoading] = useState(false);
+  const progressLegend =
+    failureThreshold === 100
+      ? 'Today in progress'
+      : `In progress / ${failureThreshold}–99%`;
 
   const fetchMonthCompletions = useCallback(
     async (date: Date) => {
@@ -91,10 +100,13 @@ export function HabitCalendar({
     const percentage = calculateCompletionPercentage(habits, completions, date);
     const baseClasses = 'habit-calendar__day';
     const today = startOfDay(new Date());
+    const tileDate = startOfDay(date);
 
     const status = getCalendarDayStatus(
       percentage,
-      isAfter(startOfDay(date), today)
+      isAfter(tileDate, today),
+      tileDate.getTime() === today.getTime(),
+      failureThreshold
     );
     return `${baseClasses} habit-calendar__day--${status}`;
   };
@@ -134,8 +146,8 @@ export function HabitCalendar({
       />
       <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-[var(--muted-foreground)]">
         <LegendItem color="bg-[#73a98d]" label="Complete" />
-        <LegendItem color="bg-[#e7bf76]" label="65–99%" />
-        <LegendItem color="bg-[#c96862]" label="Under 65%" />
+        <LegendItem color="bg-[#e7bf76]" label={progressLegend} />
+        <LegendItem color="bg-[#c96862]" label={`Under ${failureThreshold}%`} />
         <LegendItem color="bg-[#d9d4c8]" label="Upcoming" />
       </div>
     </div>

@@ -230,7 +230,23 @@ export default async function StatsPage() {
       {completionTimes.length > 0 && (
         <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
           <div className="mb-5"><p className="text-sm font-medium text-[var(--accent)]">Completion rhythm</p><h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">When habits get done</h2><p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--muted-foreground)]">Median completion time from the last 30 days, shown after at least three completions. Clock-time habits use the time you entered; other habits use when you marked them complete.</p></div>
-          <div className="divide-y divide-[var(--border)]">{completionTimes.map((insight) => <Link key={insight.habitId} prefetch={false} href={`/habits/${insight.habitId}`} className="grid min-h-20 grid-cols-1 items-center gap-2 rounded-xl px-2 py-4 transition-colors hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4"><div className="min-w-0"><p className="truncate font-medium text-[var(--card-foreground)]">{insight.habitName}</p><p className="mt-1 text-sm leading-5 text-[var(--muted-foreground)]">Last completed {format(parseISO(insight.lastCompletedDate), 'MMM d')} at {formatClockTime(insight.lastCompletedMinutes)}</p><p className="mt-0.5 text-xs leading-5 text-[var(--muted-foreground)]">{insight.samples} {insight.samples === 1 ? 'completion' : 'completions'} · earliest {formatClockTime(insight.earliestMinutes)} · latest {formatClockTime(insight.latestMinutes)}</p></div><div className="sm:text-right"><p className="text-xs font-medium uppercase tracking-wide text-[var(--muted-foreground)]">{insight.samples >= 3 ? 'Median time' : 'More data needed'}</p><p className="mt-1 font-mono text-lg font-semibold text-[var(--card-foreground)]">{insight.samples >= 3 ? formatClockTime(insight.medianMinutes) : '3 needed'}</p></div></Link>)}</div>
+          <div className="divide-y divide-[var(--border)]">
+            {completionTimes.map((insight) => (
+              <Link key={insight.habitId} prefetch={false} href={`/habits/${insight.habitId}`} className="grid min-h-20 grid-cols-1 items-center gap-2 rounded-xl px-2 py-4 transition-colors hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4">
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-[var(--card-foreground)]">{insight.habitName}</p>
+                  <p className="mt-1 text-sm leading-5 text-[var(--muted-foreground)]">Last completed {format(parseISO(insight.lastCompletedDate), 'MMM d')} at {formatClockTime(insight.lastCompletedMinutes)}</p>
+                  <p className="mt-0.5 text-xs leading-5 text-[var(--muted-foreground)]">{insight.samples} {insight.samples === 1 ? 'completion' : 'completions'} · earliest {formatClockTime(insight.earliestMinutes)} · latest {formatClockTime(insight.latestMinutes)}</p>
+                  {insight.targetMinutes !== undefined && <p className="mt-1 text-xs font-medium text-[var(--accent)]">Target {formatClockTime(insight.targetMinutes)} · {insight.onTimeRate}% on time</p>}
+                </div>
+                <div className="sm:text-right">
+                  <p className="text-xs font-medium uppercase tracking-wide text-[var(--muted-foreground)]">{insight.samples >= 3 ? 'Median time' : 'More data needed'}</p>
+                  <p className="mt-1 font-mono text-lg font-semibold text-[var(--card-foreground)]">{insight.samples >= 3 ? formatClockTime(insight.medianMinutes) : '3 needed'}</p>
+                  {insight.samples >= 3 && insight.medianDeltaMinutes !== undefined && <p className="mt-1 text-xs text-[var(--muted-foreground)]">{formatTargetDelta(insight.medianDeltaMinutes)}</p>}
+                </div>
+              </Link>
+            ))}
+          </div>
         </section>
       )}
 
@@ -285,6 +301,11 @@ function formatClockTime(minutes: number) {
   const suffix = hours >= 12 ? 'PM' : 'AM';
   const hour = hours % 12 || 12;
   return `${hour}:${String(mins).padStart(2, '0')} ${suffix}`;
+}
+
+function formatTargetDelta(minutes: number) {
+  if (minutes === 0) return 'Right on target';
+  return `${Math.abs(minutes)} min ${minutes < 0 ? 'before' : 'after'} target`;
 }
 
 function StatCard({

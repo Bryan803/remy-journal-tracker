@@ -1,8 +1,6 @@
 import {
   differenceInDays,
   getDay,
-  startOfWeek,
-  endOfWeek,
   parseISO,
   startOfDay,
   format,
@@ -69,36 +67,18 @@ export function calculateCompletionPercentage(
     return null;
   }
 
-  let totalRequired = 0;
-  let totalCompleted = 0;
+  const dateStr = format(date, 'yyyy-MM-dd');
+  const completedHabitIds = new Set(
+    completions
+      .filter(
+        (completion) =>
+          completion.completed_date === dateStr && completion.completed
+      )
+      .map((completion) => completion.habit_id)
+  );
+  const totalCompleted = dueHabits.filter((habit) =>
+    completedHabitIds.has(habit.id)
+  ).length;
 
-  for (const habit of dueHabits) {
-    if (habit.schedule_type === 'times_per_week') {
-      const config = habit.schedule_config as { times?: number };
-      const requiredTimes = config.times ?? 1;
-
-      const weekStart = startOfWeek(date, { weekStartsOn: 1 });
-      const weekEnd = endOfWeek(date, { weekStartsOn: 1 });
-
-      const weekCompletions = completions.filter((c) => {
-        if (c.habit_id !== habit.id) return false;
-        const compDate = parseISO(c.completed_date);
-        return compDate >= weekStart && compDate <= weekEnd && c.completed;
-      });
-
-      totalRequired += requiredTimes;
-      totalCompleted += Math.min(weekCompletions.length, requiredTimes);
-    } else {
-      totalRequired += 1;
-      const dateStr = format(date, 'yyyy-MM-dd');
-      const completion = completions.find(
-        (c) => c.habit_id === habit.id && c.completed_date === dateStr
-      );
-      if (completion?.completed) {
-        totalCompleted += 1;
-      }
-    }
-  }
-
-  return totalRequired > 0 ? (totalCompleted / totalRequired) * 100 : 0;
+  return (totalCompleted / dueHabits.length) * 100;
 }

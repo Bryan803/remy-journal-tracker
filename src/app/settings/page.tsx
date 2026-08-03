@@ -3,9 +3,14 @@ import { SignOutButton } from '@/components/settings/SignOutButton';
 import { PrivacySettings } from '@/components/settings/PrivacySettings';
 import { getPrivacySettings } from '@/actions/privacy';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
+import { CalendarThresholdSetting } from '@/components/settings/CalendarThresholdSetting';
+import { getCalendarFailureThreshold } from '@/actions/preferences';
 
 export default async function SettingsPage() {
-  const privacy = await getPrivacySettings();
+  const [privacy, calendarThreshold] = await Promise.all([
+    getPrivacySettings(),
+    getCalendarFailureThreshold(),
+  ]);
   return (
     <div className="mx-auto max-w-3xl px-1 py-3 sm:px-2 sm:py-6">
       <div className="mb-8">
@@ -26,6 +31,7 @@ export default async function SettingsPage() {
           </div>
           <ThemeToggle />
         </section>
+        <CalendarThresholdSetting initialThreshold={calendarThreshold.data} />
         <SettingsLink
           href="/settings/categories"
           title="Categories"

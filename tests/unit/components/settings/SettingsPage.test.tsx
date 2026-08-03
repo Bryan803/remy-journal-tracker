@@ -6,6 +6,11 @@ vi.mock('@/actions/privacy', () => ({
   getPrivacySettings: async () => ({ data: { hasPin: false, duration: 15 } }),
 }));
 
+vi.mock('@/actions/preferences', () => ({
+  getCalendarFailureThreshold: async () => ({ data: 65, error: null }),
+  updateCalendarFailureThreshold: vi.fn(),
+}));
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
 }));
@@ -18,5 +23,8 @@ describe('SettingsPage', () => {
       'href',
       '/settings/data'
     );
+    expect(
+      screen.getByRole('slider', { name: /calendar failure threshold/i })
+    ).toHaveValue('65');
   });
 });

@@ -58,4 +58,27 @@ describe('completion time insights', () => {
       lastCompletedMinutes: 390,
     });
   });
+
+  it('compares clock-time habits with their target', () => {
+    const clockHabit = {
+      ...habits[0],
+      type: 'time' as const,
+      target_time: '07:00:00',
+    };
+    const insights = getCompletionTimeInsights(
+      [clockHabit],
+      [
+        { ...completion('2026-08-01T00:00:00Z'), completed_date: '2026-08-01', completed_time: '06:30:00' },
+        { ...completion('2026-08-02T00:00:00Z'), completed_date: '2026-08-02', completed_time: '07:00:00' },
+        { ...completion('2026-08-03T00:00:00Z'), completed_date: '2026-08-03', completed_time: '07:30:00' },
+      ]
+    );
+
+    expect(insights[0]).toMatchObject({
+      targetMinutes: 420,
+      medianMinutes: 420,
+      medianDeltaMinutes: 0,
+      onTimeRate: 67,
+    });
+  });
 });

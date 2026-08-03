@@ -8,6 +8,7 @@ import {
 } from 'date-fns';
 import type { Habit, HabitCompletion } from '@/types/database';
 import { isHabitDueOnDate } from '@/lib/habits/scheduling';
+import { clockTimeToMinutes } from '@/lib/habits/time';
 
 export interface HabitStats {
   habitId: string;
@@ -55,6 +56,9 @@ export interface CompletionTimeInsight {
   latestMinutes: number;
   lastCompletedDate: string;
   lastCompletedMinutes: number;
+  targetMinutes?: number;
+  medianDeltaMinutes?: number;
+  onTimeRate?: number;
 }
 
 interface CompletionTimeSample {
@@ -407,6 +411,14 @@ export function getCompletionTimeInsights(
         ? sorted[middle]
         : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
 
+      const targetMinutes = clockTimeToMinutes(
+        habitMap.get(habitId)?.target_time
+      );
+      const onTimeSamples =
+        targetMinutes === null
+          ? []
+          : samples.filter((sample) => sample.minutes <= targetMinutes);
+
       return {
         habitId,
         habitName: habitMap.get(habitId)!.name,
@@ -416,6 +428,15 @@ export function getCompletionTimeInsights(
         latestMinutes: sorted[sorted.length - 1],
         lastCompletedDate: lastCompleted.completedDate,
         lastCompletedMinutes: lastCompleted.minutes,
+        ...(targetMinutes === null
+          ? {}
+          : {
+              targetMinutes,
+              medianDeltaMinutes: medianMinutes - targetMinutes,
+              onTimeRate: Math.round(
+                (onTimeSamples.length / samples.length) * 100
+              ),
+            }),
       };
     })
     .sort((a, b) => b.samples - a.samples || a.habitName.localeCompare(b.habitName))

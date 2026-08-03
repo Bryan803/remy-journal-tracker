@@ -30,6 +30,7 @@ export interface Profile {
   display_name: string | null;
   avatar_url: string | null;
   timezone: string;
+  calendar_failure_threshold: number;
   created_at: string;
   updated_at: string;
 }
@@ -51,6 +52,7 @@ export interface Habit {
   type: HabitType;
   target_value: number | null;
   target_unit: string | null;
+  target_time?: string | null;
   schedule_type: ScheduleType;
   schedule_config: ScheduleConfig;
   is_active: boolean;
@@ -154,11 +156,13 @@ export interface Database {
     Tables: {
       profiles: {
         Row: Profile;
-        Insert: Omit<Profile, 'created_at' | 'updated_at'> & {
+        Insert: Omit<Profile, 'created_at' | 'updated_at' | 'calendar_failure_threshold'> & {
           created_at?: string;
           updated_at?: string;
+          calendar_failure_threshold?: number;
         };
         Update: Partial<Omit<Profile, 'id' | 'created_at'>>;
+        Relationships: [];
       };
       categories: {
         Row: Category;
