@@ -8,7 +8,7 @@ import { PlayIcon, PauseIcon, StopIcon, CheckCircleIcon } from './icons';
 interface TimedHabitProps {
   habit: Habit & { categories?: Category | null };
   completion: HabitCompletion | null;
-  date: Date;
+  dateKey: string;
   onUpdate?: (completion?: HabitCompletion) => void;
 }
 
@@ -25,7 +25,7 @@ interface StoredTimerState {
 export function TimedHabit({
   habit,
   completion,
-  date,
+  dateKey,
   onUpdate,
 }: TimedHabitProps) {
   const [isPending, startTransition] = useTransition();
@@ -40,7 +40,7 @@ export function TimedHabit({
       ? Math.min((elapsedSeconds / targetSeconds) * 100, 100)
       : 0;
 
-  const storageKey = `${STORAGE_KEY_PREFIX}${habit.id}_${date.toISOString().split('T')[0]}`;
+  const storageKey = `${STORAGE_KEY_PREFIX}${habit.id}_${dateKey}`;
 
   useEffect(() => {
     const stored = localStorage.getItem(storageKey);
@@ -135,7 +135,7 @@ export function TimedHabit({
       try {
         const result = await recordCompletion({
           habitId: habit.id,
-          date,
+          dateKey,
           completed: elapsedSeconds >= targetSeconds,
           value: elapsedSeconds,
         });

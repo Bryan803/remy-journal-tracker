@@ -1,4 +1,4 @@
-import type { DayTask, Habit, HabitCompletion } from '@/types/database';
+import type { DayTask, DayTaskAssignmentEvent, Habit, HabitCompletion } from '@/types/database';
 import { getHabitsDueOnDate } from '@/lib/habits/schedule-rules';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
 import { assertDateKey, dateKeyFromTimestamp } from '@/lib/calendar-date';
@@ -54,6 +54,13 @@ export function isDayTaskCompleteAsOf(task: DayTask, dateKey: string, timeZone: 
 export function getAssignedDayTasks(tasks: readonly DayTask[], dateKey: string): DayTask[] {
   assertDateKey(dateKey);
   return tasks.filter((task) => task.task_date === dateKey);
+}
+
+/** Resolves explicit assignment history as of the end of a selected local day. */
+export function getTaskAssignmentDateAsOf(task: DayTask, events: readonly DayTaskAssignmentEvent[], dateKey: string, timeZone: string): string | undefined {
+  assertDateKey(dateKey);
+  const event = events.filter((item) => item.task_id === task.id && dateKeyFromTimestamp(item.effective_at, timeZone) <= dateKey).sort((a, b) => b.effective_at.localeCompare(a.effective_at))[0];
+  return event?.assigned_date;
 }
 
 export function getCarryoverDayTasksAsOf(tasks: readonly DayTask[], dateKey: string, timeZone: string): DayTask[] {

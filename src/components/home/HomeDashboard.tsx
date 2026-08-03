@@ -40,7 +40,6 @@ export function HomeDashboard({
 }: HomeDashboardProps) {
   const [completions, setCompletions] = useState(initialCompletions);
   const today = useMemo(() => new Date(), []);
-  const dateForControls = useMemo(() => new Date(`${dateKey}T12:00:00.000Z`), [dateKey]);
   const dueToday = useMemo(
     () => getHabitsDueOnDate(habits, dateKey, timeZone),
     [habits, dateKey, timeZone]
@@ -150,7 +149,6 @@ export function HomeDashboard({
               <TodayHabitList
                 habits={habits}
                 completions={completions}
-                date={dateForControls}
                 dateKey={dateKey}
                 timeZone={timeZone}
                 userId={userId}

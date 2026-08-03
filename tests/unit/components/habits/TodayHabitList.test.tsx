@@ -16,7 +16,7 @@ describe('TodayHabitList shared completion semantics', () => {
   it('counts only target-reaching Count/Timed habits as completed for the selected date key', () => {
     const habits = [habit({ id: 'count-incomplete', name: 'Count incomplete', type: 'count', target_value: 3 }), habit({ id: 'timed-complete', name: 'Timed complete', type: 'timed', target_value: 60 })];
     const completions = [completion({ habit_id: 'count-incomplete', completed: true, value: 1 }), completion({ id: 'timed', habit_id: 'timed-complete', completed: false, value: 60 })];
-    render(<TodayHabitList habits={habits} completions={completions} date={new Date('2026-08-03T12:00:00Z')} dateKey="2026-08-03" timeZone="Asia/Bangkok" userId="user" />);
+    render(<TodayHabitList habits={habits} completions={completions} dateKey="2026-08-03" timeZone="Asia/Bangkok" userId="user" />);
     expect(screen.getByText('1/2 done')).toBeInTheDocument();
   });
 });

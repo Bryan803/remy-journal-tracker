@@ -13,14 +13,14 @@ type HabitWithCategory = Habit & { categories?: Category | null };
 interface HabitTodayProgressProps {
   habit: HabitWithCategory;
   completion: HabitCompletion | null;
-  date: Date;
+  dateKey: string;
   userId: string;
 }
 
 export function HabitTodayProgress({
   habit,
   completion,
-  date,
+  dateKey,
   userId,
 }: HabitTodayProgressProps) {
   const router = useRouter();
@@ -32,7 +32,7 @@ export function HabitTodayProgress({
         <YesNoHabit
           habit={habit}
           completion={completion}
-          date={date}
+          dateKey={dateKey}
           onUpdate={refresh}
         />
       );
@@ -41,7 +41,7 @@ export function HabitTodayProgress({
         <CountHabit
           habit={habit}
           completion={completion}
-          date={date}
+          dateKey={dateKey}
           onUpdate={refresh}
         />
       );
@@ -50,7 +50,7 @@ export function HabitTodayProgress({
         <TimedHabit
           habit={habit}
           completion={completion}
-          date={date}
+          dateKey={dateKey}
           onUpdate={refresh}
         />
       );
@@ -59,7 +59,7 @@ export function HabitTodayProgress({
         <TimeHabit
           habit={habit}
           completion={completion}
-          date={date}
+          dateKey={dateKey}
           onUpdate={refresh}
         />
       );
@@ -68,7 +68,7 @@ export function HabitTodayProgress({
         <InputHabit
           habit={habit}
           completion={completion}
-          date={date}
+          dateKey={dateKey}
           userId={userId}
           onUpdate={refresh}
         />

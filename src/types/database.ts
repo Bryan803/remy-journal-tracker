@@ -91,6 +91,15 @@ export interface DayTask {
   updated_at: string;
 }
 
+export interface DayTaskAssignmentEvent {
+  id: string;
+  task_id: string;
+  user_id: string;
+  assigned_date: string;
+  effective_at: string;
+  created_at: string;
+}
+
 export interface JournalEntry {
   id: string;
   user_id: string;

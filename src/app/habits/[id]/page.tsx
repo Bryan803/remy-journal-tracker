@@ -139,7 +139,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
         <HabitTodayProgress
           habit={habitData}
           completion={todayCompletion}
-          date={endDate}
+          dateKey={endDateKey}
           userId={userId}
         />
       </section>

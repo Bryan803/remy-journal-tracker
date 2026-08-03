@@ -9,11 +9,11 @@ import { describeTimeAgainstTarget } from '@/lib/habits/time';
 interface TimeHabitProps {
   habit: Habit & { categories?: Category | null };
   completion: HabitCompletion | null;
-  date: Date;
+  dateKey: string;
   onUpdate?: (completion?: HabitCompletion) => void;
 }
 
-export function TimeHabit({ habit, completion, date, onUpdate }: TimeHabitProps) {
+export function TimeHabit({ habit, completion, dateKey, onUpdate }: TimeHabitProps) {
   const [time, setTime] = useState(completion?.completed_time?.slice(0, 5) ?? '');
   const [isPending, startTransition] = useTransition();
   const saved = Boolean(completion?.completed && completion.completed_time);
@@ -24,7 +24,7 @@ export function TimeHabit({ habit, completion, date, onUpdate }: TimeHabitProps)
 
   const save = () => startTransition(async () => {
     if (!time) return;
-    const result = await recordCompletion({ habitId: habit.id, date, completed: true, completedTime: time });
+    const result = await recordCompletion({ habitId: habit.id, dateKey, completed: true, completedTime: time });
     if (result.data) onUpdate?.(result.data as HabitCompletion);
   });
 

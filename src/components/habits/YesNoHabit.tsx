@@ -8,14 +8,14 @@ import { CheckCircleIcon, CircleIcon } from './icons';
 interface YesNoHabitProps {
   habit: Habit & { categories?: Category | null };
   completion: HabitCompletion | null;
-  date: Date;
+  dateKey: string;
   onUpdate?: (completion?: HabitCompletion) => void;
 }
 
 export function YesNoHabit({
   habit,
   completion,
-  date,
+  dateKey,
   onUpdate,
 }: YesNoHabitProps) {
   const [isPending, startTransition] = useTransition();
@@ -32,7 +32,7 @@ export function YesNoHabit({
       try {
         const result = await recordCompletion({
           habitId: habit.id,
-          date,
+          dateKey,
           completed: newCompleted,
         });
         onUpdate?.(result.data as HabitCompletion);

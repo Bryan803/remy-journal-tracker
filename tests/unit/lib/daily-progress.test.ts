@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateDailyProgress, calculateDailyProgressFromIndex, createDailyProgressIndex, getCarryoverDayTasksAsOf, dateKeyFromTimestamp } from '@/lib/daily-progress';
+import { calculateDailyProgress, calculateDailyProgressFromIndex, createDailyProgressIndex, getCarryoverDayTasksAsOf, getTaskAssignmentDateAsOf, dateKeyFromTimestamp } from '@/lib/daily-progress';
 import { calculateDailyStats } from '@/lib/stats';
 import type { DayTask, Habit, HabitCompletion } from '@/types/database';
 
@@ -25,6 +25,18 @@ describe('historical day-task carryover', () => {
     const onAssigned = calculateDailyProgress({ dateKey: '2026-08-01', timeZone, habits: [], completions: [], dayTasks: [completedAfter] });
     const later = calculateDailyProgress({ dateKey: '2026-08-03', timeZone, habits: [], completions: [], dayTasks: [completedAfter] });
     expect(onAssigned.scheduled).toBe(1); expect(later.scheduled).toBe(0); expect(later.carryoverTasks).toBe(1);
+  });
+});
+
+describe('explicit task assignment history', () => {
+  it('uses the latest assignment event available on the selected day', () => {
+    const item = task({ task_date: '2026-08-05' });
+    const events = [
+      { id: 'initial', task_id: item.id, user_id: 'user-1', assigned_date: '2026-08-01', effective_at: '2026-08-01T01:00:00Z', created_at: '' },
+      { id: 'moved', task_id: item.id, user_id: 'user-1', assigned_date: '2026-08-05', effective_at: '2026-08-04T01:00:00Z', created_at: '' },
+    ];
+    expect(getTaskAssignmentDateAsOf(item, events, '2026-08-03', 'UTC')).toBe('2026-08-01');
+    expect(getTaskAssignmentDateAsOf(item, events, '2026-08-05', 'UTC')).toBe('2026-08-05');
   });
 });
 

@@ -18,7 +18,7 @@ import { Button } from '@/components/ui';
 interface InputHabitProps {
   habit: Habit & { categories?: Category | null };
   completion: HabitCompletion | null;
-  date: Date;
+  dateKey: string;
   userId: string;
   onUpdate?: (completion?: HabitCompletion) => void;
 }
@@ -26,7 +26,7 @@ interface InputHabitProps {
 export function InputHabit({
   habit,
   completion,
-  date,
+  dateKey,
   userId,
   onUpdate,
 }: InputHabitProps) {
@@ -55,7 +55,7 @@ export function InputHabit({
       try {
         const result = await recordCompletion({
           habitId: habit.id,
-          date,
+          dateKey,
           completed: true,
           inputText: inputText || undefined,
           inputImageUrl: imagePath || undefined,

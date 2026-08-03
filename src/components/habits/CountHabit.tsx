@@ -8,14 +8,14 @@ import { PlusIcon, MinusIcon, CheckCircleIcon } from './icons';
 interface CountHabitProps {
   habit: Habit & { categories?: Category | null };
   completion: HabitCompletion | null;
-  date: Date;
+  dateKey: string;
   onUpdate?: (completion?: HabitCompletion) => void;
 }
 
 export function CountHabit({
   habit,
   completion,
-  date,
+  dateKey,
   onUpdate,
 }: CountHabitProps) {
   const [isPending, startTransition] = useTransition();
@@ -36,7 +36,7 @@ export function CountHabit({
       try {
         const result = await recordCompletion({
           habitId: habit.id,
-          date,
+          dateKey,
           completed: clampedValue >= targetValue,
           value: clampedValue,
         });

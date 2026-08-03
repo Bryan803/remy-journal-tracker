@@ -44,3 +44,41 @@ export function endOfCalendarMonth(dateKey: string): string {
   startOfNextMonth.setUTCMonth(startOfNextMonth.getUTCMonth() + 1);
   return addCalendarDays(startOfNextMonth.toISOString().slice(0, 10), -1);
 }
+
+export function calendarDaysBetween(startDateKey: string, endDateKey: string): number {
+  assertDateKey(startDateKey); assertDateKey(endDateKey);
+  return Math.round((Date.parse(`${endDateKey}T00:00:00.000Z`) - Date.parse(`${startDateKey}T00:00:00.000Z`)) / 86_400_000);
+}
+
+/** Formats a DATE key as a calendar label without deriving a date from UTC. */
+export function formatCalendarDateKey(dateKey: string, options: Intl.DateTimeFormatOptions, locale = 'en-GB'): string {
+  assertDateKey(dateKey);
+  return new Intl.DateTimeFormat(locale, { timeZone: 'UTC', ...options }).format(new Date(`${dateKey}T00:00:00.000Z`));
+}
+
+/**
+ * Resolves a profile-local midnight to its UTC instant. This is the one storage
+ * query boundary that turns a date key into a timestamp; day identity remains a
+ * string everywhere else. The iterative correction also handles DST offsets.
+ */
+export function localDayStartUtc(dateKey: string, timeZone: string): string {
+  assertDateKey(dateKey);
+  let candidate = Date.parse(`${dateKey}T00:00:00.000Z`);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    }).formatToParts(new Date(candidate));
+    const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? '00';
+    const localAsUtc = Date.parse(`${value('year')}-${value('month')}-${value('day')}T${value('hour')}:${value('minute')}:${value('second')}.000Z`);
+    const offset = localAsUtc - candidate;
+    const corrected = Date.parse(`${dateKey}T00:00:00.000Z`) - offset;
+    if (corrected === candidate) return new Date(candidate).toISOString();
+    candidate = corrected;
+  }
+  return new Date(candidate).toISOString();
+}
+
+export function localDayIntervalUtc(dateKey: string, timeZone: string): { start: string; end: string } {
+  return { start: localDayStartUtc(dateKey, timeZone), end: localDayStartUtc(addCalendarDays(dateKey, 1), timeZone) };
+}

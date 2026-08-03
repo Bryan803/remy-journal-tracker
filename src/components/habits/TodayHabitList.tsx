@@ -15,7 +15,6 @@ type HabitWithCategory = Habit & { categories?: Category | null };
 interface TodayHabitListProps {
   habits: HabitWithCategory[];
   completions: HabitCompletion[];
-  date: Date;
   dateKey: string;
   timeZone: string;
   userId: string;
@@ -26,7 +25,6 @@ interface TodayHabitListProps {
 export function TodayHabitList({
   habits,
   completions,
-  date,
   dateKey,
   timeZone,
   userId,
@@ -89,7 +87,7 @@ export function TodayHabitList({
             key={habit.id}
             habit={habit}
             completion={completion}
-            date={date}
+            dateKey={dateKey}
             onUpdate={(updated) => updateCompletion(updated, setLocalCompletions, onUpdate)}
           />
         );
@@ -99,7 +97,7 @@ export function TodayHabitList({
             key={habit.id}
             habit={habit}
             completion={completion}
-            date={date}
+            dateKey={dateKey}
             onUpdate={(updated) => updateCompletion(updated, setLocalCompletions, onUpdate)}
           />
         );
@@ -109,7 +107,7 @@ export function TodayHabitList({
             key={habit.id}
             habit={habit}
             completion={completion}
-            date={date}
+            dateKey={dateKey}
             onUpdate={(updated) => updateCompletion(updated, setLocalCompletions, onUpdate)}
           />
         );
@@ -119,7 +117,7 @@ export function TodayHabitList({
             key={habit.id}
             habit={habit}
             completion={completion}
-            date={date}
+            dateKey={dateKey}
             onUpdate={(updated) => updateCompletion(updated, setLocalCompletions, onUpdate)}
           />
         );
@@ -129,7 +127,7 @@ export function TodayHabitList({
             key={habit.id}
             habit={habit}
             completion={completion}
-            date={date}
+            dateKey={dateKey}
             userId={userId}
             onUpdate={(updated) => updateCompletion(updated, setLocalCompletions, onUpdate)}
           />
