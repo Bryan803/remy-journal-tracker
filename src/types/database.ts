@@ -1,4 +1,4 @@
-export type HabitType = 'yes_no' | 'count' | 'timed' | 'input';
+export type HabitType = 'yes_no' | 'count' | 'timed' | 'time' | 'input';
 
 export type ScheduleType = 'daily' | 'specific_days' | 'times_per_week' | 'every_x_days';
 
@@ -70,6 +70,7 @@ export interface HabitCompletion {
   created_at: string;
   submitted_at?: string;
   completed_at?: string | null;
+  completed_time?: string | null;
 }
 
 export interface DayTask {

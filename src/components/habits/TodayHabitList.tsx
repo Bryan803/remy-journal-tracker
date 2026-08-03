@@ -6,6 +6,7 @@ import { getHabitsDueOnDate } from '@/lib/habits/scheduling';
 import { YesNoHabit } from './YesNoHabit';
 import { CountHabit } from './CountHabit';
 import { TimedHabit } from './TimedHabit';
+import { TimeHabit } from './TimeHabit';
 import { InputHabit } from './InputHabit';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
 
@@ -99,6 +100,16 @@ export function TodayHabitList({
       case 'timed':
         return (
           <TimedHabit
+            key={habit.id}
+            habit={habit}
+            completion={completion}
+            date={date}
+            onUpdate={onUpdate}
+          />
+        );
+      case 'time':
+        return (
+          <TimeHabit
             key={habit.id}
             habit={habit}
             completion={completion}

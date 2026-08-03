@@ -1,6 +1,7 @@
 export { YesNoHabit } from './YesNoHabit';
 export { CountHabit } from './CountHabit';
 export { TimedHabit } from './TimedHabit';
+export { TimeHabit } from './TimeHabit';
 export { InputHabit } from './InputHabit';
 export { TodayHabitList } from './TodayHabitList';
 export { HabitList } from './HabitList';

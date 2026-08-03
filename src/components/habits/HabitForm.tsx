@@ -49,6 +49,11 @@ const HABIT_TYPES: { value: HabitType; label: string; description: string }[] =
       description: 'Track time spent (e.g., 30 minutes meditation)',
     },
     {
+      value: 'time',
+      label: 'Time',
+      description: 'Record a clock time (e.g., when you woke up)',
+    },
+    {
       value: 'input',
       label: 'Input',
       description: 'Write text or add images (e.g., gratitude journal)',

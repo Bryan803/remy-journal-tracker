@@ -353,6 +353,15 @@ export function getCompletionTimeInsights(
   const byHabit = new Map<string, number[]>();
 
   completions.filter((completion) => completion.completed).forEach((completion) => {
+    const recordedTime = completion.completed_time?.match(/^(\d{2}):(\d{2})/);
+    if (recordedTime) {
+      const hour = Number(recordedTime[1]);
+      const minute = Number(recordedTime[2]);
+      if (hour >= 0 && hour < 24 && minute >= 0 && minute < 60 && habitMap.has(completion.habit_id)) {
+        byHabit.set(completion.habit_id, [...(byHabit.get(completion.habit_id) ?? []), hour * 60 + minute]);
+      }
+      return;
+    }
     const timestamp = completion.completed_at ?? completion.submitted_at ?? completion.created_at;
     if (!timestamp || !habitMap.has(completion.habit_id)) return;
     const date = new Date(timestamp);

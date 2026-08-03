@@ -6,6 +6,7 @@ import { YesNoHabit } from './YesNoHabit';
 import { CountHabit } from './CountHabit';
 import { TimedHabit } from './TimedHabit';
 import { InputHabit } from './InputHabit';
+import { TimeHabit } from './TimeHabit';
 
 type HabitWithCategory = Habit & { categories?: Category | null };
 
@@ -47,6 +48,15 @@ export function HabitTodayProgress({
     case 'timed':
       return (
         <TimedHabit
+          habit={habit}
+          completion={completion}
+          date={date}
+          onUpdate={refresh}
+        />
+      );
+    case 'time':
+      return (
+        <TimeHabit
           habit={habit}
           completion={completion}
           date={date}

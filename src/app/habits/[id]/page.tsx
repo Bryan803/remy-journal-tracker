@@ -206,6 +206,11 @@ export default async function HabitDetailPage({ params }: PageProps) {
                     {completion.value} {habitData.target_unit || ''}
                   </span>
                 )}
+                {completion.completed_time && (
+                  <span className="shrink-0 font-mono text-sm font-semibold text-[#477760] dark:text-[#b8d8c1]">
+                    {completion.completed_time.slice(0, 5)}
+                  </span>
+                )}
                 {completion.input_text && (
                   <span className="max-w-xs truncate text-sm text-[var(--muted-foreground)]">
                     {completion.input_text}
@@ -252,6 +257,8 @@ function getHabitTypeLabel(type: string): string {
       return 'Counter';
     case 'timed':
       return 'Timer';
+    case 'time':
+      return 'Time';
     case 'input':
       return 'Input';
     default:

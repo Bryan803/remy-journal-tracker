@@ -10,11 +10,12 @@ interface RecordCompletionParams {
   value?: number;
   inputText?: string;
   inputImageUrl?: string;
+  completedTime?: string;
 }
 
 export async function recordCompletion(params: RecordCompletionParams) {
   const supabase = await createClient();
-  const { habitId, date, completed, value, inputText, inputImageUrl } = params;
+  const { habitId, date, completed, value, inputText, inputImageUrl, completedTime } = params;
 
   const completedDate = date.toISOString().split('T')[0];
   const submittedAt = new Date().toISOString();
@@ -29,6 +30,7 @@ export async function recordCompletion(params: RecordCompletionParams) {
         value: value ?? null,
         input_text: inputText ?? null,
         input_image_url: inputImageUrl ?? null,
+        completed_time: completedTime ?? null,
         submitted_at: submittedAt,
         completed_at: completed ? submittedAt : null,
       },

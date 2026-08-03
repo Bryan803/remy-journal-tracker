@@ -261,6 +261,8 @@ function getHabitTypeLabel(type: string): string {
       return 'Counter';
     case 'timed':
       return 'Timer';
+    case 'time':
+      return 'Time';
     case 'input':
       return 'Input';
     default:
@@ -376,6 +378,12 @@ function HabitTypeIcon({ type }: { type: string }) {
             strokeWidth={2}
             d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
           />
+        </svg>
+      );
+    case 'time':
+      return (
+        <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
       );
     case 'input':

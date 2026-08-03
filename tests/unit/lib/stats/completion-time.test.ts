@@ -18,6 +18,12 @@ describe('completion time insights', () => {
     expect(insights[0]).toMatchObject({ averageMinutes: 390, earliestMinutes: 390, latestMinutes: 390 });
   });
 
+  it('prefers a recorded clock time for time habits', () => {
+    const savedLater = { ...completion('2026-08-02T14:00:00.000Z'), completed_time: '06:30:00' };
+    const insights = getCompletionTimeInsights(habits, [savedLater], 5, 'UTC');
+    expect(insights[0]).toMatchObject({ averageMinutes: 390, earliestMinutes: 390, latestMinutes: 390 });
+  });
+
   it('ignores incomplete records', () => {
     const incomplete = { ...completion(localTime(8, 0)), completed: false };
     expect(getCompletionTimeInsights(habits, [incomplete])).toEqual([]);
