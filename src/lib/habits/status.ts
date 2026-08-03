@@ -1,11 +1,15 @@
 import type { Habit, HabitCompletion } from '@/types/database';
 
-export function isHabitCompletionComplete(habit: Habit, completion?: HabitCompletion | null) {
+/** Product completion contract: yes/no uses its check-off flag; count/timed must reach target;
+ * clock time needs both a saved completion and recorded time; input needs text or an image. */
+export function isHabitCompletionComplete(habit: Habit, completion?: HabitCompletion | null): boolean {
   if (!completion) return false;
   switch (habit.type) {
     case 'count':
     case 'timed':
-      return (completion.value ?? 0) >= (habit.target_value ?? 0);
+      return habit.target_value !== null && (completion.value ?? 0) >= habit.target_value;
+    case 'time':
+      return completion.completed && Boolean(completion.completed_time);
     case 'input':
       return Boolean(completion.input_text || completion.input_image_url);
     default:

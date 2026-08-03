@@ -1,9 +1,9 @@
 import { redirect } from 'next/navigation';
-import { addDays, endOfMonth, startOfMonth, subDays } from 'date-fns';
 import { createClient } from '@/lib/supabase/server';
-import { getCompletionsForDateRange } from '@/lib/habits/completions';
+import { getCompletionsForDateKeyRange } from '@/lib/habits/completions';
 import { HomeDashboard } from '@/components/home/HomeDashboard';
-import type { Category, DayTask, Habit, HabitCompletion, Note } from '@/types/database';
+import { addCalendarDays, dateKeyFromDate, endOfCalendarMonth, startOfCalendarMonth } from '@/lib/calendar-date';
+import type { Category, DayTask, Habit, HabitCompletion, Note, Profile } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,13 +18,20 @@ export default async function Home() {
     redirect('/login');
   }
 
-  const now = new Date();
-  const calendarStart = subDays(startOfMonth(now), 7);
-  const calendarEnd = addDays(endOfMonth(now), 7);
+  const { data: profileData } = await supabase
+    .from('profiles')
+    .select('timezone, calendar_failure_threshold')
+    .eq('id', userId)
+    .maybeSingle();
+  const profile = profileData as Pick<Profile, 'timezone' | 'calendar_failure_threshold'> | null;
+  const timeZone = profile?.timezone ?? 'UTC';
+  const todayKey = dateKeyFromDate(new Date(), timeZone);
+  const calendarStartKey = addCalendarDays(startOfCalendarMonth(todayKey), -7);
+  const calendarEndKey = addCalendarDays(endOfCalendarMonth(todayKey), 7);
 
   const remindersQuery = supabase.from('notes').select('*').eq('user_id', userId).eq('type', 'reminder').eq('is_completed', false).eq('is_private', false);
 
-  const [habitsResult, completionsResult, journalResult, notesResult, dayTasksResult, profileResult] = await Promise.all([
+  const [habitsResult, completionsResult, journalResult, notesResult, dayTasksResult] = await Promise.all([
     supabase
       .from('habits')
       .select('*, categories (*)')
@@ -32,16 +39,15 @@ export default async function Home() {
       .eq('is_active', true)
       .eq('is_private', false)
       .order('name'),
-    getCompletionsForDateRange(userId, calendarStart, calendarEnd),
+    getCompletionsForDateKeyRange(userId, calendarStartKey, calendarEndKey),
     supabase
       .from('journal_entries')
       .select('id')
       .eq('user_id', userId)
-      .eq('entry_date', now.toISOString().slice(0, 10))
+      .eq('entry_date', todayKey)
       .maybeSingle(),
     remindersQuery.order('reminder_at'),
-    supabase.from('day_tasks').select('*').eq('user_id', userId).eq('task_date', now.toISOString().slice(0, 10)).order('created_at'),
-    supabase.from('profiles').select('calendar_failure_threshold').eq('id', userId).maybeSingle(),
+    supabase.from('day_tasks').select('*').eq('user_id', userId).eq('task_date', todayKey).order('created_at'),
   ]);
 
   return (
@@ -52,7 +58,9 @@ export default async function Home() {
       hasJournalEntry={Boolean(journalResult.data)}
       reminders={(notesResult.data ?? []) as Note[]}
       dayTasks={(dayTasksResult.data ?? []) as DayTask[]}
-      calendarFailureThreshold={(profileResult.data as unknown as { calendar_failure_threshold: number } | null)?.calendar_failure_threshold ?? 65}
+      dateKey={todayKey}
+      timeZone={timeZone}
+      calendarFailureThreshold={profile?.calendar_failure_threshold ?? 65}
     />
   );
 }

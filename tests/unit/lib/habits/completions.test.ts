@@ -3,6 +3,7 @@ import {
   recordCompletion,
   removeCompletion,
   getCompletionsForDateRange,
+  getCompletionsForDateKeyRange,
   isHabitCompletedOnDate,
 } from '@/lib/habits/completions';
 
@@ -161,6 +162,11 @@ describe('Habit Completions', () => {
 
       expect(result.error).toBeNull();
     });
+  });
+
+  it('fetches a stable DATE range without converting it through a Date', async () => {
+    const result = await getCompletionsForDateKeyRange('user-1', '2026-08-01', '2026-08-31');
+    expect(result.error).toBeNull();
   });
 
   describe('isHabitCompletedOnDate', () => {

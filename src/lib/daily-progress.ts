@@ -1,0 +1,101 @@
+import type { DayTask, Habit, HabitCompletion } from '@/types/database';
+import { getHabitsDueOnDate } from '@/lib/habits/schedule-rules';
+import { isHabitCompletionComplete } from '@/lib/habits/status';
+import { assertDateKey, dateKeyFromTimestamp } from '@/lib/calendar-date';
+
+export { assertDateKey, dateKeyFromDate, dateKeyFromTimestamp } from '@/lib/calendar-date';
+
+export interface DailyProgressInput {
+  /** Calendar date stored by DATE columns; never derived in the server timezone. */
+  dateKey: string;
+  /** The profile timezone used only for timestamp-to-date conversion. */
+  timeZone: string;
+  habits: Habit[];
+  completions: HabitCompletion[];
+  dayTasks?: DayTask[];
+}
+
+export interface DailyProgress {
+  date: string;
+  habitsScheduled: number;
+  habitsCompleted: number;
+  dayTasksScheduled: number;
+  dayTasksCompleted: number;
+  carryoverTasks: number;
+  scheduled: number;
+  completed: number;
+  completionPercentage: number | null;
+  completionRate: number;
+}
+
+export interface DailyProgressIndex {
+  habits: Habit[];
+  timeZone: string;
+  completionsByDate: ReadonlyMap<string, ReadonlyMap<string, HabitCompletion>>;
+  assignedTasksByDate: ReadonlyMap<string, readonly DayTask[]>;
+  tasksByAssignedDate: readonly DayTask[];
+}
+
+/** `completed_at` is authoritative. Missing timestamps intentionally have no historical completion date. */
+export function getDayTaskCompletionDate(task: DayTask, timeZone: string): string | undefined {
+  return task.completed_at ? dateKeyFromTimestamp(task.completed_at, timeZone) : undefined;
+}
+
+export function isDayTaskComplete(task: DayTask): boolean {
+  return task.completed_at !== null;
+}
+
+export function isDayTaskCompleteAsOf(task: DayTask, dateKey: string, timeZone: string): boolean {
+  assertDateKey(dateKey);
+  const completionDate = getDayTaskCompletionDate(task, timeZone);
+  return completionDate !== undefined && completionDate <= dateKey;
+}
+
+export function getAssignedDayTasks(tasks: readonly DayTask[], dateKey: string): DayTask[] {
+  assertDateKey(dateKey);
+  return tasks.filter((task) => task.task_date === dateKey);
+}
+
+export function getCarryoverDayTasksAsOf(tasks: readonly DayTask[], dateKey: string, timeZone: string): DayTask[] {
+  assertDateKey(dateKey);
+  return tasks.filter((task) => task.task_date < dateKey && !isDayTaskCompleteAsOf(task, dateKey, timeZone));
+}
+
+export function createDailyProgressIndex({ habits, completions, dayTasks = [], timeZone }: Omit<DailyProgressInput, 'dateKey'>): DailyProgressIndex {
+  // The calculator receives already-filtered visible/active habits. It never applies privacy or activity filtering itself.
+  const completionsByDate = new Map<string, Map<string, HabitCompletion>>();
+  for (const completion of completions) {
+    assertDateKey(completion.completed_date);
+    const byHabit = completionsByDate.get(completion.completed_date) ?? new Map<string, HabitCompletion>();
+    byHabit.set(completion.habit_id, completion);
+    completionsByDate.set(completion.completed_date, byHabit);
+  }
+  const assignedTasksByDate = new Map<string, DayTask[]>();
+  for (const task of dayTasks) {
+    assertDateKey(task.task_date);
+    const assigned = assignedTasksByDate.get(task.task_date) ?? [];
+    assigned.push(task);
+    assignedTasksByDate.set(task.task_date, assigned);
+  }
+  return { habits, timeZone, completionsByDate, assignedTasksByDate, tasksByAssignedDate: [...dayTasks].sort((a, b) => a.task_date.localeCompare(b.task_date)) };
+}
+
+export function calculateDailyProgress(input: DailyProgressInput): DailyProgress {
+  const index = createDailyProgressIndex(input);
+  return calculateDailyProgressFromIndex({ dateKey: input.dateKey, index });
+}
+
+export function calculateDailyProgressFromIndex({ dateKey, index, carryoverTasks }: { dateKey: string; index: DailyProgressIndex; carryoverTasks?: number }): DailyProgress {
+  assertDateKey(dateKey);
+  const scheduledHabits = getHabitsDueOnDate(index.habits, dateKey, index.timeZone);
+  const completionsByHabit = index.completionsByDate.get(dateKey);
+  const habitsCompleted = scheduledHabits.filter((habit) => isHabitCompletionComplete(habit, completionsByHabit?.get(habit.id))).length;
+  const assignedTasks = index.assignedTasksByDate.get(dateKey) ?? [];
+  const dayTasksCompleted = assignedTasks.filter((task) => isDayTaskCompleteAsOf(task, dateKey, index.timeZone)).length;
+  const habitsScheduled = scheduledHabits.length;
+  const dayTasksScheduled = assignedTasks.length;
+  const scheduled = habitsScheduled + dayTasksScheduled;
+  const completed = habitsCompleted + dayTasksCompleted;
+  const completionPercentage = scheduled === 0 ? null : (completed / scheduled) * 100;
+  return { date: dateKey, habitsScheduled, habitsCompleted, dayTasksScheduled, dayTasksCompleted, carryoverTasks: carryoverTasks ?? getCarryoverDayTasksAsOf(index.tasksByAssignedDate, dateKey, index.timeZone).length, scheduled, completed, completionPercentage, completionRate: completionPercentage === null ? 0 : Math.round(completionPercentage) };
+}

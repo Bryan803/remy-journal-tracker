@@ -1,15 +1,24 @@
 import { describe, it, expect } from 'vitest';
 import {
   calculateCompletionRate,
-  calculateStreak,
-  calculateHabitStats,
-  calculateDailyStats,
-  calculateWeeklyStats,
-  calculateOverallStats,
-  getTopHabits,
-  getHabitsNeedingAttention,
+  calculateStreak as calculateStreakForKey,
+  calculateHabitStats as calculateHabitStatsForKey,
+  calculateDailyStats as calculateDailyStatsForKey,
+  calculateWeeklyStats as calculateWeeklyStatsForKey,
+  calculateOverallStats as calculateOverallStatsForKey,
+  getTopHabits as getTopHabitsForKey,
+  getHabitsNeedingAttention as getHabitsNeedingAttentionForKey,
 } from '@/lib/stats/calculations';
 import type { Habit, HabitCompletion } from '@/types/database';
+
+const dateKey = (date: Date) => date.toISOString().slice(0, 10);
+const calculateStreak = (habit: Habit, completions: HabitCompletion[], endDate = new Date()) => calculateStreakForKey(habit, completions, dateKey(endDate), 'UTC');
+const calculateHabitStats = (habit: Habit, completions: HabitCompletion[], startDate: Date, endDate: Date) => calculateHabitStatsForKey(habit, completions, dateKey(startDate), dateKey(endDate), 'UTC');
+const calculateDailyStats = (habits: Habit[], completions: HabitCompletion[], startDate: Date, endDate: Date) => calculateDailyStatsForKey(habits, completions, dateKey(startDate), dateKey(endDate), 'UTC');
+const calculateWeeklyStats = (habits: Habit[], completions: HabitCompletion[], weekDate: Date) => calculateWeeklyStatsForKey(habits, completions, dateKey(weekDate), 'UTC');
+const calculateOverallStats = (habits: Habit[], completions: HabitCompletion[], startDate: Date, endDate: Date) => calculateOverallStatsForKey(habits, completions, dateKey(startDate), dateKey(endDate), 'UTC');
+const getTopHabits = (habits: Habit[], completions: HabitCompletion[], startDate: Date, endDate: Date, limit?: number) => getTopHabitsForKey(habits, completions, dateKey(startDate), dateKey(endDate), 'UTC', limit);
+const getHabitsNeedingAttention = (habits: Habit[], completions: HabitCompletion[], startDate: Date, endDate: Date, limit?: number) => getHabitsNeedingAttentionForKey(habits, completions, dateKey(startDate), dateKey(endDate), 'UTC', limit);
 
 const createMockHabit = (overrides: Partial<Habit> = {}): Habit => ({
   id: 'habit-1',
@@ -117,7 +126,7 @@ describe('calculateHabitStats', () => {
   it('should calculate average value for count habits', () => {
     const habit = createMockHabit({ type: 'count', target_value: 10 });
     const completions = [
-      createMockCompletion({ completed_date: '2024-01-01', value: 8 }),
+      createMockCompletion({ completed_date: '2024-01-01', value: 10 }),
       createMockCompletion({
         id: 'c2',
         completed_date: '2024-01-02',
@@ -134,7 +143,17 @@ describe('calculateHabitStats', () => {
 
     const stats = calculateHabitStats(habit, completions, startDate, endDate);
 
-    expect(stats.averageValue).toBe(10);
+    expect(stats.averageValue).toBe(10.7);
+  });
+
+  it('interprets one count record consistently in rate, streaks, and completed-value averages', () => {
+    const habit = createMockHabit({ type: 'count', target_value: 8 });
+    const completions = [
+      createMockCompletion({ completed_date: '2024-01-01', completed: true, value: 1 }),
+      createMockCompletion({ id: 'complete', completed_date: '2024-01-02', completed: false, value: 8 }),
+    ];
+    const stats = calculateHabitStats(habit, completions, new Date('2024-01-01'), new Date('2024-01-02'));
+    expect(stats).toMatchObject({ totalCompleted: 1, completionRate: 50, currentStreak: 1, longestStreak: 1, averageValue: 8 });
   });
 });
 

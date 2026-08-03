@@ -3,16 +3,8 @@
 import { useState, useCallback } from 'react';
 import Calendar from 'react-calendar';
 import { useRouter } from 'next/navigation';
-import {
-  format,
-  startOfDay,
-  startOfMonth,
-  endOfMonth,
-  subDays,
-  addDays,
-  isAfter,
-} from 'date-fns';
 import { calculateCompletionPercentage } from '@/lib/habits/scheduling';
+import { addCalendarDays, dateKeyFromCalendarTile, endOfCalendarMonth, startOfCalendarMonth } from '@/lib/calendar-date';
 import './calendar.css';
 import type { Habit, HabitCompletion } from '@/types/database';
 
@@ -20,9 +12,11 @@ interface HabitCalendarProps {
   habits: Habit[];
   initialCompletions: HabitCompletion[];
   onFetchCompletions: (
-    startDate: Date,
-    endDate: Date
+    startDateKey: string,
+    endDateKey: string
   ) => Promise<HabitCompletion[]>;
+  timeZone: string;
+  todayKey: string;
   failureThreshold?: number;
 }
 
@@ -47,10 +41,12 @@ export function HabitCalendar({
   habits,
   initialCompletions,
   onFetchCompletions,
+  timeZone,
+  todayKey,
   failureThreshold = 65,
 }: HabitCalendarProps) {
   const router = useRouter();
-  const [activeDate, setActiveDate] = useState(new Date());
+  const [activeDate, setActiveDate] = useState(() => new Date(`${todayKey}T00:00:00`));
   const [completions, setCompletions] =
     useState<HabitCompletion[]>(initialCompletions);
   const [isLoading, setIsLoading] = useState(false);
@@ -63,9 +59,10 @@ export function HabitCalendar({
     async (date: Date) => {
       setIsLoading(true);
       try {
-        const start = subDays(startOfMonth(date), 7);
-        const end = addDays(endOfMonth(date), 7);
-        const newCompletions = await onFetchCompletions(start, end);
+        const dateKey = dateKeyFromCalendarTile(date);
+        const startKey = addCalendarDays(startOfCalendarMonth(dateKey), -7);
+        const endKey = addCalendarDays(endOfCalendarMonth(dateKey), 7);
+        const newCompletions = await onFetchCompletions(startKey, endKey);
         setCompletions(newCompletions);
       } catch (error) {
         console.error('Failed to fetch completions:', error);
@@ -78,7 +75,7 @@ export function HabitCalendar({
 
   const handleDateClick = (value: CalendarValue) => {
     if (value instanceof Date) {
-      const dateStr = format(value, 'yyyy-MM-dd');
+      const dateStr = dateKeyFromCalendarTile(value);
       router.push(`/day/${dateStr}`);
     }
   };
@@ -97,15 +94,14 @@ export function HabitCalendar({
   const getTileClassName = ({ date, view }: { date: Date; view: string }) => {
     if (view !== 'month') return '';
 
-    const percentage = calculateCompletionPercentage(habits, completions, date);
+    const dateKey = dateKeyFromCalendarTile(date);
+    const percentage = calculateCompletionPercentage(habits, completions, dateKey, timeZone);
     const baseClasses = 'habit-calendar__day';
-    const today = startOfDay(new Date());
-    const tileDate = startOfDay(date);
 
     const status = getCalendarDayStatus(
       percentage,
-      isAfter(tileDate, today),
-      tileDate.getTime() === today.getTime(),
+      dateKey > todayKey,
+      dateKey === todayKey,
       failureThreshold
     );
     return `${baseClasses} habit-calendar__day--${status}`;
@@ -114,8 +110,7 @@ export function HabitCalendar({
   const getTileContent = ({ date, view }: { date: Date; view: string }) => {
     if (view !== 'month') return null;
 
-    const today = new Date();
-    const isToday = format(date, 'yyyy-MM-dd') === format(today, 'yyyy-MM-dd');
+    const isToday = dateKeyFromCalendarTile(date) === todayKey;
 
     if (isToday) {
       return (

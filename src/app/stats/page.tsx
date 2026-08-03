@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
-import { subDays, format, parseISO } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { createClient } from '@/lib/supabase/server';
 import {
   calculateOverallStats,
@@ -9,6 +9,7 @@ import {
   getHabitsNeedingAttention,
   getCompletionTimeInsights,
 } from '@/lib/stats';
+import { addCalendarDays, dateKeyFromDate } from '@/lib/calendar-date';
 import type { Habit, HabitCompletion, Profile } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
@@ -22,12 +23,13 @@ export default async function StatsPage() {
     redirect('/login');
   }
 
+  const profileResult = await supabase.from('profiles').select('timezone').eq('id', userId).maybeSingle();
+  const profile = profileResult.data as Pick<Profile, 'timezone'> | null;
+  const timeZone = profile?.timezone ?? 'UTC';
   const endDate = new Date();
-  const startDate = subDays(endDate, 30);
-
-  const startDateStr = format(startDate, 'yyyy-MM-dd');
-  const endDateStr = format(endDate, 'yyyy-MM-dd');
-  const [habitsResult, completionsResult, profileResult] = await Promise.all([
+  const endDateStr = dateKeyFromDate(endDate, timeZone);
+  const startDateStr = addCalendarDays(endDateStr, -30);
+  const [habitsResult, completionsResult] = await Promise.all([
     supabase
       .from('habits')
       .select('*')
@@ -47,30 +49,25 @@ export default async function StatsPage() {
       .eq('habits.user_id', userId)
       .gte('completed_date', startDateStr)
       .lte('completed_date', endDateStr),
-    supabase
-      .from('profiles')
-      .select('timezone')
-      .eq('id', userId)
-      .maybeSingle(),
   ]);
 
   const habits = (habitsResult.data ?? []) as Habit[];
   const completions = (completionsResult.data ?? []) as HabitCompletion[];
-  const profile = profileResult.data as Pick<Profile, 'timezone'> | null;
-
   const overallStats = calculateOverallStats(
     habits,
     completions,
-    startDate,
-    endDate
+    startDateStr,
+    endDateStr,
+    timeZone
   );
-  const weeklyStats = calculateWeeklyStats(habits, completions, endDate);
-  const topHabits = getTopHabits(habits, completions, startDate, endDate, 5);
+  const weeklyStats = calculateWeeklyStats(habits, completions, endDateStr, timeZone);
+  const topHabits = getTopHabits(habits, completions, startDateStr, endDateStr, timeZone, 5);
   const needsAttention = getHabitsNeedingAttention(
     habits,
     completions,
-    startDate,
-    endDate,
+    startDateStr,
+    endDateStr,
+    timeZone,
     5
   );
   const completionTimes = getCompletionTimeInsights(

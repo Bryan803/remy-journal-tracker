@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getCalendarDayStatus } from '@/components/calendar/HabitCalendar';
+import { calculateCompletionPercentage } from '@/lib/habits/scheduling';
+import type { Habit } from '@/types/database';
 
 describe('calendar day status', () => {
   it('marks past days below 65 percent red', () => {
@@ -29,5 +31,14 @@ describe('calendar day status', () => {
     expect(getCalendarDayStatus(71, false, false, 75)).toBe('low');
     expect(getCalendarDayStatus(75, false, false, 75)).toBe('progress');
     expect(getCalendarDayStatus(40, false, true, 75)).toBe('progress');
+  });
+});
+
+describe('calendar progress timezone contract', () => {
+  it('uses the supplied profile timezone when evaluating a habit created near UTC midnight', () => {
+    const habit: Habit = { id: 'late', user_id: 'user', category_id: null, name: 'Late habit', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, created_at: '2026-08-02T18:00:00.000Z', updated_at: '' };
+    expect(calculateCompletionPercentage([habit], [], '2026-08-02', 'Asia/Bangkok')).toBeNull();
+    expect(calculateCompletionPercentage([habit], [], '2026-08-03', 'Asia/Bangkok')).toBe(0);
+    expect(calculateCompletionPercentage([habit], [], '2026-08-02', 'America/Los_Angeles')).toBe(0);
   });
 });

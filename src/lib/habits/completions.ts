@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import type { HabitCompletion } from '@/types/database';
+import { assertDateKey } from '@/lib/calendar-date';
 
 interface RecordCompletionParams {
   habitId: string;
@@ -79,6 +80,29 @@ export async function getCompletionsForDateRange(
     .eq('habits.user_id', userId)
     .gte('completed_date', startDateStr)
     .lte('completed_date', endDateStr);
+
+  return { data: data as HabitCompletion[], error };
+}
+
+export async function getCompletionsForDateKeyRange(
+  userId: string,
+  startDateKey: string,
+  endDateKey: string
+) {
+  assertDateKey(startDateKey);
+  assertDateKey(endDateKey);
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('habit_completions')
+    .select(`
+      *,
+      habits!inner (
+        user_id
+      )
+    `)
+    .eq('habits.user_id', userId)
+    .gte('completed_date', startDateKey)
+    .lte('completed_date', endDateKey);
 
   return { data: data as HabitCompletion[], error };
 }

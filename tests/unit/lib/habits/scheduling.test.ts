@@ -1,10 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import {
-  isHabitDueOnDate,
-  getHabitsDueOnDate,
-  calculateCompletionPercentage,
+  isHabitDueOnDate as isHabitDueOnDateForKey,
+  getHabitsDueOnDate as getHabitsDueOnDateForKey,
+  calculateCompletionPercentage as calculateCompletionPercentageForKey,
 } from '@/lib/habits/scheduling';
 import type { Habit, HabitCompletion } from '@/types/database';
+
+// Legacy fixtures use UTC Dates; the production contract uses explicit date keys and timezone.
+const isHabitDueOnDate = (habit: Habit, date: Date) => isHabitDueOnDateForKey(habit, date.toISOString().slice(0, 10), 'UTC');
+const getHabitsDueOnDate = (habits: Habit[], date: Date) => getHabitsDueOnDateForKey(habits, date.toISOString().slice(0, 10), 'UTC');
+const calculateCompletionPercentage = (habits: Habit[], completions: HabitCompletion[], date: Date) => calculateCompletionPercentageForKey(habits, completions, date.toISOString().slice(0, 10), 'UTC');
 
 describe('Habit Scheduling Logic', () => {
   describe('isHabitDueOnDate', () => {
@@ -374,7 +379,7 @@ describe('Habit Scheduling Logic', () => {
           habit_id: '2',
           completed_date: '2024-01-15',
           completed: true,
-          value: 1,
+          value: 8,
           input_text: null,
           input_image_url: null,
           created_at: '2024-01-15T12:00:00Z',
@@ -384,7 +389,7 @@ describe('Habit Scheduling Logic', () => {
           habit_id: '2',
           completed_date: '2024-01-16',
           completed: true,
-          value: 1,
+          value: 8,
           input_text: null,
           input_image_url: null,
           created_at: '2024-01-16T12:00:00Z',
@@ -429,7 +434,7 @@ describe('Habit Scheduling Logic', () => {
           habit_id: '2',
           completed_date: '2024-01-17',
           completed: true,
-          value: 1,
+          value: 8,
           input_text: null,
           input_image_url: null,
           created_at: '2024-01-17T12:00:00Z',

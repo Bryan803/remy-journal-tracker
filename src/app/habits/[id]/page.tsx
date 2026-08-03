@@ -1,12 +1,13 @@
 import { redirect, notFound } from 'next/navigation';
 import Link from 'next/link';
-import { format, subDays } from 'date-fns';
 import { createClient } from '@/lib/supabase/server';
 import { getHabitById } from '@/actions/habits';
 import { calculateHabitStats } from '@/lib/stats';
+import { addCalendarDays, dateKeyFromDate } from '@/lib/calendar-date';
+import { isHabitCompletionComplete } from '@/lib/habits/status';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 import { DeleteHabitButton, HabitTodayProgress } from '@/components/habits';
-import type { Habit, HabitCompletion, Category } from '@/types/database';
+import type { Habit, HabitCompletion, Category, Profile } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +31,10 @@ export default async function HabitDetailPage({ params }: PageProps) {
     redirect('/login');
   }
 
-  const { data: habit, error } = await getHabitById(id);
+  const [{ data: habit, error }, { data: profileData }] = await Promise.all([
+    getHabitById(id),
+    supabase.from('profiles').select('timezone').eq('id', userId).maybeSingle(),
+  ]);
 
   if (error || !habit) {
     notFound();
@@ -42,18 +46,20 @@ export default async function HabitDetailPage({ params }: PageProps) {
   }
   const completions = habitData.habit_completions || [];
 
+  const timeZone = (profileData as Pick<Profile, 'timezone'> | null)?.timezone ?? 'UTC';
   const endDate = new Date();
-  const startDate = subDays(endDate, 30);
+  const endDateKey = dateKeyFromDate(endDate, timeZone);
+  const startDateKey = addCalendarDays(endDateKey, -30);
 
-  const stats = calculateHabitStats(habitData, completions, startDate, endDate);
+  const stats = calculateHabitStats(habitData, completions, startDateKey, endDateKey, timeZone);
 
   const last30DaysCompletions = completions
-    .filter((c) => c.completed)
+    .filter((completion) => isHabitCompletionComplete(habitData, completion))
     .sort((a, b) => b.completed_date.localeCompare(a.completed_date))
     .slice(0, 30);
   const todayCompletion =
     completions.find(
-      (completion) => completion.completed_date === format(endDate, 'yyyy-MM-dd')
+      (completion) => completion.completed_date === endDateKey
     ) ?? null;
 
   return (
@@ -197,7 +203,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
                     <CheckIcon className="h-4 w-4" />
                   </div>
                   <span className="text-sm font-medium text-[var(--card-foreground)]">
-                    {format(new Date(completion.completed_date), 'EEEE, MMM d')}
+                    {formatDateKey(completion.completed_date)}
                   </span>
                 </div>
                 {completion.value !== null && (
@@ -222,6 +228,15 @@ export default async function HabitDetailPage({ params }: PageProps) {
       </section>
     </div>
   );
+}
+
+function formatDateKey(dateKey: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'UTC',
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  }).format(new Date(`${dateKey}T00:00:00.000Z`));
 }
 
 function StatCard({

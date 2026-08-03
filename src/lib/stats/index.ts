@@ -10,6 +10,17 @@ export {
   getCompletionTimeInsights,
 } from './calculations';
 
+export {
+  calculateDailyProgress,
+  calculateDailyProgressFromIndex,
+  createDailyProgressIndex,
+  getAssignedDayTasks,
+  getCarryoverDayTasksAsOf,
+  getDayTaskCompletionDate,
+  isDayTaskCompleteAsOf,
+  isDayTaskComplete,
+} from '@/lib/daily-progress';
+
 export type {
   HabitStats,
   DailyStats,
@@ -17,3 +28,5 @@ export type {
   OverallStats,
   CompletionTimeInsight,
 } from './calculations';
+
+export type { DailyProgress, DailyProgressIndex, DailyProgressInput } from '@/lib/daily-progress';
