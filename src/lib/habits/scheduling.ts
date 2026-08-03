@@ -5,10 +5,15 @@ import {
   endOfWeek,
   parseISO,
   startOfDay,
+  format,
 } from 'date-fns';
 import type { Habit, HabitCompletion } from '@/types/database';
 
 export function isHabitDueOnDate(habit: Habit, date: Date): boolean {
+  if (format(date, 'yyyy-MM-dd') < format(parseISO(habit.created_at), 'yyyy-MM-dd')) {
+    return false;
+  }
+
   const { schedule_type, schedule_config } = habit;
 
   switch (schedule_type) {

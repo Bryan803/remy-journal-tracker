@@ -4,7 +4,7 @@ export type ScheduleType = 'daily' | 'specific_days' | 'times_per_week' | 'every
 
 export type AttachmentType = 'image' | 'link';
 export type NoteType = 'regular' | 'reminder';
-export type DayTaskType = 'time' | 'track';
+export type DayTaskType = 'time' | 'track' | 'yes_no';
 
 export interface SpecificDaysConfig {
   days: number[];

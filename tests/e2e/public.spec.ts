@@ -57,6 +57,17 @@ test.describe('Static Pages', () => {
   test('login page should load correctly', async ({ page }) => {
     await page.goto('/login');
     await expect(page.getByRole('button', { name: /google/i })).toBeVisible();
+    await expect(page.locator('aside')).toHaveCount(0);
+    await expect(page.getByRole('navigation')).toHaveCount(0);
+  });
+
+  test('password recovery routes remain public and do not show app navigation', async ({ page }) => {
+    for (const route of ['/forgot-password', '/reset-password']) {
+      await page.goto(route);
+      await expect(page).not.toHaveURL(/login/);
+      await expect(page.locator('aside')).toHaveCount(0);
+      await expect(page.getByRole('navigation')).toHaveCount(0);
+    }
   });
 
 });

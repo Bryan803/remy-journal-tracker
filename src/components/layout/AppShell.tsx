@@ -1,0 +1,26 @@
+'use client';
+
+import { usePathname } from 'next/navigation';
+import { Sidebar } from './Sidebar';
+import { BottomNav } from './BottomNav';
+
+const publicRoutes = new Set(['/login', '/forgot-password', '/reset-password']);
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const isPublicRoute = publicRoutes.has(pathname) || pathname.startsWith('/auth/');
+
+  if (isPublicRoute) {
+    return <div className="min-h-screen">{children}</div>;
+  }
+
+  return <>
+    <div className="flex min-h-screen">
+      <Sidebar />
+      <div className="flex min-w-0 flex-1 flex-col md:ml-0">
+        <main className="min-w-0 flex-1 p-4 pb-20 md:p-6 md:pb-6">{children}</main>
+      </div>
+    </div>
+    <BottomNav />
+  </>;
+}
