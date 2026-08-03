@@ -1,11 +1,12 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import type { Habit, HabitCompletion, Category } from '@/types/database';
 import { getHabitsDueOnDate } from '@/lib/habits/scheduling';
 import { YesNoHabit } from './YesNoHabit';
 import { CountHabit } from './CountHabit';
 import { TimedHabit } from './TimedHabit';
+import { TimeHabit } from './TimeHabit';
 import { InputHabit } from './InputHabit';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
 
@@ -17,6 +18,7 @@ interface TodayHabitListProps {
   date: Date;
   userId: string;
   onUpdate?: (completion?: HabitCompletion) => void;
+  heading?: string;
 }
 
 export function TodayHabitList({
@@ -25,7 +27,9 @@ export function TodayHabitList({
   date,
   userId,
   onUpdate,
+  heading = "Today's Habits",
 }: TodayHabitListProps) {
+  const [localCompletions, setLocalCompletions] = useState(completions);
   const dueHabits = useMemo(
     () => getHabitsDueOnDate(habits, date),
     [habits, date]
@@ -35,7 +39,7 @@ export function TodayHabitList({
     const dateStr = date.toISOString().split('T')[0];
     const map = new Map<string, HabitCompletion>();
 
-    completions.forEach((c) => {
+    localCompletions.forEach((c) => {
       if (c.completed_date === dateStr) {
         map.set(c.habit_id, c);
       }
@@ -67,7 +71,7 @@ export function TodayHabitList({
       completedHabits: completed,
       completionMap: map,
     };
-  }, [dueHabits, completions, date]);
+  }, [dueHabits, localCompletions, date]);
 
   const totalDue = dueHabits.length;
   const totalCompleted = completedHabits.length;
@@ -83,7 +87,7 @@ export function TodayHabitList({
             habit={habit}
             completion={completion}
             date={date}
-            onUpdate={onUpdate}
+            onUpdate={(updated) => updateCompletion(updated, setLocalCompletions, onUpdate)}
           />
         );
       case 'count':
@@ -93,7 +97,7 @@ export function TodayHabitList({
             habit={habit}
             completion={completion}
             date={date}
-            onUpdate={onUpdate}
+            onUpdate={(updated) => updateCompletion(updated, setLocalCompletions, onUpdate)}
           />
         );
       case 'timed':
@@ -103,7 +107,17 @@ export function TodayHabitList({
             habit={habit}
             completion={completion}
             date={date}
-            onUpdate={onUpdate}
+            onUpdate={(updated) => updateCompletion(updated, setLocalCompletions, onUpdate)}
+          />
+        );
+      case 'time':
+        return (
+          <TimeHabit
+            key={habit.id}
+            habit={habit}
+            completion={completion}
+            date={date}
+            onUpdate={(updated) => updateCompletion(updated, setLocalCompletions, onUpdate)}
           />
         );
       case 'input':
@@ -114,7 +128,7 @@ export function TodayHabitList({
             completion={completion}
             date={date}
             userId={userId}
-            onUpdate={onUpdate}
+            onUpdate={(updated) => updateCompletion(updated, setLocalCompletions, onUpdate)}
           />
         );
       default:
@@ -126,9 +140,9 @@ export function TodayHabitList({
     return (
       <div
         data-testid="today-habits"
-        className="text-center py-8 text-gray-500 dark:text-gray-400"
+        className="py-8 text-center text-[var(--muted-foreground)]"
       >
-        <p>No habits scheduled for today.</p>
+            <p>No habits scheduled for this day.</p>
         <p className="text-sm mt-1">Add some habits to get started!</p>
       </div>
     );
@@ -137,17 +151,17 @@ export function TodayHabitList({
   return (
     <div data-testid="today-habits" className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
-          Today&apos;s Habits
+        <h2 className="text-lg font-semibold text-[var(--card-foreground)]">
+          {heading}
         </h2>
-        <span className="text-sm text-gray-500 dark:text-gray-400">
+        <span className="text-sm text-[var(--muted-foreground)]">
           {totalCompleted}/{totalDue} done
         </span>
       </div>
 
-      <div className="h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
+      <div className="h-2 overflow-hidden rounded-full bg-[var(--secondary)]">
         <div
-          className="h-full bg-green-500 transition-all duration-300"
+          className="h-full bg-[var(--success)] transition-all duration-300"
           style={{
             width: `${totalDue > 0 ? (totalCompleted / totalDue) * 100 : 0}%`,
           }}
@@ -162,11 +176,11 @@ export function TodayHabitList({
         <div className="space-y-3">
           {incompleteHabits.length > 0 && (
             <div className="flex items-center gap-2 pt-2">
-              <div className="flex-1 h-px bg-gray-200 dark:bg-gray-700" />
-              <span className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wide">
+              <div className="h-px flex-1 bg-[var(--border)]" />
+              <span className="text-xs uppercase tracking-wide text-[var(--muted-foreground)]">
                 Completed
               </span>
-              <div className="flex-1 h-px bg-gray-200 dark:bg-gray-700" />
+              <div className="h-px flex-1 bg-[var(--border)]" />
             </div>
           )}
           {completedHabits.map(renderHabit)}
@@ -174,4 +188,18 @@ export function TodayHabitList({
       )}
     </div>
   );
+}
+
+function updateCompletion(
+  completion: HabitCompletion | undefined,
+  setCompletions: Dispatch<SetStateAction<HabitCompletion[]>>,
+  onUpdate?: (completion?: HabitCompletion) => void
+) {
+  if (completion) {
+    setCompletions((items) => [
+      ...items.filter((item) => item.id !== completion.id && !(item.habit_id === completion.habit_id && item.completed_date === completion.completed_date)),
+      completion,
+    ]);
+  }
+  onUpdate?.(completion);
 }

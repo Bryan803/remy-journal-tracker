@@ -12,6 +12,9 @@ vi.mock('@/components/habits/CountHabit', () => ({
 vi.mock('@/components/habits/TimedHabit', () => ({
   TimedHabit: () => <div data-testid="timed-control" />,
 }));
+vi.mock('@/components/habits/TimeHabit', () => ({
+  TimeHabit: () => <div data-testid="time-control" />,
+}));
 vi.mock('@/components/habits/InputHabit', () => ({
   InputHabit: () => <div data-testid="input-control" />,
 }));
@@ -36,7 +39,7 @@ const makeHabit = (type: HabitType): Habit => ({
 });
 
 describe('HabitTodayProgress', () => {
-  it.each(['yes_no', 'count', 'timed', 'input'] as HabitType[])(
+  it.each(['yes_no', 'count', 'timed', 'time', 'input'] as HabitType[])(
     'renders the %s control',
     (type) => {
       render(

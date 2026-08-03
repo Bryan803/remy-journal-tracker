@@ -101,6 +101,26 @@ describe('HabitForm', () => {
     expect(screen.getByRole('spinbutton')).toHaveValue(1);
   });
 
+  it('shows all five types and creates a clock-time habit', async () => {
+    vi.mocked(createHabit).mockResolvedValue({ data: { id: 'habit-time' }, error: null } as never);
+    render(<HabitForm categories={[]} />);
+
+    expect(screen.getAllByRole('radio')).toHaveLength(5);
+    fireEvent.click(screen.getByRole('radio', {
+      name: /Clock time Enter a specific time when logging it/i,
+    }));
+    expect(screen.getByText(/daily card will show a clock-time input/i)).toBeVisible();
+
+    fireEvent.change(screen.getByPlaceholderText('e.g., Drink water'), {
+      target: { value: 'Wake up' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Habit' }));
+
+    await waitFor(() => expect(createHabit).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'time', target_value: null, target_unit: null })
+    ));
+  });
+
   it('creates and selects a category without leaving the habit form', async () => {
     vi.mocked(createCategory).mockResolvedValue({
       data: { id: 'category-1', name: 'Wellbeing', color: '#10b981' },

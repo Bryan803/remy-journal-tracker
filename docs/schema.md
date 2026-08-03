@@ -76,6 +76,7 @@ Daily completion records for habits.
 | created_at | TIMESTAMPTZ | NOT NULL, default NOW() | Record creation timestamp |
 | submitted_at | TIMESTAMPTZ | NOT NULL, default NOW() | Latest time progress was submitted |
 | completed_at | TIMESTAMPTZ | nullable | Latest time the completion reached its target |
+| completed_time | TIME | nullable | Clock time recorded for a `time` habit |
 
 **Constraints**:
 - UNIQUE(habit_id, completed_date) - One completion record per habit per day
@@ -149,6 +150,7 @@ Images and links attached to journal entries.
 - `count` - Count-based habit (e.g., "8 glasses of water")
 - `timed` - Duration-based habit (e.g., "30 minutes of meditation")
 - `input` - Text or image input habit (e.g., gratitude journal)
+- `time` - Clock-time entry (e.g., record when you woke up)
 
 ### schedule_type
 

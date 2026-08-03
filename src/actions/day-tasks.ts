@@ -88,6 +88,21 @@ export async function completeDayTaskAtTime(taskId: string, completedTime: strin
     .single();
 }
 
+export async function setDayTaskCompleted(taskId: string, completed: boolean) {
+  const { supabase, userId, error: authError } = await authenticatedClient();
+  if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
+
+  const submittedAt = new Date().toISOString();
+  return (supabase as any)
+    .from('day_tasks')
+    .update({ submitted_at: submittedAt, completed_at: completed ? submittedAt : null })
+    .eq('id', taskId)
+    .eq('user_id', userId)
+    .eq('type', 'yes_no')
+    .select()
+    .single();
+}
+
 export async function deleteDayTask(taskId: string) {
   const { supabase, userId, error: authError } = await authenticatedClient();
   if (authError || !userId) return { error: new Error('Unauthorized') };

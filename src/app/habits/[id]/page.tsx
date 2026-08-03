@@ -107,33 +107,26 @@ export default async function HabitDetailPage({ params }: PageProps) {
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
         <StatCard
-          label="Current Streak"
-          value={stats.currentStreak}
-          unit="days"
-          color="text-green-600 dark:text-green-400"
+          label="Current streak"
+          value={`${stats.currentStreak}d`}
         />
         <StatCard
-          label="Longest Streak"
-          value={stats.longestStreak}
-          unit="days"
-          color="text-blue-600 dark:text-blue-400"
+          label="Longest streak"
+          value={`${stats.longestStreak}d`}
         />
         <StatCard
-          label="Completion Rate"
-          value={stats.completionRate}
-          unit="%"
-          color="text-purple-600 dark:text-purple-400"
+          label="Completion rate"
+          value={`${stats.completionRate}%`}
         />
         <StatCard
-          label="Completed"
-          value={stats.totalCompleted}
-          unit={`/ ${stats.totalScheduled}`}
-          color="text-orange-600 dark:text-orange-400"
+          label="Completions"
+          value={`${stats.totalCompleted}/30d`}
+          detail={`${stats.totalCompleted}/${stats.totalScheduled} scheduled`}
         />
       </div>
 
       <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
-        <p className="text-sm font-medium text-[#6c8777]">Today</p>
+        <p className="text-sm font-medium text-[var(--accent)]">Today</p>
         <h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">
           Today&apos;s Progress
         </h2>
@@ -147,7 +140,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
 
       {habitData.target_value && (
         <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
-          <p className="text-sm font-medium text-[#6c8777]">Goal</p>
+          <p className="text-sm font-medium text-[var(--accent)]">Goal</p>
           <h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">
             Target
           </h2>
@@ -168,7 +161,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
       )}
 
       <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
-        <p className="text-sm font-medium text-[#6c8777]">Rhythm</p>
+        <p className="text-sm font-medium text-[var(--accent)]">Rhythm</p>
         <h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">
           Schedule
         </h2>
@@ -178,7 +171,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
       </section>
 
       <section className="rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
-        <p className="text-sm font-medium text-[#6c8777]">History</p>
+        <p className="text-sm font-medium text-[var(--accent)]">History</p>
         <h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">
           Recent Completions
         </h2>
@@ -206,6 +199,11 @@ export default async function HabitDetailPage({ params }: PageProps) {
                     {completion.value} {habitData.target_unit || ''}
                   </span>
                 )}
+                {completion.completed_time && (
+                  <span className="shrink-0 font-mono text-sm font-semibold text-[#477760] dark:text-[#b8d8c1]">
+                    {completion.completed_time.slice(0, 5)}
+                  </span>
+                )}
                 {completion.input_text && (
                   <span className="max-w-xs truncate text-sm text-[var(--muted-foreground)]">
                     {completion.input_text}
@@ -223,13 +221,11 @@ export default async function HabitDetailPage({ params }: PageProps) {
 function StatCard({
   label,
   value,
-  unit,
-  color,
+  detail,
 }: {
   label: string;
-  value: number;
-  unit: string;
-  color: string;
+  value: number | string;
+  detail?: string;
 }) {
   return (
     <div className="min-w-0 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)]">
@@ -237,8 +233,8 @@ function StatCard({
         {label}
       </div>
       <div className="flex items-baseline gap-1">
-        <span className={`text-2xl font-bold ${color}`}>{value}</span>
-        <span className="text-sm text-[var(--muted-foreground)]">{unit}</span>
+        <span className="text-2xl font-semibold tracking-tight text-[#477760] dark:text-[#b8d8c1]">{value}</span>
+        {detail && <span className="text-xs text-[var(--muted-foreground)]">{detail}</span>}
       </div>
     </div>
   );
@@ -252,6 +248,8 @@ function getHabitTypeLabel(type: string): string {
       return 'Counter';
     case 'timed':
       return 'Timer';
+    case 'time':
+      return 'Time';
     case 'input':
       return 'Input';
     default:

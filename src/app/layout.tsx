@@ -1,12 +1,11 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { ThemeProvider } from '@/components/layout/ThemeProvider';
-import { Sidebar } from '@/components/layout/Sidebar';
-import { BottomNav } from '@/components/layout/BottomNav';
+import { AppShell } from '@/components/layout/AppShell';
 import { ToastProvider } from '@/components/ui/Toast';
 
 export const metadata: Metadata = {
-  title: 're;My - Habit Tracker & Journal',
+  title: 're; - Habit Tracker & Journal',
   description: 'Track your habits and journal your thoughts',
 };
 
@@ -28,15 +27,7 @@ export default function RootLayout({
       <body className="min-h-screen antialiased">
         <ThemeProvider>
           <ToastProvider>
-            <div className="flex min-h-screen">
-              <Sidebar />
-              <div className="flex min-w-0 flex-1 flex-col md:ml-0">
-                <main className="min-w-0 flex-1 p-4 pb-20 md:p-6 md:pb-6">
-                  {children}
-                </main>
-              </div>
-            </div>
-            <BottomNav />
+            <AppShell>{children}</AppShell>
           </ToastProvider>
         </ThemeProvider>
       </body>

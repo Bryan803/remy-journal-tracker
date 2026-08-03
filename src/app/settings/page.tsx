@@ -2,13 +2,14 @@ import Link from 'next/link';
 import { SignOutButton } from '@/components/settings/SignOutButton';
 import { PrivacySettings } from '@/components/settings/PrivacySettings';
 import { getPrivacySettings } from '@/actions/privacy';
+import { ThemeToggle } from '@/components/layout/ThemeToggle';
 
 export default async function SettingsPage() {
   const privacy = await getPrivacySettings();
   return (
     <div className="mx-auto max-w-3xl px-1 py-3 sm:px-2 sm:py-6">
       <div className="mb-8">
-        <p className="text-sm font-medium text-[#6c8777]">Make it yours</p>
+        <p className="text-sm font-medium text-[var(--accent)]">Make it yours</p>
         <h1 className="mt-1 text-3xl font-semibold text-[var(--foreground)]">
           Settings
         </h1>
@@ -18,6 +19,13 @@ export default async function SettingsPage() {
       </div>
 
       <div className="space-y-4">
+        <section className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)]">
+          <div className="flex min-w-0 items-center gap-4">
+            <IconBubble tone="stone"><ThemeIcon className="h-5 w-5" /></IconBubble>
+            <div><h2 className="font-semibold text-[var(--card-foreground)]">Appearance</h2><p className="mt-1 text-sm text-[var(--muted-foreground)]">Switch between light and dark mode</p></div>
+          </div>
+          <ThemeToggle />
+        </section>
         <SettingsLink
           href="/settings/categories"
           title="Categories"
@@ -32,7 +40,7 @@ export default async function SettingsPage() {
           tone="sage"
           icon={<DataIcon className="h-5 w-5" />}
         />
-        <section className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)]">
+        <section className="flex flex-col items-stretch justify-between gap-4 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)] sm:flex-row sm:items-center">
           <div className="flex items-center gap-4">
             <IconBubble tone="blue"><ProfileIcon className="h-5 w-5" /></IconBubble>
             <div><h2 className="font-semibold text-[var(--card-foreground)]">Account</h2><p className="mt-1 text-sm text-[var(--muted-foreground)]">Manage your current session</p></div>
@@ -68,7 +76,7 @@ function SettingsLink({
     <Link
       href={href}
       prefetch={false}
-      className="group flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)] transition-all hover:-translate-y-0.5 hover:border-[#c7d9ca] hover:shadow-[0_14px_32px_rgb(48_61_52_/_0.11)]"
+      className="group flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)] transition-all hover:-translate-y-0.5 hover:border-[var(--ring)] hover:shadow-[0_14px_32px_rgb(48_61_52_/_0.11)]"
     >
       <div className="flex items-center gap-4">
         <IconBubble tone={tone}>{icon}</IconBubble>
@@ -167,6 +175,14 @@ function BellIcon({ className }: { className?: string }) {
   return (
     <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0 1 18 14.158V11a6.002 6.002 0 0 0-4-5.659V5a2 2 0 1 0-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 1 1-6 0v-1m6 0H9" />
+    </svg>
+  );
+}
+
+function ThemeIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3v2m0 14v2m9-9h-2M5 12H3m15.36 6.36-1.42-1.42M7.05 7.05 5.64 5.64m12.72 0-1.42 1.42M7.05 16.95l-1.41 1.41M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z" />
     </svg>
   );
 }

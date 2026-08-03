@@ -50,9 +50,16 @@ export interface CompletionTimeInsight {
   habitId: string;
   habitName: string;
   samples: number;
-  averageMinutes: number;
+  medianMinutes: number;
   earliestMinutes: number;
   latestMinutes: number;
+  lastCompletedDate: string;
+  lastCompletedMinutes: number;
+}
+
+interface CompletionTimeSample {
+  completedDate: string;
+  minutes: number;
 }
 
 export function calculateCompletionRate(
@@ -350,9 +357,28 @@ export function getCompletionTimeInsights(
   timeZone: string = 'UTC'
 ): CompletionTimeInsight[] {
   const habitMap = new Map(habits.map((habit) => [habit.id, habit]));
-  const byHabit = new Map<string, number[]>();
+  const byHabit = new Map<string, CompletionTimeSample[]>();
+
+  const addSample = (
+    completion: HabitCompletion,
+    minutes: number
+  ) => {
+    byHabit.set(completion.habit_id, [
+      ...(byHabit.get(completion.habit_id) ?? []),
+      { completedDate: completion.completed_date, minutes },
+    ]);
+  };
 
   completions.filter((completion) => completion.completed).forEach((completion) => {
+    const recordedTime = completion.completed_time?.match(/^(\d{2}):(\d{2})/);
+    if (recordedTime) {
+      const hour = Number(recordedTime[1]);
+      const minute = Number(recordedTime[2]);
+      if (hour >= 0 && hour < 24 && minute >= 0 && minute < 60 && habitMap.has(completion.habit_id)) {
+        addSample(completion, hour * 60 + minute);
+      }
+      return;
+    }
     const timestamp = completion.completed_at ?? completion.submitted_at ?? completion.created_at;
     if (!timestamp || !habitMap.has(completion.habit_id)) return;
     const date = new Date(timestamp);
@@ -367,18 +393,31 @@ export function getCompletionTimeInsights(
     const minute = Number(parts.find((part) => part.type === 'minute')?.value);
     if (!Number.isInteger(hour) || !Number.isInteger(minute)) return;
     const minutes = hour * 60 + minute;
-    byHabit.set(completion.habit_id, [...(byHabit.get(completion.habit_id) ?? []), minutes]);
+    addSample(completion, minutes);
   });
 
   return [...byHabit.entries()]
-    .map(([habitId, minutes]) => ({
-      habitId,
-      habitName: habitMap.get(habitId)!.name,
-      samples: minutes.length,
-      averageMinutes: Math.round(minutes.reduce((sum, value) => sum + value, 0) / minutes.length),
-      earliestMinutes: Math.min(...minutes),
-      latestMinutes: Math.max(...minutes),
-    }))
+    .map(([habitId, samples]) => {
+      const sorted = samples.map((sample) => sample.minutes).sort((a, b) => a - b);
+      const lastCompleted = [...samples].sort(
+        (a, b) => b.completedDate.localeCompare(a.completedDate)
+      )[0];
+      const middle = Math.floor(sorted.length / 2);
+      const medianMinutes = sorted.length % 2 === 1
+        ? sorted[middle]
+        : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
+
+      return {
+        habitId,
+        habitName: habitMap.get(habitId)!.name,
+        samples: samples.length,
+        medianMinutes,
+        earliestMinutes: sorted[0],
+        latestMinutes: sorted[sorted.length - 1],
+        lastCompletedDate: lastCompleted.completedDate,
+        lastCompletedMinutes: lastCompleted.minutes,
+      };
+    })
     .sort((a, b) => b.samples - a.samples || a.habitName.localeCompare(b.habitName))
     .slice(0, limit);
 }

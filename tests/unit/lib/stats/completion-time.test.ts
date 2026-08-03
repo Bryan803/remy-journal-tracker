@@ -9,17 +9,53 @@ const localTime = (hours: number, minutes: number) => new Date(2026, 7, 2, hours
 describe('completion time insights', () => {
   it('summarizes actual habit-completion times', () => {
     const insights = getCompletionTimeInsights(habits, [completion(localTime(6, 30)), completion(localTime(7, 30))], 5, Intl.DateTimeFormat().resolvedOptions().timeZone);
-    expect(insights).toEqual([expect.objectContaining({ habitId: 'wake', samples: 2, averageMinutes: 420, earliestMinutes: 390, latestMinutes: 450 })]);
+    expect(insights).toEqual([expect.objectContaining({ habitId: 'wake', samples: 2, medianMinutes: 420, earliestMinutes: 390, latestMinutes: 450 })]);
   });
 
   it('uses the profile timezone instead of the server timezone', () => {
     const timestamp = '2026-08-01T23:30:00.000Z';
     const insights = getCompletionTimeInsights(habits, [completion(timestamp)], 5, 'Asia/Bangkok');
-    expect(insights[0]).toMatchObject({ averageMinutes: 390, earliestMinutes: 390, latestMinutes: 390 });
+    expect(insights[0]).toMatchObject({ medianMinutes: 390, earliestMinutes: 390, latestMinutes: 390 });
+  });
+
+  it('prefers a recorded clock time for time habits', () => {
+    const savedLater = { ...completion('2026-08-02T14:00:00.000Z'), completed_time: '06:30:00' };
+    const insights = getCompletionTimeInsights(habits, [savedLater], 5, 'UTC');
+    expect(insights[0]).toMatchObject({ medianMinutes: 390, earliestMinutes: 390, latestMinutes: 390 });
   });
 
   it('ignores incomplete records', () => {
     const incomplete = { ...completion(localTime(8, 0)), completed: false };
     expect(getCompletionTimeInsights(habits, [incomplete])).toEqual([]);
+  });
+
+  it('uses the median so one late outlier does not distort the typical time', () => {
+    const insights = getCompletionTimeInsights(habits, [completion(localTime(6, 30)), completion(localTime(6, 45)), completion(localTime(15, 30))], 5, Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect(insights[0]).toMatchObject({ medianMinutes: 405 });
+  });
+
+  it('shows the time from the most recent completed day', () => {
+    const augustThird = {
+      ...completion('2026-08-03T16:00:00.000Z'),
+      completed_date: '2026-08-03',
+      completed_time: '23:00:00',
+    };
+    const augustFourth = {
+      ...completion('2026-08-04T00:30:00.000Z'),
+      completed_date: '2026-08-04',
+      completed_time: '06:30:00',
+    };
+
+    const insights = getCompletionTimeInsights(
+      habits,
+      [augustThird, augustFourth],
+      5,
+      'UTC'
+    );
+
+    expect(insights[0]).toMatchObject({
+      lastCompletedDate: '2026-08-04',
+      lastCompletedMinutes: 390,
+    });
   });
 });

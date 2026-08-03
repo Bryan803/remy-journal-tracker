@@ -28,9 +28,9 @@ export function BottomNav() {
 
   return (
     <>
-    {moreOpen && <><button aria-label="Close More menu" onClick={() => setMoreOpen(false)} className="fixed inset-0 z-[60] bg-black/30 md:hidden" /><div className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] left-3 right-3 z-[70] rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-[0_18px_45px_rgb(28_41_33_/_0.24)] md:hidden" role="menu" aria-label="More destinations">{moreItems.map((item) => <Link key={item.href} href={item.href} prefetch={false} onClick={() => setMoreOpen(false)} role="menuitem" className="flex min-h-12 items-center gap-3 rounded-xl px-4 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"><item.icon className="h-5 w-5 text-[var(--muted-foreground)]" />{item.label}</Link>)}</div></>}
+    {moreOpen && <><button aria-label="Close More menu" onClick={() => setMoreOpen(false)} className="fixed inset-0 z-[60] bg-black/30 lg:hidden" /><div className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] left-3 right-3 z-[70] rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-[0_18px_45px_rgb(28_41_33_/_0.24)] lg:hidden" role="menu" aria-label="More destinations">{moreItems.map((item) => <Link key={item.href} href={item.href} prefetch={false} onClick={() => setMoreOpen(false)} role="menuitem" className="flex min-h-12 items-center gap-3 rounded-xl px-4 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"><item.icon className="h-5 w-5 text-[var(--muted-foreground)]" />{item.label}</Link>)}</div></>}
     <nav
-      className="fixed bottom-0 left-0 right-0 isolate border-t border-[var(--border)] bg-[color:color-mix(in_srgb,var(--card)_92%,transparent)] pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
+      className="fixed bottom-0 left-0 right-0 isolate border-t border-[var(--border)] bg-[color:color-mix(in_srgb,var(--card)_92%,transparent)] pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden"
       style={{ zIndex: 100 }}
     >
       <div className="flex h-16 items-center justify-around">
@@ -43,8 +43,8 @@ export function BottomNav() {
               prefetch={false}
               className={`flex h-full w-full flex-col items-center justify-center gap-1 transition-colors ${
                 active
-                  ? 'text-[#356859] dark:text-[#a8cfb6]'
-                  : 'text-[var(--muted-foreground)] hover:text-[#356859] dark:hover:text-[#d2e4d7]'
+                  ? 'text-[var(--primary)] dark:text-[#a8cfb6]'
+                  : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
               }`}
             >
               <item.icon className="w-6 h-6" />
@@ -52,7 +52,7 @@ export function BottomNav() {
             </Link>
           );
         })}
-        <button onClick={() => setMoreOpen((open) => !open)} aria-expanded={moreOpen} aria-label="More destinations" className={`flex h-full w-full flex-col items-center justify-center gap-1 transition-colors ${moreOpen || moreItems.some((item) => pathname.startsWith(item.href)) ? 'text-[#356859] dark:text-[#a8cfb6]' : 'text-[var(--muted-foreground)] hover:text-[#356859] dark:hover:text-[#d2e4d7]'}`}><MoreIcon className="h-6 w-6" /><span className="text-xs">More</span></button>
+        <button onClick={() => setMoreOpen((open) => !open)} aria-expanded={moreOpen} aria-label="More destinations" className={`flex h-full w-full flex-col items-center justify-center gap-1 transition-colors ${moreOpen || moreItems.some((item) => pathname.startsWith(item.href)) ? 'text-[var(--primary)] dark:text-[#a8cfb6]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}><MoreIcon className="h-6 w-6" /><span className="text-xs">More</span></button>
       </div>
     </nav>
     </>

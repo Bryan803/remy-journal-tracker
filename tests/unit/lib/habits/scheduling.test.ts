@@ -31,6 +31,12 @@ describe('Habit Scheduling Logic', () => {
         expect(isHabitDueOnDate(habit, new Date('2024-12-31'))).toBe(true);
         expect(isHabitDueOnDate(habit, new Date('2024-02-29'))).toBe(true); // Leap year
       });
+
+      it('does not show a habit before it was created', () => {
+        const habit = { ...baseHabit, created_at: '2024-01-20T08:00:00Z' };
+        expect(isHabitDueOnDate(habit, new Date('2024-01-19'))).toBe(false);
+        expect(isHabitDueOnDate(habit, new Date('2024-01-20'))).toBe(true);
+      });
     });
 
     describe('Specific days schedule', () => {

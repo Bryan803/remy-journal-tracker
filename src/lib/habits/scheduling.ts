@@ -5,10 +5,15 @@ import {
   endOfWeek,
   parseISO,
   startOfDay,
+  format,
 } from 'date-fns';
 import type { Habit, HabitCompletion } from '@/types/database';
 
 export function isHabitDueOnDate(habit: Habit, date: Date): boolean {
+  if (format(date, 'yyyy-MM-dd') < format(parseISO(habit.created_at), 'yyyy-MM-dd')) {
+    return false;
+  }
+
   const { schedule_type, schedule_config } = habit;
 
   switch (schedule_type) {
@@ -85,7 +90,7 @@ export function calculateCompletionPercentage(
       totalCompleted += Math.min(weekCompletions.length, requiredTimes);
     } else {
       totalRequired += 1;
-      const dateStr = date.toISOString().split('T')[0];
+      const dateStr = format(date, 'yyyy-MM-dd');
       const completion = completions.find(
         (c) => c.habit_id === habit.id && c.completed_date === dateStr
       );

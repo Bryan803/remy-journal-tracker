@@ -23,7 +23,7 @@ interface HabitImportData {
   is_active?: boolean;
 }
 
-const VALID_HABIT_TYPES: HabitType[] = ['yes_no', 'count', 'timed', 'input'];
+const VALID_HABIT_TYPES: HabitType[] = ['yes_no', 'count', 'timed', 'time', 'input'];
 const VALID_SCHEDULE_TYPES: ScheduleType[] = [
   'daily',
   'specific_days',

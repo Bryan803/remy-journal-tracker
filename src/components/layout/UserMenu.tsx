@@ -47,7 +47,9 @@ export function UserMenu() {
     <div className="relative" ref={menuRef}>
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center justify-center w-9 h-9 rounded-full bg-green-600 text-white text-sm font-medium hover:bg-green-700 transition-colors overflow-hidden"
+        className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl bg-[var(--primary)] text-sm font-medium text-[var(--primary-foreground)] transition-colors hover:bg-[var(--primary-hover)]"
+        aria-label="Open account menu"
+        aria-expanded={isOpen}
       >
         {user?.avatar_url ? (
           <>
@@ -65,9 +67,9 @@ export function UserMenu() {
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 py-1 z-50">
+        <div className="absolute right-0 z-50 mt-2 w-56 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-[0_18px_45px_rgb(28_41_33_/_0.24)]">
           {user?.email && (
-            <div className="px-4 py-2 text-sm text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-700 truncate">
+            <div className="truncate border-b border-[var(--border)] px-3 py-2 text-sm text-[var(--muted-foreground)]">
               {user.email}
             </div>
           )}
@@ -76,13 +78,13 @@ export function UserMenu() {
               setIsOpen(false);
               router.push('/settings');
             }}
-            className="w-full px-4 py-2 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700"
+            className="min-h-11 w-full rounded-xl px-3 py-2 text-left text-sm text-[var(--foreground)] hover:bg-[var(--secondary)]"
           >
             Settings
           </button>
           <button
             onClick={handleSignOut}
-            className="w-full px-4 py-2 text-left text-sm text-red-600 dark:text-red-400 hover:bg-gray-100 dark:hover:bg-gray-700"
+            className="min-h-11 w-full rounded-xl px-3 py-2 text-left text-sm text-[var(--danger)] hover:bg-[var(--danger-soft)]"
           >
             Sign out
           </button>

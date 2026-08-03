@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
-import { subDays, format } from 'date-fns';
+import { subDays, format, parseISO } from 'date-fns';
 import { createClient } from '@/lib/supabase/server';
 import {
   calculateOverallStats,
@@ -25,8 +25,8 @@ export default async function StatsPage() {
   const endDate = new Date();
   const startDate = subDays(endDate, 30);
 
-  const startDateStr = startDate.toISOString().split('T')[0];
-  const endDateStr = endDate.toISOString().split('T')[0];
+  const startDateStr = format(startDate, 'yyyy-MM-dd');
+  const endDateStr = format(endDate, 'yyyy-MM-dd');
   const [habitsResult, completionsResult, profileResult] = await Promise.all([
     supabase
       .from('habits')
@@ -83,7 +83,7 @@ export default async function StatsPage() {
   return (
     <div className="mx-auto max-w-5xl px-1 py-3 sm:px-2 sm:py-6">
       <div className="mb-8">
-        <p className="text-sm font-medium text-[#6c8777]">Look back gently</p>
+        <p className="text-sm font-medium text-[var(--accent)]">Look back gently</p>
         <h1 className="mt-1 text-3xl font-semibold text-[var(--foreground)]">
           Statistics
         </h1>
@@ -94,27 +94,21 @@ export default async function StatsPage() {
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
         <StatCard
-          label="Active Habits"
+          label="Active habits"
           value={overallStats.activeHabits}
-          color="text-blue-600 dark:text-blue-400"
         />
         <StatCard
-          label="Overall Rate"
-          value={overallStats.overallCompletionRate}
-          unit="%"
-          color="text-green-600 dark:text-green-400"
+          label="Overall rate"
+          value={`${overallStats.overallCompletionRate}%`}
         />
         <StatCard
-          label="Perfect Days"
+          label="Perfect days"
           value={overallStats.currentOverallStreak}
-          unit="streak"
-          color="text-purple-600 dark:text-purple-400"
+          detail="day streak"
         />
         <StatCard
           label="Completions"
-          value={overallStats.totalCompletions}
-          unit="30d"
-          color="text-orange-600 dark:text-orange-400"
+          value={`${overallStats.totalCompletions}/30d`}
         />
       </div>
 
@@ -125,7 +119,7 @@ export default async function StatsPage() {
         <div className="grid grid-cols-7 gap-2">
           {weeklyStats.dailyBreakdown.map((day) => (
             <div key={day.date} className="text-center">
-              <div className="text-xs text-gray-500 dark:text-gray-400 mb-2">
+              <div className="mb-2 text-xs text-[var(--muted-foreground)]">
                 {format(new Date(day.date), 'EEE')}
               </div>
               <div
@@ -134,14 +128,14 @@ export default async function StatsPage() {
                     ? 'bg-[#ece8de] text-[#8b968d] dark:bg-[#39443b] dark:text-[#aab8ad]'
                     : day.completionRate === 100
                       ? 'bg-[#6c9a7d] text-white'
-                      : day.completionRate >= 50
+                      : day.completionRate >= 65
                         ? 'bg-[#e7bf76] text-[#5e4a1e]'
-                        : 'bg-[#e7dfd5] text-[#766b62] dark:bg-[#4a443e] dark:text-[#eadfd3]'
+                        : 'bg-[#c96862] text-white dark:bg-[#9f4f4b] dark:text-[#fff7f5]'
                 }`}
               >
                 {day.scheduled > 0 ? `${day.completionRate}%` : '-'}
               </div>
-              <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+              <div className="mt-1 text-xs text-[var(--muted-foreground)]">
                 {day.completed}/{day.scheduled}
               </div>
             </div>
@@ -162,7 +156,7 @@ export default async function StatsPage() {
             Top Performers
           </h2>
           {topHabits.length === 0 ? (
-            <p className="text-gray-500 dark:text-gray-400 text-center py-4">
+            <p className="py-4 text-center text-[var(--muted-foreground)]">
               No data yet
             </p>
           ) : (
@@ -171,27 +165,23 @@ export default async function StatsPage() {
                 <Link
                   key={habit.habitId}
                   href={`/habits/${habit.habitId}`}
-                  className="flex items-center justify-between py-2 hover:bg-gray-50 dark:hover:bg-gray-700/50 rounded-lg px-2 -mx-2 transition-colors"
+                  className="-mx-2 flex min-h-11 items-center justify-between rounded-xl px-2 py-2 transition-colors hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                 >
                   <div className="flex items-center gap-3">
                     <span
                       className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${
                         index === 0
-                          ? 'bg-yellow-400 text-yellow-900'
-                          : index === 1
-                            ? 'bg-gray-300 text-gray-700'
-                            : index === 2
-                              ? 'bg-orange-400 text-orange-900'
-                              : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400'
+                          ? 'bg-[#6c9a7d] text-white'
+                          : 'bg-[var(--secondary)] text-[var(--muted-foreground)]'
                       }`}
                     >
                       {index + 1}
                     </span>
-                    <span className="text-gray-700 dark:text-gray-300">
+                    <span className="text-[var(--card-foreground)]">
                       {habit.habitName}
                     </span>
                   </div>
-                  <span className="text-green-600 dark:text-green-400 font-medium">
+                  <span className="font-semibold text-[#477760] dark:text-[#b8d8c1]">
                     {habit.completionRate}%
                   </span>
                 </Link>
@@ -205,7 +195,7 @@ export default async function StatsPage() {
             Needs Attention
           </h2>
           {needsAttention.length === 0 ? (
-            <p className="text-gray-500 dark:text-gray-400 text-center py-4">
+            <p className="py-4 text-center text-[var(--muted-foreground)]">
               No data yet
             </p>
           ) : (
@@ -214,18 +204,18 @@ export default async function StatsPage() {
                 <Link
                   key={habit.habitId}
                   href={`/habits/${habit.habitId}`}
-                  className="flex items-center justify-between py-2 hover:bg-gray-50 dark:hover:bg-gray-700/50 rounded-lg px-2 -mx-2 transition-colors"
+                  className="-mx-2 flex min-h-11 items-center justify-between rounded-xl px-2 py-2 transition-colors hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                 >
-                  <span className="text-gray-700 dark:text-gray-300">
+                  <span className="text-[var(--card-foreground)]">
                     {habit.habitName}
                   </span>
                   <span
                     className={`font-medium ${
                       habit.completionRate < 30
-                        ? 'text-red-600 dark:text-red-400'
+                        ? 'text-[var(--danger)]'
                         : habit.completionRate < 60
-                          ? 'text-yellow-600 dark:text-yellow-400'
-                          : 'text-gray-600 dark:text-gray-400'
+                          ? 'text-[var(--warning)]'
+                          : 'text-[var(--muted-foreground)]'
                     }`}
                   >
                     {habit.completionRate}%
@@ -239,8 +229,8 @@ export default async function StatsPage() {
 
       {completionTimes.length > 0 && (
         <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
-          <div className="mb-5"><p className="text-sm font-medium text-[#6c8777]">Completion rhythm</p><h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">When habits get done</h2><p className="mt-1 text-sm text-[var(--muted-foreground)]">Based on the time each habit reached completion in the last 30 days.</p></div>
-          <div className="divide-y divide-[var(--border)]">{completionTimes.map((insight) => <Link key={insight.habitId} prefetch={false} href={`/habits/${insight.habitId}`} className="grid min-h-20 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 py-3 transition-colors hover:text-[#356859] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"><div className="min-w-0"><p className="truncate font-medium text-[var(--card-foreground)]">{insight.habitName}</p><p className="mt-1 text-sm text-[var(--muted-foreground)]">{insight.samples} {insight.samples === 1 ? 'completion' : 'completions'} · earliest {formatClockTime(insight.earliestMinutes)} · latest {formatClockTime(insight.latestMinutes)}</p></div><div className="text-right"><p className="text-xs font-medium uppercase tracking-wide text-[var(--muted-foreground)]">Typical time</p><p className="mt-1 font-mono text-lg font-semibold text-[#477760] dark:text-[#b8d8c1]">{formatClockTime(insight.averageMinutes)}</p></div></Link>)}</div>
+          <div className="mb-5"><p className="text-sm font-medium text-[var(--accent)]">Completion rhythm</p><h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">When habits get done</h2><p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--muted-foreground)]">Median completion time from the last 30 days, shown after at least three completions. Clock-time habits use the time you entered; other habits use when you marked them complete.</p></div>
+          <div className="divide-y divide-[var(--border)]">{completionTimes.map((insight) => <Link key={insight.habitId} prefetch={false} href={`/habits/${insight.habitId}`} className="grid min-h-20 grid-cols-1 items-center gap-2 rounded-xl px-2 py-4 transition-colors hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4"><div className="min-w-0"><p className="truncate font-medium text-[var(--card-foreground)]">{insight.habitName}</p><p className="mt-1 text-sm leading-5 text-[var(--muted-foreground)]">Last completed {format(parseISO(insight.lastCompletedDate), 'MMM d')} at {formatClockTime(insight.lastCompletedMinutes)}</p><p className="mt-0.5 text-xs leading-5 text-[var(--muted-foreground)]">{insight.samples} {insight.samples === 1 ? 'completion' : 'completions'} · earliest {formatClockTime(insight.earliestMinutes)} · latest {formatClockTime(insight.latestMinutes)}</p></div><div className="sm:text-right"><p className="text-xs font-medium uppercase tracking-wide text-[var(--muted-foreground)]">{insight.samples >= 3 ? 'Median time' : 'More data needed'}</p><p className="mt-1 font-mono text-lg font-semibold text-[var(--card-foreground)]">{insight.samples >= 3 ? formatClockTime(insight.medianMinutes) : '3 needed'}</p></div></Link>)}</div>
         </section>
       )}
 
@@ -251,15 +241,15 @@ export default async function StatsPage() {
           </h2>
           <div className="grid md:grid-cols-2 gap-4">
             {overallStats.bestDay && (
-              <div className="flex items-center gap-3 p-3 bg-green-50 dark:bg-green-900/20 rounded-lg">
-                <div className="w-10 h-10 rounded-full bg-green-500 flex items-center justify-center">
+              <div className="flex items-center gap-3 rounded-2xl bg-[var(--success-soft)] p-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--success)]">
                   <TrophyIcon className="w-5 h-5 text-white" />
                 </div>
                 <div>
-                  <div className="text-sm text-gray-600 dark:text-gray-400">
+                  <div className="text-sm text-[var(--muted-foreground)]">
                     Best Day
                   </div>
-                  <div className="font-medium text-gray-900 dark:text-white">
+                  <div className="font-medium text-[var(--card-foreground)]">
                     {format(new Date(overallStats.bestDay.date), 'MMM d')} -{' '}
                     {overallStats.bestDay.rate}%
                   </div>
@@ -267,15 +257,15 @@ export default async function StatsPage() {
               </div>
             )}
             {overallStats.worstDay && (
-              <div className="flex items-center gap-3 p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
-                <div className="w-10 h-10 rounded-full bg-red-500 flex items-center justify-center">
+              <div className="flex items-center gap-3 rounded-2xl bg-[var(--danger-soft)] p-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--danger)]">
                   <AlertIcon className="w-5 h-5 text-white" />
                 </div>
                 <div>
-                  <div className="text-sm text-gray-600 dark:text-gray-400">
+                  <div className="text-sm text-[var(--muted-foreground)]">
                     Needs Improvement
                   </div>
-                  <div className="font-medium text-gray-900 dark:text-white">
+                  <div className="font-medium text-[var(--card-foreground)]">
                     {format(new Date(overallStats.worstDay.date), 'MMM d')} -{' '}
                     {overallStats.worstDay.rate}%
                   </div>
@@ -300,13 +290,11 @@ function formatClockTime(minutes: number) {
 function StatCard({
   label,
   value,
-  unit,
-  color,
+  detail,
 }: {
   label: string;
-  value: number;
-  unit?: string;
-  color: string;
+  value: number | string;
+  detail?: string;
 }) {
   return (
     <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)]">
@@ -314,10 +302,10 @@ function StatCard({
         {label}
       </div>
       <div className="flex items-baseline gap-1">
-        <span className={`text-2xl font-bold ${color}`}>{value}</span>
-        {unit && (
+        <span className="text-2xl font-semibold tracking-tight text-[var(--success)]">{value}</span>
+        {detail && (
           <span className="text-sm text-[var(--muted-foreground)]">
-            {unit}
+            {detail}
           </span>
         )}
       </div>

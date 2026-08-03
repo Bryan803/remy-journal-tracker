@@ -53,13 +53,13 @@ export function Sidebar() {
   };
 
   return (
-    <aside className={`hidden h-screen shrink-0 sticky top-0 border-r border-[var(--border)] bg-[var(--card)] transition-[width] md:flex md:flex-col ${collapsed ? 'w-20' : 'w-64'}`}>
+    <aside className={`sticky top-0 hidden h-screen shrink-0 border-r border-[var(--border)] bg-[var(--card)] transition-[width] lg:flex lg:flex-col ${collapsed ? 'w-20' : 'w-64'}`}>
       <div className={`flex h-16 items-center border-b border-[var(--border)] ${collapsed ? 'justify-center px-2' : 'justify-between px-4'}`}>
         <button onClick={toggleCollapsed} className="flex items-center gap-2.5 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#356859] shadow-sm dark:bg-[#78a897]">
-            <span className="text-lg font-bold tracking-[-0.04em] text-white">re ;</span>
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--primary)] shadow-sm">
+            <span className="text-lg font-bold tracking-[-0.04em] text-white">re;</span>
           </div>
-          {!collapsed && <span className="text-xl font-bold tracking-tight text-[var(--foreground)]">re;My</span>}
+          {!collapsed && <span className="text-xl font-bold tracking-tight text-[var(--foreground)]">re;</span>}
         </button>
       </div>
 
@@ -73,8 +73,8 @@ export function Sidebar() {
               prefetch={false}
               className={`flex items-center gap-3 rounded-xl px-3 py-2.5 transition-all ${collapsed ? 'justify-center' : ''} ${
                 active
-                  ? 'bg-[#e5f0e8] text-[#356859] shadow-sm dark:bg-[#2e4738] dark:text-[#b9ddc6]'
-                  : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[#3f6654] dark:hover:text-[#c7e2d1]'
+                  ? 'bg-[var(--primary-soft)] text-[var(--primary)] shadow-sm dark:text-[#b9ddc6]'
+                  : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
               }`}
             >
               <item.icon className="w-5 h-5" />
@@ -89,7 +89,7 @@ export function Sidebar() {
           <ThemeToggle />
           {!collapsed && <Link href="/settings" className="rounded-lg p-2 text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]" aria-label="Account and settings"><AccountIcon /></Link>}
         </div>
-        {!collapsed && <p className="mt-3 text-center text-xs text-[var(--muted-foreground)]">re;My v0.1.0</p>}
+        {!collapsed && <p className="mt-3 text-center text-xs text-[var(--muted-foreground)]">re; v0.1.0</p>}
       </div>
     </aside>
   );

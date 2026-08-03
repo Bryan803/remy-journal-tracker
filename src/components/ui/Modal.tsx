@@ -53,11 +53,12 @@ export function Modal({
         aria-hidden="true"
       />
 
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
         <div
           className={`
             w-full ${sizeStyles[size]}
             border border-[var(--border)] bg-[var(--card)]
+            max-h-[calc(100dvh-2rem)] overflow-y-auto
             rounded-3xl shadow-[0_24px_70px_rgb(28_41_33_/_0.3)]
             transform transition-all
           `}
@@ -76,7 +77,7 @@ export function Modal({
               </h2>
               <button
                 onClick={onClose}
-                className="rounded-xl p-2 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+                className="flex h-11 w-11 items-center justify-center rounded-xl text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
                 aria-label="Close modal"
               >
                 <CloseIcon className="w-5 h-5" />
