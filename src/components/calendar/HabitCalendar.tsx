@@ -26,6 +26,18 @@ interface HabitCalendarProps {
 }
 
 type CalendarValue = Date | [Date | null, Date | null] | null;
+export type CalendarDayStatus = 'future' | 'rest' | 'complete' | 'progress' | 'low';
+
+export function getCalendarDayStatus(
+  percentage: number | null,
+  isFuture: boolean
+): CalendarDayStatus {
+  if (isFuture) return 'future';
+  if (percentage === null) return 'rest';
+  if (percentage === 100) return 'complete';
+  if (percentage < 65) return 'low';
+  return 'progress';
+}
 
 export function HabitCalendar({
   habits,
@@ -80,21 +92,11 @@ export function HabitCalendar({
     const baseClasses = 'habit-calendar__day';
     const today = startOfDay(new Date());
 
-    if (isAfter(startOfDay(date), today)) {
-      return `${baseClasses} habit-calendar__day--future`;
-    }
-
-    if (percentage === null) {
-      return `${baseClasses} habit-calendar__day--rest`;
-    }
-
-    if (percentage === 100) {
-      return `${baseClasses} habit-calendar__day--complete`;
-    }
-    if (percentage > 0) {
-      return `${baseClasses} habit-calendar__day--progress`;
-    }
-    return `${baseClasses} habit-calendar__day--missed`;
+    const status = getCalendarDayStatus(
+      percentage,
+      isAfter(startOfDay(date), today)
+    );
+    return `${baseClasses} habit-calendar__day--${status}`;
   };
 
   const getTileContent = ({ date, view }: { date: Date; view: string }) => {
@@ -132,8 +134,8 @@ export function HabitCalendar({
       />
       <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-[var(--muted-foreground)]">
         <LegendItem color="bg-[#73a98d]" label="Complete" />
-        <LegendItem color="bg-[#e7bf76]" label="In progress" />
-        <LegendItem color="bg-[#e7dfd5]" label="Not done" />
+        <LegendItem color="bg-[#e7bf76]" label="65–99%" />
+        <LegendItem color="bg-[#c96862]" label="Under 65%" />
         <LegendItem color="bg-[#d9d4c8]" label="Upcoming" />
       </div>
     </div>

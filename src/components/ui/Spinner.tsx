@@ -12,7 +12,7 @@ const sizeStyles = {
 export function Spinner({ size = 'md', className = '' }: SpinnerProps) {
   return (
     <svg
-      className={`animate-spin text-green-600 dark:text-green-500 ${sizeStyles[size]} ${className}`}
+      className={`animate-spin text-[var(--primary)] ${sizeStyles[size]} ${className}`}
       xmlns="http://www.w3.org/2000/svg"
       fill="none"
       viewBox="0 0 24 24"
@@ -45,7 +45,7 @@ export function FullPageSpinner({
   return (
     <div className="flex flex-col items-center justify-center min-h-[50vh] gap-4">
       <Spinner size="lg" />
-      <p className="text-gray-500 dark:text-gray-400 text-sm">{message}</p>
+      <p className="text-sm text-[var(--muted-foreground)]">{message}</p>
     </div>
   );
 }

@@ -85,9 +85,9 @@
   color: #705722 !important;
 }
 
-.habit-calendar .habit-calendar__day--missed {
-  background: #e7dfd5 !important;
-  color: #766b62 !important;
+.habit-calendar .habit-calendar__day--low {
+  background: #c96862 !important;
+  color: #fff !important;
 }
 
 .habit-calendar .habit-calendar__day--rest,
@@ -108,9 +108,9 @@
   color: #fff8e7 !important;
 }
 
-.dark .habit-calendar .habit-calendar__day--missed {
-  background: #4a443e !important;
-  color: #eadfd3 !important;
+.dark .habit-calendar .habit-calendar__day--low {
+  background: #9f4f4b !important;
+  color: #fff7f5 !important;
 }
 
 .habit-calendar .react-calendar__month-view__days__day--neighboringMonth {

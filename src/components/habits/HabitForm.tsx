@@ -50,8 +50,8 @@ const HABIT_TYPES: { value: HabitType; label: string; description: string }[] =
     },
     {
       value: 'time',
-      label: 'Time',
-      description: 'Record a clock time (e.g., when you woke up)',
+      label: 'Clock time',
+      description: 'Enter a specific time when logging it (e.g., 06:45 wake-up)',
     },
     {
       value: 'input',
@@ -368,18 +368,19 @@ export function HabitForm({
         </label>
       </div>
 
-      <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-          Type
-        </label>
-        <div className="grid gap-2">
+      <fieldset>
+        <legend className="mb-2 block text-sm font-medium text-[var(--foreground)]">
+          Type — choose one of five
+        </legend>
+        <div className="grid min-w-0 grid-cols-1 gap-3 overflow-visible sm:grid-cols-2">
           {HABIT_TYPES.map((t) => (
             <label
               key={t.value}
-              className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
+              data-habit-type={t.value}
+              className={`flex min-h-20 min-w-0 cursor-pointer items-start gap-3 rounded-xl border p-4 transition-colors ${
                 type === t.value
-                  ? 'border-green-500 bg-green-50 dark:bg-green-900/20'
-                  : 'border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800'
+                  ? 'border-[#6c9a7d] bg-[#e5f0e8] dark:border-[#6c9a7d] dark:bg-[#2e4738]'
+                  : 'border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)]'
               }`}
             >
               <input
@@ -390,18 +391,23 @@ export function HabitForm({
                 onChange={() => handleTypeChange(t.value)}
                 className="mt-1"
               />
-              <div>
-                <div className="font-medium text-gray-900 dark:text-white">
+              <div className="min-w-0">
+                <div className="font-medium text-[var(--card-foreground)]">
                   {t.label}
                 </div>
-                <div className="text-sm text-gray-500 dark:text-gray-400">
+                <div className="mt-0.5 text-sm leading-5 text-[var(--muted-foreground)]">
                   {t.description}
                 </div>
               </div>
             </label>
           ))}
         </div>
-      </div>
+        {type === 'time' && (
+          <p className="mt-3 rounded-xl bg-[var(--secondary)] px-4 py-3 text-sm leading-6 text-[var(--muted-foreground)]">
+            After creating this habit, its daily card will show a clock-time input so you can record exactly when it happened.
+          </p>
+        )}
+      </fieldset>
 
       {type === 'count' && (
         <div className="grid grid-cols-2 gap-4">

@@ -90,7 +90,7 @@ export function calculateCompletionPercentage(
       totalCompleted += Math.min(weekCompletions.length, requiredTimes);
     } else {
       totalRequired += 1;
-      const dateStr = date.toISOString().split('T')[0];
+      const dateStr = format(date, 'yyyy-MM-dd');
       const completion = completions.find(
         (c) => c.habit_id === habit.id && c.completed_date === dateStr
       );

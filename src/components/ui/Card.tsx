@@ -25,7 +25,7 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
           border border-[var(--border)]
           min-w-0 rounded-2xl shadow-[0_10px_30px_rgb(48_61_52_/_0.06)]
           ${paddingStyles[padding]}
-          ${hover ? 'hover:-translate-y-0.5 hover:shadow-[0_14px_36px_rgb(48_61_52_/_0.12)] hover:border-[#c9d8ca] dark:hover:border-[#536b5a] transition-all duration-200' : ''}
+          ${hover ? 'hover:-translate-y-0.5 hover:shadow-[0_14px_36px_rgb(48_61_52_/_0.12)] hover:border-[var(--ring)] transition-all duration-200' : ''}
           ${className}
         `}
         {...props}
