@@ -8,7 +8,7 @@ when it needs to display the image.
 ## Provisioning
 
 Apply the repository migrations to the target Supabase project. Migration
-`002_private_journal_storage.sql` creates or updates the bucket with a 5 MiB
+`20260730032341_private_journal_storage.sql` creates or updates the bucket with a 5 MiB
 limit, allows JPEG, PNG, and WebP files, makes the bucket private, converts
 legacy public URLs to object paths, and creates authenticated user-folder RLS
 policies. Do not create storage policies manually in the dashboard.
