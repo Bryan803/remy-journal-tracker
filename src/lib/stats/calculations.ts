@@ -59,6 +59,31 @@ export interface CompletionTimeInsight {
   targetMinutes?: number;
   medianDeltaMinutes?: number;
   onTimeRate?: number;
+  completionTimeLabel: 'recorded time' | 'check-off time';
+}
+
+export interface PeriodComparison {
+  currentRate: number;
+  previousRate: number | null;
+  percentagePointDelta: number | null;
+}
+
+export interface WeekdayStats {
+  weekday: number;
+  scheduled: number;
+  completed: number;
+  completionRate: number | null;
+}
+
+export interface DayTaskStats {
+  assigned: number;
+  completed: number;
+  sameDayCompleted: number;
+  carriedOver: number;
+  completedLate: number;
+  averageDaysLate: number | null;
+  openCarryover: number;
+  oldestOpenCarryoverDays: number | null;
 }
 
 interface CompletionTimeSample {
@@ -72,6 +97,80 @@ export function calculateCompletionRate(
 ): number {
   if (total === 0) return 0;
   return Math.round((completed / total) * 100);
+}
+
+/** Returns the immediately preceding range with the same inclusive day count. */
+export function previousPeriodRange(startDateKey: string, endDateKey: string): { startDateKey: string; endDateKey: string } {
+  assertDateKey(startDateKey); assertDateKey(endDateKey);
+  let days = 0;
+  for (let day = startDateKey; day <= endDateKey; day = addCalendarDays(day, 1)) days += 1;
+  return { startDateKey: addCalendarDays(startDateKey, -days), endDateKey: addCalendarDays(startDateKey, -1) };
+}
+
+export function comparePeriods(current: readonly DailyStats[], previous: readonly DailyStats[]): PeriodComparison {
+  const rate = (days: readonly DailyStats[]) => {
+    const scheduled = days.reduce((sum, day) => sum + day.scheduled, 0);
+    const completed = days.reduce((sum, day) => sum + day.completed, 0);
+    return scheduled === 0 ? null : calculateCompletionRate(completed, scheduled);
+  };
+  const currentRate = rate(current) ?? 0;
+  const previousRate = rate(previous);
+  return { currentRate, previousRate, percentagePointDelta: previousRate === null ? null : currentRate - previousRate };
+}
+
+export function calculateWeekdayStats(dailyStats: readonly DailyStats[]): WeekdayStats[] {
+  return Array.from({ length: 7 }, (_, weekday) => {
+    const days = dailyStats.filter((day) => new Date(`${day.date}T00:00:00.000Z`).getUTCDay() === weekday);
+    const scheduled = days.reduce((sum, day) => sum + day.scheduled, 0);
+    const completed = days.reduce((sum, day) => sum + day.completed, 0);
+    return { weekday, scheduled, completed, completionRate: scheduled === 0 ? null : calculateCompletionRate(completed, scheduled) };
+  });
+}
+
+export function calculateDayTaskStats(tasks: readonly DayTask[], startDateKey: string, endDateKey: string, timeZone: string): DayTaskStats {
+  assertDateKey(startDateKey); assertDateKey(endDateKey);
+  const assigned = tasks.filter((task) => task.task_date >= startDateKey && task.task_date <= endDateKey);
+  const completed = assigned.filter((task) => getDayTaskCompletionDate(task, timeZone));
+  const lateDays = completed.map((task) => {
+    const completionDate = getDayTaskCompletionDate(task, timeZone)!;
+    let days = 0;
+    for (let date = task.task_date; date < completionDate; date = addCalendarDays(date, 1)) days += 1;
+    return days;
+  });
+  const open = tasks.filter((task) => task.task_date < endDateKey && !getDayTaskCompletionDate(task, timeZone));
+  const openAges = open.map((task) => {
+    let days = 0;
+    for (let date = task.task_date; date < endDateKey; date = addCalendarDays(date, 1)) days += 1;
+    return days;
+  });
+  const late = lateDays.filter((days) => days > 0);
+  return {
+    assigned: assigned.length,
+    completed: completed.length,
+    sameDayCompleted: lateDays.filter((days) => days === 0).length,
+    carriedOver: assigned.filter((task) => { const completedOn = getDayTaskCompletionDate(task, timeZone); return !completedOn || completedOn > task.task_date; }).length,
+    completedLate: late.length,
+    averageDaysLate: late.length ? Math.round((late.reduce((sum, days) => sum + days, 0) / late.length) * 10) / 10 : null,
+    openCarryover: open.length,
+    oldestOpenCarryoverDays: openAges.length ? Math.max(...openAges) : null,
+  };
+}
+
+/** Median on a 24-hour clock, rotating around its largest empty gap first. */
+export function circularMedianMinutes(samples: readonly number[]): number | null {
+  if (samples.length === 0) return null;
+  const sorted = [...samples].sort((a, b) => a - b);
+  if (sorted.length === 1) return sorted[0];
+  let largestGap = -1;
+  let splitAfter = 0;
+  for (let index = 0; index < sorted.length; index += 1) {
+    const next = index === sorted.length - 1 ? sorted[0] + 1440 : sorted[index + 1];
+    if (next - sorted[index] > largestGap) { largestGap = next - sorted[index]; splitAfter = index; }
+  }
+  const rotated = [...sorted.slice(splitAfter + 1), ...sorted.slice(0, splitAfter + 1).map((value) => value + 1440)];
+  const middle = Math.floor(rotated.length / 2);
+  const median = rotated.length % 2 === 1 ? rotated[middle] : Math.round((rotated[middle - 1] + rotated[middle]) / 2);
+  return median % 1440;
 }
 
 export function calculateStreak(
@@ -421,10 +520,7 @@ export function getCompletionTimeInsights(
       const lastCompleted = [...samples].sort(
         (a, b) => b.completedDate.localeCompare(a.completedDate)
       )[0];
-      const middle = Math.floor(sorted.length / 2);
-      const medianMinutes = sorted.length % 2 === 1
-        ? sorted[middle]
-        : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
+      const medianMinutes = circularMedianMinutes(sorted)!;
 
       const targetMinutes = clockTimeToMinutes(
         habitMap.get(habitId)?.target_time
@@ -443,6 +539,7 @@ export function getCompletionTimeInsights(
         latestMinutes: sorted[sorted.length - 1],
         lastCompletedDate: lastCompleted.completedDate,
         lastCompletedMinutes: lastCompleted.minutes,
+        completionTimeLabel: habitMap.get(habitId)?.type === 'time' ? 'recorded time' as const : 'check-off time' as const,
         ...(targetMinutes === null
           ? {}
           : {

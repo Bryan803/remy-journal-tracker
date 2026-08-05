@@ -120,6 +120,18 @@ export interface JournalAttachment {
   created_at: string;
 }
 
+export interface JournalTemplate {
+  id: string;
+  user_id: string;
+  name: string;
+  description: string | null;
+  content: string;
+  is_favorite: boolean;
+  is_default: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Note {
   id: string;
   user_id: string;
@@ -223,6 +235,15 @@ export interface Database {
           created_at?: string;
         };
         Update: Partial<Omit<JournalAttachment, 'id' | 'entry_id' | 'created_at'>>;
+      };
+      journal_templates: {
+        Row: JournalTemplate;
+        Insert: Omit<JournalTemplate, 'id' | 'created_at' | 'updated_at'> & {
+          id?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Omit<JournalTemplate, 'id' | 'user_id' | 'created_at'>>;
       };
       notes: {
         Row: Note;

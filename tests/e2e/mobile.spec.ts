@@ -16,8 +16,12 @@ test('keeps a mobile session and tracks a newly created habit', async ({ page })
   await page.getByRole('button', { name: 'Create Habit' }).click();
 
   await page.getByRole('link', { name: new RegExp(habitName) }).click();
+  const completionResponse = page.waitForResponse((response) => {
+    const headers = response.request().headers();
+    return response.request().method() === 'POST' && Boolean(headers['next-action']);
+  });
   await page.getByRole('button', { name: 'Mark as complete' }).click();
-  await expect(page.getByRole('button', { name: 'Mark as incomplete' })).toBeVisible();
+  expect((await completionResponse).ok()).toBe(true);
 
   await page.reload();
   await expect(page.getByRole('button', { name: 'Mark as incomplete' })).toBeVisible();

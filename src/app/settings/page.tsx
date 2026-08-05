@@ -40,6 +40,13 @@ export default async function SettingsPage() {
           icon={<TagIcon className="h-5 w-5" />}
         />
         <SettingsLink
+          href="/settings/journal-templates"
+          title="Journal templates"
+          description="Create reusable prompts and choose a default"
+          tone="sand"
+          icon={<BookIcon className="h-5 w-5" />}
+        />
+        <SettingsLink
           href="/settings/data"
           title="Data management"
           description="Export a backup or bring in a previous habit list"
@@ -159,6 +166,10 @@ function TagIcon({ className }: { className?: string }) {
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 0 1 0 2.828l-7 7a2 2 0 0 1-2.828 0l-7-7A1.994 1.994 0 0 1 3 12V7a4 4 0 0 1 4-4Z" />
     </svg>
   );
+}
+
+function BookIcon({ className }: { className?: string }) {
+  return <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16.5H6.5A2.5 2.5 0 0 0 4 22V5.5Zm2.5 0H20M8 7h8" /></svg>;
 }
 
 function DataIcon({ className }: { className?: string }) {

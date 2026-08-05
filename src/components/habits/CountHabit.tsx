@@ -40,6 +40,9 @@ export function CountHabit({
           completed: clampedValue >= targetValue,
           value: clampedValue,
         });
+        if (result.error) {
+          throw result.error;
+        }
         onUpdate?.(result.data as HabitCompletion);
       } catch (error) {
         setOptimisticValue(currentValue);

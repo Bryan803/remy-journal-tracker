@@ -1,4 +1,4 @@
-import { expect, test as setup } from '@playwright/test';
+import { expect, test as setup, type APIRequestContext } from '@playwright/test';
 
 const authFile = 'playwright/.auth/user.json';
 const baseURL = process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3000';
@@ -19,6 +19,8 @@ setup('authenticate the dedicated E2E account', async ({ page, request }) => {
   expect(session.access_token).toBeTruthy();
   expect(session.refresh_token).toBeTruthy();
 
+  await cleanupE2EArtifacts(request, url, anonKey, session.access_token);
+
   const projectRef = new URL(url).hostname.split('.')[0];
   const sessionValue = `base64-${Buffer.from(JSON.stringify(session)).toString('base64url')}`;
 
@@ -36,6 +38,53 @@ setup('authenticate the dedicated E2E account', async ({ page, request }) => {
   await expect(page.getByRole('heading', { name: 'My Habits' })).toBeVisible();
   await page.context().storageState({ path: authFile });
 });
+
+async function cleanupE2EArtifacts(
+  request: APIRequestContext,
+  supabaseUrl: string,
+  anonKey: string,
+  accessToken: string
+) {
+  const headers = {
+    apikey: anonKey,
+    Authorization: `Bearer ${accessToken}`,
+    Prefer: 'return=minimal',
+  };
+
+  // The account is dedicated to E2E. Scope cleanup to the explicit prefix so
+  // retries do not accumulate hundreds of habits and distort performance.
+  await deleteMatchingRows(request, supabaseUrl, 'habits', 'name', 'like.e2e-*', headers);
+  await deleteMatchingRows(
+    request,
+    supabaseUrl,
+    'categories',
+    'name',
+    'like.e2e-*',
+    headers
+  );
+  await deleteMatchingRows(
+    request,
+    supabaseUrl,
+    'journal_entries',
+    'content_markdown',
+    'like.# e2e-*',
+    headers
+  );
+}
+
+async function deleteMatchingRows(
+  request: APIRequestContext,
+  supabaseUrl: string,
+  table: string,
+  column: string,
+  filter: string,
+  headers: Record<string, string>
+) {
+  const endpoint = new URL(`/rest/v1/${table}`, supabaseUrl);
+  endpoint.searchParams.set(column, filter);
+  const response = await request.delete(endpoint.toString(), { headers });
+  expect(response.ok(), `E2E cleanup failed for ${table}: ${await response.text()}`).toBeTruthy();
+}
 
 function requiredEnv(name: string): string {
   const value = process.env[name];

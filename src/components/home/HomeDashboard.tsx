@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { format } from 'date-fns';
 import { HabitCalendar } from '@/components/calendar';
@@ -8,37 +8,39 @@ import { TodayHabitList } from '@/components/habits';
 import { TodayJournalLink } from '@/components/journal';
 import { Card } from '@/components/ui';
 import { DayTaskList } from '@/components/day-tasks';
-import { getCompletionsForDateKeyRange } from '@/lib/habits/completions';
 import { getHabitsDueOnDate } from '@/lib/habits/scheduling';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
+import type { CalendarRangeData } from '@/lib/calendar-range';
 import type { Category, DayTask, Habit, HabitCompletion, Note } from '@/types/database';
 
-type HabitWithCategory = Habit & { categories: Category | null };
+type HabitWithCategory = Habit & { categories?: Category | null };
 
 interface HomeDashboardProps {
   userId: string;
   habits: HabitWithCategory[];
   initialCompletions: HabitCompletion[];
+  initialCalendarRange: CalendarRangeData;
   hasJournalEntry: boolean;
   reminders: Note[];
   dayTasks: DayTask[];
   dateKey: string;
   timeZone: string;
-  calendarFailureThreshold: number;
 }
 
 export function HomeDashboard({
   userId,
   habits,
   initialCompletions,
+  initialCalendarRange,
   hasJournalEntry,
   reminders,
   dayTasks,
   dateKey,
   timeZone,
-  calendarFailureThreshold,
 }: HomeDashboardProps) {
   const [completions, setCompletions] = useState(initialCompletions);
+  const [homeDayTasks, setHomeDayTasks] = useState(dayTasks);
+  const [calendarRefreshKey, setCalendarRefreshKey] = useState(0);
   const today = useMemo(() => new Date(), []);
   const dueToday = useMemo(
     () => getHabitsDueOnDate(habits, dateKey, timeZone),
@@ -52,21 +54,6 @@ export function HomeDashboard({
     );
     return dueToday.filter((habit) => isHabitCompletionComplete(habit, completionByHabit.get(habit.id))).length;
   }, [dueToday, completions, dateKey]);
-
-  const fetchCompletions = useCallback(
-    async (startDateKey: string, endDateKey: string) => {
-      const result = await getCompletionsForDateKeyRange(
-        userId,
-        startDateKey,
-        endDateKey
-      );
-      if (result.error) {
-        throw new Error(result.error.message);
-      }
-      return result.data ?? [];
-    },
-    [userId]
-  );
 
   const completionLabel =
     dueToday.length === 0
@@ -120,12 +107,10 @@ export function HomeDashboard({
             </Link>
           </div>
           <HabitCalendar
-            habits={habits}
-            initialCompletions={completions}
-            onFetchCompletions={fetchCompletions}
-            timeZone={timeZone}
+            initialRangeData={initialCalendarRange}
             todayKey={dateKey}
-            failureThreshold={calendarFailureThreshold}
+            completionUpdates={completions}
+            refreshKey={calendarRefreshKey}
           />
         </Card>
 
@@ -160,7 +145,7 @@ export function HomeDashboard({
             </div>
           </Card>
 
-          <Card padding="lg"><DayTaskList initialTasks={dayTasks} date={dateKey} /></Card>
+          <Card padding="lg"><DayTaskList initialTasks={homeDayTasks} date={dateKey} onTasksChange={(tasks) => { setHomeDayTasks(tasks); setCalendarRefreshKey((value) => value + 1); }} /></Card>
 
           <Card padding="lg" className="bg-[#fbf6ed] text-[#29342d] dark:bg-[#273127] dark:text-[#edf2ec]">
             <div className="flex items-start gap-4">

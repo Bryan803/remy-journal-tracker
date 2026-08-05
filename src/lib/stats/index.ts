@@ -8,7 +8,17 @@ export {
   getTopHabits,
   getHabitsNeedingAttention,
   getCompletionTimeInsights,
+  previousPeriodRange,
+  comparePeriods,
+  calculateWeekdayStats,
+  calculateDayTaskStats,
+  circularMedianMinutes,
 } from './calculations';
+
+export {
+  buildStatisticsAnalyticsModel,
+  filterHabitsForScope,
+} from './analytics';
 
 export {
   calculateDailyProgress,
@@ -27,6 +37,20 @@ export type {
   WeeklyStats,
   OverallStats,
   CompletionTimeInsight,
+  PeriodComparison,
+  WeekdayStats,
+  DayTaskStats,
 } from './calculations';
+
+export type {
+  AnalyticsCategoryRow,
+  AnalyticsHabitRow,
+  HabitTargetComparison,
+  StatisticsAnalyticsModel,
+  StatisticsHabit,
+  StatisticsRange,
+  StatisticsRangePreset,
+  StatisticsScope,
+} from './analytics';
 
 export type { DailyProgress, DailyProgressIndex, DailyProgressInput } from '@/lib/daily-progress';

@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { buildStatisticsAnalyticsModel } from '@/lib/stats/analytics';
+import type { HabitCompletion } from '@/types/database';
+
+const habit = (overrides = {}) => ({
+  id: 'habit-1', user_id: 'user-1', category_id: 'health', name: 'Walk', description: null,
+  type: 'count' as const, target_value: 10, target_unit: 'steps', schedule_type: 'daily' as const,
+  schedule_config: {}, is_active: true, is_private: false, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
+  category: { id: 'health', name: 'Health', color: '#4f8a65' }, ...overrides,
+});
+const completion = (overrides = {}): HabitCompletion => ({ id: 'completion-1', habit_id: 'habit-1', completed_date: '2026-08-01', completed: false, value: 12, input_text: null, input_image_url: null, created_at: '2026-08-01T09:00:00Z', ...overrides });
+
+describe('statistics analytics model', () => {
+  it('keeps habit trends separate from day tasks and provides target and category aggregates', () => {
+    const model = buildStatisticsAnalyticsModel({
+      habits: [habit()],
+      completions: [completion(), completion({ id: 'previous', completed_date: '2026-07-31', value: 8 })],
+      dayTasks: [{ id: 'task', user_id: 'user-1', name: 'Call', task_date: '2026-08-01', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: '2026-08-01T10:00:00Z', created_at: '2026-08-01T00:00:00Z', updated_at: '2026-08-01T00:00:00Z' }],
+      range: { preset: '7', startDateKey: '2026-08-01', endDateKey: '2026-08-07' }, scope: { kind: 'all' }, timeZone: 'UTC',
+    });
+    expect(model.totalScheduled).toBe(7);
+    expect(model.totalCompleted).toBe(1);
+    expect(model.dayTasks).toMatchObject({ assigned: 1, completed: 1 });
+    expect(model.categories).toMatchObject([{ name: 'Health', completed: 1, scheduled: 7 }]);
+    expect(model.habits[0].targetComparison).toMatchObject({ kind: 'quantity', target: 10, average: 12, successRate: 100 });
+  });
+
+  it('applies a scope before every aggregate', () => {
+    const model = buildStatisticsAnalyticsModel({
+      habits: [habit(), habit({ id: 'habit-2', category_id: 'work', name: 'Plan', category: { id: 'work', name: 'Work', color: '#888888' } })],
+      completions: [completion(), completion({ id: 'work', habit_id: 'habit-2', value: 10 })], dayTasks: [],
+      range: { preset: '7', startDateKey: '2026-08-01', endDateKey: '2026-08-07' }, scope: { kind: 'category', id: 'work' }, timeZone: 'UTC',
+    });
+    expect(model.habits).toHaveLength(1);
+    expect(model.habits[0].habitName).toBe('Plan');
+    expect(model.categories).toMatchObject([{ name: 'Work' }]);
+  });
+});

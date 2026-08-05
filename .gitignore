@@ -8,6 +8,8 @@
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
+/supabase/.temp/
+/supabase/.branches/
 /.next/
 /out/
 /build

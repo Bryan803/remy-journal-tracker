@@ -1,0 +1,140 @@
+import { format, parseISO } from 'date-fns';
+import type { CSSProperties } from 'react';
+import type { Category } from '@/types/database';
+import type { StatisticsAnalyticsModel, StatisticsHabit, StatisticsScope } from '@/lib/stats';
+
+interface StatisticsDashboardProps {
+  model: StatisticsAnalyticsModel;
+  habits: readonly StatisticsHabit[];
+  categories: readonly Pick<Category, 'id' | 'name' | 'color'>[];
+  privacyLocked: boolean;
+}
+
+const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+export function StatisticsDashboard({ model, habits, categories, privacyLocked }: StatisticsDashboardProps) {
+  const rangeLabel = `${formatDate(model.range.startDateKey)}–${formatDate(model.range.endDateKey)}`;
+  const hasData = model.totalScheduled > 0;
+
+  return (
+    <div className="mx-auto max-w-6xl px-1 py-3 sm:px-2 sm:py-6">
+      <header className="mb-6">
+        <p className="text-sm font-medium text-[var(--accent)]">Look back gently</p>
+        <h1 className="mt-1 text-3xl font-semibold text-[var(--foreground)]">Statistics</h1>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--muted-foreground)]">Notice the rhythm, not just the result. Habit results and day tasks are shown separately.</p>
+      </header>
+
+      <StatisticsFilters model={model} habits={habits} categories={categories} />
+
+      {privacyLocked && (
+        <p className="mb-6 rounded-2xl border border-[var(--warning)] bg-[var(--warning-soft)] px-4 py-3 text-sm leading-6 text-[var(--foreground)]" role="status">
+          Private habits are hidden while your privacy lock is on. Unlock privacy to include them in these results.
+        </p>
+      )}
+
+      <p className="mb-4 text-sm text-[var(--muted-foreground)]" aria-live="polite">
+        Showing {scopeLabel(model.scope)} for {rangeLabel}.
+      </p>
+
+      <section className="mb-8 grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="Habit summary">
+        <StatCard label="Habits in scope" value={String(model.habits.length)} />
+        <StatCard label="Completion rate" value={model.completionRate === null ? '—' : `${model.completionRate}%`} />
+        <StatCard label="Completed" value={`${model.totalCompleted}/${model.totalScheduled}`} />
+        <StatCard label="Change" value={formatDelta(model.comparison.percentagePointDelta)} detail="vs prior period" />
+      </section>
+
+      {!hasData ? (
+        <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-6 text-center shadow-[0_12px_32px_rgb(48_61_52_/_0.06)]">
+          <h2 className="text-xl font-semibold">No scheduled habits in this view</h2>
+          <p className="mt-2 text-sm leading-6 text-[var(--muted-foreground)]">Try a broader range or scope, or create a habit with a schedule to begin seeing patterns.</p>
+        </section>
+      ) : (
+        <>
+          <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6" aria-labelledby="trend-title">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <p className="text-sm font-medium text-[var(--accent)]">Completion trend</p>
+                <h2 id="trend-title" className="mt-1 text-xl font-semibold">Daily habit completion</h2>
+              </div>
+              <p className="text-sm text-[var(--muted-foreground)]">{model.comparison.currentRate}% complete{model.comparison.percentagePointDelta === null ? '; no comparable prior period.' : ` · ${formatDelta(model.comparison.percentagePointDelta)} from the prior period`}</p>
+            </div>
+            <div className="mt-5 grid h-40 grid-cols-[repeat(var(--days),minmax(0,1fr))] items-end gap-1" style={{ '--days': model.daily.length } as CSSProperties} role="img" aria-label={`Daily completion trend for ${rangeLabel}. ${trendSummary(model)}`}>
+              {model.daily.map((day) => <TrendBar key={day.date} date={day.date} rate={day.completionRate} scheduled={day.scheduled} completed={day.completed} />)}
+            </div>
+            <ChartTable caption="Daily completion data" rows={model.daily.map((day) => [formatDate(day.date), `${day.completed}/${day.scheduled}`, day.scheduled === 0 ? 'No habits scheduled' : `${day.completionRate}%`])} headers={['Date', 'Completed', 'Rate']} />
+          </section>
+
+          <div className="mb-8 grid gap-6 lg:grid-cols-2">
+            <section className="rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6" aria-labelledby="weekday-title">
+              <p className="text-sm font-medium text-[var(--accent)]">Weekly rhythm</p>
+              <h2 id="weekday-title" className="mt-1 text-xl font-semibold">Weekday pattern</h2>
+              <div className="mt-5 grid grid-cols-7 gap-1.5" role="img" aria-label={weekdaySummary(model)}>
+                {model.weekday.map((day) => <WeekdayColumn key={day.weekday} weekday={day.weekday} rate={day.completionRate} scheduled={day.scheduled} completed={day.completed} />)}
+              </div>
+              <ChartTable caption="Weekday completion data" headers={['Weekday', 'Completed', 'Rate']} rows={model.weekday.map((day) => [weekdayNames[day.weekday], `${day.completed}/${day.scheduled}`, day.completionRate === null ? 'No habits scheduled' : `${day.completionRate}%`])} />
+            </section>
+
+            <section className="rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6" aria-labelledby="heatmap-title">
+              <p className="text-sm font-medium text-[var(--accent)]">Consistency</p>
+              <h2 id="heatmap-title" className="mt-1 text-xl font-semibold">Completion calendar</h2>
+              <p className="mt-2 text-sm leading-6 text-[var(--muted-foreground)]">Each cell shows a date and its rate. A dash means no habit was scheduled; private habits are excluded while locked.</p>
+              <div className="mt-4 grid grid-cols-7 gap-1.5" role="list" aria-label={`Completion calendar for ${rangeLabel}`}>
+                {model.daily.map((day) => <HeatmapCell key={day.date} date={day.date} rate={day.completionRate} scheduled={day.scheduled} completed={day.completed} />)}
+              </div>
+              <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-[var(--muted-foreground)]" aria-label="Completion calendar legend"><span><b className="text-[var(--foreground)]">100</b> complete</span><span><b className="text-[var(--foreground)]">1–99</b> partial</span><span><b className="text-[var(--foreground)]">0</b> scheduled, none complete</span><span><b className="text-[var(--foreground)]">—</b> no scheduled habit</span>{privacyLocked && <span><b className="text-[var(--foreground)]">Private</b> hidden</span>}</div>
+              <ChartTable caption="Completion calendar data" headers={['Date', 'Completed', 'State']} rows={model.daily.map((day) => [formatDate(day.date), `${day.completed}/${day.scheduled}`, day.scheduled === 0 ? 'No habits scheduled' : day.completionRate === 0 ? 'None complete' : `${day.completionRate}% complete`])} />
+            </section>
+          </div>
+
+          <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6" aria-labelledby="category-title">
+            <p className="text-sm font-medium text-[var(--accent)]">Habit groups</p>
+            <h2 id="category-title" className="mt-1 text-xl font-semibold">Category breakdown</h2>
+            {model.categories.length === 0 ? <p className="mt-4 text-sm text-[var(--muted-foreground)]">No categories have scheduled habits in this view.</p> : <div className="mt-5 space-y-4">{model.categories.map((category) => <CategoryRow key={category.id ?? 'uncategorized'} category={category} />)}</div>}
+            <ChartTable caption="Category completion data" headers={['Category', 'Completed', 'Rate']} rows={model.categories.map((category) => [category.name, `${category.completed}/${category.scheduled}`, category.completionRate === null ? 'No habits scheduled' : `${category.completionRate}%`])} />
+          </section>
+
+          <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6" aria-labelledby="habit-title">
+            <p className="text-sm font-medium text-[var(--accent)]">Habit detail</p>
+            <h2 id="habit-title" className="mt-1 text-xl font-semibold">Per-habit results</h2>
+            <div className="mt-5 space-y-3 sm:hidden">{model.habits.map((habit) => <HabitCard key={habit.habitId} habit={habit} />)}</div>
+            <div className="mt-5 hidden overflow-hidden rounded-2xl border border-[var(--border)] sm:block"><table className="w-full text-left text-sm"><thead className="bg-[var(--secondary)] text-[var(--muted-foreground)]"><tr><th className="px-4 py-3 font-medium">Habit</th><th className="px-4 py-3 font-medium">Completed</th><th className="px-4 py-3 font-medium">Rate</th><th className="px-4 py-3 font-medium">Target comparison</th></tr></thead><tbody>{model.habits.map((habit) => <tr key={habit.habitId} className="border-t border-[var(--border)]"><td className="px-4 py-3 font-medium">{habit.habitName}<span className="mt-0.5 block text-xs font-normal text-[var(--muted-foreground)]">{habit.category?.name ?? 'Uncategorized'}</span></td><td className="px-4 py-3 tabular-nums">{habit.totalCompleted}/{habit.totalScheduled}</td><td className="px-4 py-3 tabular-nums">{habit.completionRate}%</td><td className="px-4 py-3">{targetComparisonText(habit.targetComparison)}</td></tr>)}</tbody></table></div>
+          </section>
+
+          {model.completionTimes.length > 0 && <CompletionTimes model={model} />}
+        </>
+      )}
+
+      <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--secondary)] p-5 shadow-[0_8px_24px_rgb(48_61_52_/_0.04)] sm:p-6" aria-labelledby="tasks-title">
+        <p className="text-sm font-medium text-[var(--accent)]">Separate from habits</p>
+        <h2 id="tasks-title" className="mt-1 text-xl font-semibold">Day tasks</h2>
+        <p className="mt-2 text-sm leading-6 text-[var(--muted-foreground)]">Day tasks keep their own assignment history and are not included in habit streaks or the charts above.</p>
+        <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4"><TaskMetric label="Completed" value={`${model.dayTasks.completed}/${model.dayTasks.assigned}`} /><TaskMetric label="Same-day" value={String(model.dayTasks.sameDayCompleted)} /><TaskMetric label="Finished late" value={String(model.dayTasks.completedLate)} /><TaskMetric label="Open carryover" value={String(model.dayTasks.openCarryover)} /></dl>
+        <p className="mt-4 text-sm text-[var(--muted-foreground)]">{model.dayTasks.averageDaysLate === null ? 'No late task completions in this range.' : `Late completions averaged ${model.dayTasks.averageDaysLate} days after assignment.`}{model.dayTasks.oldestOpenCarryoverDays === null ? '' : ` Oldest open carryover: ${model.dayTasks.oldestOpenCarryoverDays} days.`}</p>
+      </section>
+    </div>
+  );
+}
+
+function StatisticsFilters({ model, habits, categories }: Pick<StatisticsDashboardProps, 'habits' | 'categories'> & { model: StatisticsAnalyticsModel }) {
+  const selectedScope = scopeValue(model.scope);
+  return <form action="/stats" className="mb-6 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)] sm:p-5" aria-label="Statistics filters"><div className="grid min-w-0 gap-4 md:grid-cols-[minmax(10rem,0.8fr)_minmax(13rem,1fr)_minmax(0.7fr,auto)] md:items-end"><label className="grid min-w-0 gap-1.5 text-sm font-medium">Range<select name="range" defaultValue={model.range.preset} className="min-h-11 w-full min-w-0 max-w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 font-normal"><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="custom">Custom dates</option></select></label><label className="grid min-w-0 gap-1.5 text-sm font-medium">Habit scope<select name="scope" defaultValue={selectedScope} className="min-h-11 w-full min-w-0 max-w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 font-normal"><option value="all">All habits</option><optgroup label="Habits">{habits.map((habit) => <option key={habit.id} value={`habit:${habit.id}`}>{habit.name}</option>)}</optgroup>{categories.length > 0 && <optgroup label="Categories">{categories.map((category) => <option key={category.id} value={`category:${category.id}`}>{category.name}</option>)}</optgroup>}</select></label><button type="submit" className="min-h-11 min-w-0 rounded-xl bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-[var(--primary-foreground)] shadow-sm hover:bg-[var(--primary-hover)]">Apply</button></div><fieldset className="mt-4 grid min-w-0 gap-3 border-t border-[var(--border)] pt-4 sm:grid-cols-2"><legend className="text-sm font-medium">Custom range <span className="font-normal text-[var(--muted-foreground)]">(up to 366 days)</span></legend><label className="grid min-w-0 gap-1 text-sm text-[var(--muted-foreground)]">Start date<input name="start" type="date" defaultValue={model.range.startDateKey} className="min-h-11 min-w-0 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-[var(--foreground)]" /></label><label className="grid min-w-0 gap-1 text-sm text-[var(--muted-foreground)]">End date<input name="end" type="date" defaultValue={model.range.endDateKey} className="min-h-11 min-w-0 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-[var(--foreground)]" /></label></fieldset></form>;
+}
+
+function TrendBar({ date, rate, scheduled, completed }: { date: string; rate: number; scheduled: number; completed: number }) { const empty = scheduled === 0; return <div className="flex h-full min-w-0 flex-col justify-end gap-1" title={`${formatDate(date)}: ${completed}/${scheduled}${empty ? ', no habits scheduled' : ` (${rate}%)`}`}><div className={`min-h-1 rounded-t-sm ${empty ? 'bg-[var(--secondary)]' : rate === 100 ? 'bg-[var(--success)]' : rate === 0 ? 'bg-[var(--danger)]' : 'bg-[var(--warning)]'}`} style={{ height: empty ? '4px' : `${Math.max(rate, 5)}%` }} /><span className="truncate text-center text-[10px] text-[var(--muted-foreground)]" aria-hidden="true">{format(parseISO(date), 'd')}</span></div>; }
+function WeekdayColumn({ weekday, rate, scheduled, completed }: { weekday: number; rate: number | null; scheduled: number; completed: number }) { return <div className="min-w-0 text-center" title={`${weekdayNames[weekday]}: ${completed}/${scheduled}${rate === null ? ', no habits scheduled' : ` (${rate}%)`}`}><div className="flex h-28 items-end"><div className={`w-full rounded-t-lg ${rate === null ? 'bg-[var(--secondary)]' : rate === 100 ? 'bg-[var(--success)]' : rate === 0 ? 'bg-[var(--danger)]' : 'bg-[var(--warning)]'}`} style={{ height: rate === null ? '4px' : `${Math.max(rate, 8)}%` }} /></div><p className="mt-2 text-xs font-medium text-[var(--muted-foreground)]">{weekdayNames[weekday].slice(0, 3)}</p><p className="mt-1 text-xs tabular-nums">{rate === null ? '—' : `${rate}%`}</p></div>; }
+function HeatmapCell({ date, rate, scheduled, completed }: { date: string; rate: number; scheduled: number; completed: number }) { const label = `${formatDate(date)}: ${completed} of ${scheduled} habits completed${scheduled === 0 ? '; no habit scheduled' : `; ${rate}%`}`; const state = scheduled === 0 ? 'bg-[var(--secondary)] text-[var(--muted-foreground)]' : rate === 100 ? 'bg-[var(--success)] text-white' : rate === 0 ? 'bg-[var(--danger-soft)] text-[var(--danger)]' : 'bg-[var(--warning-soft)] text-[var(--warning)]'; return <div role="listitem" className={`flex aspect-square min-h-9 items-center justify-center rounded-lg text-xs font-semibold tabular-nums ${state}`} aria-label={label} title={label}>{scheduled === 0 ? '—' : rate}</div>; }
+function CategoryRow({ category }: { category: StatisticsAnalyticsModel['categories'][number] }) { const rate = category.completionRate ?? 0; return <div><div className="flex items-center justify-between gap-3 text-sm"><span className="flex min-w-0 items-center gap-2 font-medium"><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--accent)]" style={category.color ? { backgroundColor: category.color } : undefined} />{category.name}</span><span className="shrink-0 tabular-nums">{category.completed}/{category.scheduled} · {category.completionRate ?? '—'}%</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--secondary)]" aria-label={`${category.name}: ${category.completionRate ?? 'no scheduled habits'} completion rate`}><div className="h-full rounded-full bg-[var(--success)]" style={{ width: `${rate}%` }} /></div></div>; }
+function HabitCard({ habit }: { habit: StatisticsAnalyticsModel['habits'][number] }) { return <div className="rounded-2xl border border-[var(--border)] p-4"><div className="flex justify-between gap-3"><div><p className="font-medium">{habit.habitName}</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">{habit.category?.name ?? 'Uncategorized'}</p></div><span className="font-semibold tabular-nums">{habit.completionRate}%</span></div><p className="mt-3 text-sm">{habit.totalCompleted}/{habit.totalScheduled} complete</p><p className="mt-1 text-sm text-[var(--muted-foreground)]">{targetComparisonText(habit.targetComparison)}</p></div>; }
+function CompletionTimes({ model }: { model: StatisticsAnalyticsModel }) { return <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6" aria-labelledby="time-title"><p className="text-sm font-medium text-[var(--accent)]">Completion rhythm</p><h2 id="time-title" className="mt-1 text-xl font-semibold">When habits get done</h2><p className="mt-2 text-sm leading-6 text-[var(--muted-foreground)]">Clock-time habits use recorded time; other habits use check-off time. Median values need three completions.</p><ul className="mt-5 divide-y divide-[var(--border)]">{model.completionTimes.map((insight) => <li key={insight.habitId} className="grid gap-2 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"><div><p className="font-medium">{insight.habitName}</p><p className="mt-1 text-sm text-[var(--muted-foreground)]">{insight.samples} {insight.samples === 1 ? 'completion' : 'completions'} · {insight.completionTimeLabel}</p></div><p className="font-mono text-lg font-semibold tabular-nums">{insight.samples >= 3 ? formatClock(insight.medianMinutes) : '3 needed'}</p></li>)}</ul></section>; }
+function ChartTable({ caption, headers, rows }: { caption: string; headers: string[]; rows: string[][] }) { return <details className="mt-5 rounded-xl border border-[var(--border)] p-3 text-sm"><summary className="cursor-pointer font-medium">View {caption.toLowerCase()}</summary><div className="mt-3 max-h-72 overflow-y-auto"><table className="w-full table-fixed text-left"><caption className="sr-only">{caption}</caption><thead className="text-xs text-[var(--muted-foreground)]"><tr>{headers.map((header) => <th key={header} className="px-1 py-2 font-medium">{header}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={`${row[0]}-${index}`} className="border-t border-[var(--border)]">{row.map((cell, cellIndex) => <td key={cellIndex} className="break-words px-1 py-2">{cell}</td>)}</tr>)}</tbody></table></div></details>; }
+function StatCard({ label, value, detail }: { label: string; value: string; detail?: string }) { return <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)]"><p className="text-sm text-[var(--muted-foreground)]">{label}</p><p className="mt-1 text-2xl font-semibold tracking-tight text-[var(--success)] tabular-nums">{value}</p>{detail && <p className="mt-1 text-xs text-[var(--muted-foreground)]">{detail}</p>}</div>; }
+function TaskMetric({ label, value }: { label: string; value: string }) { return <div className="rounded-2xl bg-[var(--card)] p-3"><dt className="text-xs text-[var(--muted-foreground)]">{label}</dt><dd className="mt-1 text-lg font-semibold tabular-nums">{value}</dd></div>; }
+
+function scopeValue(scope: StatisticsScope) { return scope.kind === 'all' ? 'all' : `${scope.kind}:${scope.id}`; }
+function scopeLabel(scope: StatisticsScope) { return scope.kind === 'all' ? 'all visible habits' : scope.kind === 'habit' ? 'one habit' : 'one category'; }
+function formatDate(date: string) { return format(parseISO(date), 'MMM d'); }
+function formatDelta(delta: number | null) { return delta === null ? '—' : `${delta >= 0 ? '+' : ''}${delta} pp`; }
+function formatClock(minutes: number) { const hours = Math.floor(minutes / 60); return `${hours % 12 || 12}:${String(minutes % 60).padStart(2, '0')} ${hours >= 12 ? 'PM' : 'AM'}`; }
+function targetComparisonText(target: StatisticsAnalyticsModel['habits'][number]['targetComparison']) { if (!target) return 'No numeric or clock target'; if (target.average === null) return 'No recorded target values'; if (target.kind === 'clock') return `Average ${formatClock(Math.round(target.average))}; target ${formatClock(target.target)}; ${target.successRate}% on or before target`; return `Average ${target.average} ${target.unit}; target ${target.target} ${target.unit}; ${target.successRate}% at target`; }
+function trendSummary(model: StatisticsAnalyticsModel) { return `${model.totalCompleted} of ${model.totalScheduled} scheduled habits completed.`; }
+function weekdaySummary(model: StatisticsAnalyticsModel) { const strongest = model.weekday.filter((day) => day.completionRate !== null).sort((a, b) => (b.completionRate ?? 0) - (a.completionRate ?? 0))[0]; return strongest ? `Weekday completion pattern. Strongest day is ${weekdayNames[strongest.weekday]} at ${strongest.completionRate}%.` : 'No habits were scheduled in this range.'; }

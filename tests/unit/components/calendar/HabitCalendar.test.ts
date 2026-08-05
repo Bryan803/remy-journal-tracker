@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getCalendarDayStatus } from '@/components/calendar/HabitCalendar';
+import { getCalendarDayStatus, getCalendarDays, getCalendarVisibleRange, parseCalendarUrlState, stepCalendarDate } from '@/components/calendar/HabitCalendar';
 import { calculateCompletionPercentage } from '@/lib/habits/scheduling';
 import type { Habit } from '@/types/database';
 
@@ -40,5 +40,27 @@ describe('calendar progress timezone contract', () => {
     expect(calculateCompletionPercentage([habit], [], '2026-08-02', 'Asia/Bangkok')).toBeNull();
     expect(calculateCompletionPercentage([habit], [], '2026-08-03', 'Asia/Bangkok')).toBe(0);
     expect(calculateCompletionPercentage([habit], [], '2026-08-02', 'America/Los_Angeles')).toBe(0);
+  });
+});
+
+describe('calendar URL state and navigation', () => {
+  it('defaults invalid or omitted query state without leaving an invalid date in use', () => {
+    expect(parseCalendarUrlState(null, null, '2026-08-03')).toEqual({ view: 'month', dateKey: '2026-08-03' });
+    expect(parseCalendarUrlState('week', '2026-08-09', '2026-08-03')).toEqual({ view: 'week', dateKey: '2026-08-09' });
+    expect(parseCalendarUrlState('agenda', 'not-a-date', '2026-08-03')).toEqual({ view: 'month', dateKey: '2026-08-03' });
+  });
+
+  it('uses view-specific visible ranges and navigation units', () => {
+    expect(getCalendarVisibleRange('2026-08-19', 'month')).toEqual({ startDateKey: '2026-07-27', endDateKey: '2026-09-06' });
+    expect(getCalendarVisibleRange('2026-08-19', 'week')).toEqual({ startDateKey: '2026-08-17', endDateKey: '2026-08-23' });
+    expect(getCalendarVisibleRange('2026-08-19', 'day')).toEqual({ startDateKey: '2026-08-19', endDateKey: '2026-08-19' });
+    expect(stepCalendarDate('2026-01-31', 'month', 1)).toBe('2026-02-28');
+    expect(stepCalendarDate('2026-08-19', 'week', -1)).toBe('2026-08-12');
+    expect(stepCalendarDate('2026-08-19', 'day', 1)).toBe('2026-08-20');
+  });
+
+  it('uses ISO week boundaries for a readable seven-day week', () => {
+    expect(getCalendarDays('2026-08-23', 'week')).toEqual(['2026-08-17', '2026-08-18', '2026-08-19', '2026-08-20', '2026-08-21', '2026-08-22', '2026-08-23']);
+    expect(getCalendarDays('2026-08-23', 'day')).toEqual(['2026-08-23']);
   });
 });

@@ -8,8 +8,13 @@ import {
   calculateOverallStats as calculateOverallStatsForKey,
   getTopHabits as getTopHabitsForKey,
   getHabitsNeedingAttention as getHabitsNeedingAttentionForKey,
+  previousPeriodRange,
+  comparePeriods,
+  calculateWeekdayStats,
+  calculateDayTaskStats,
+  circularMedianMinutes,
 } from '@/lib/stats/calculations';
-import type { Habit, HabitCompletion } from '@/types/database';
+import type { DayTask, Habit, HabitCompletion } from '@/types/database';
 
 const dateKey = (date: Date) => date.toISOString().slice(0, 10);
 const calculateStreak = (habit: Habit, completions: HabitCompletion[], endDate = new Date()) => calculateStreakForKey(habit, completions, dateKey(endDate), 'UTC');
@@ -279,5 +284,29 @@ describe('getHabitsNeedingAttention', () => {
 
     expect(attention[0].habitName).toBe('Low');
     expect(attention[0].completionRate).toBe(0);
+  });
+});
+
+describe('statistics range helpers', () => {
+  it('compares the immediately preceding equal-length period', () => {
+    expect(previousPeriodRange('2026-08-01', '2026-08-07')).toEqual({ startDateKey: '2026-07-25', endDateKey: '2026-07-31' });
+    expect(comparePeriods([{ date: '2026-08-01', scheduled: 4, completed: 3, completionRate: 75, habitsScheduled: 4, habitsCompleted: 3, dayTasksScheduled: 0, dayTasksCompleted: 0, carryoverTasks: 0 }], [{ date: '2026-07-25', scheduled: 4, completed: 2, completionRate: 50, habitsScheduled: 4, habitsCompleted: 2, dayTasksScheduled: 0, dayTasksCompleted: 0, carryoverTasks: 0 }])).toMatchObject({ currentRate: 75, previousRate: 50, percentagePointDelta: 25 });
+  });
+
+  it('aggregates weekday rates without fabricating a rate for empty weekdays', () => {
+    const weekdays = calculateWeekdayStats([{ date: '2026-08-03', scheduled: 2, completed: 1, completionRate: 50, habitsScheduled: 2, habitsCompleted: 1, dayTasksScheduled: 0, dayTasksCompleted: 0, carryoverTasks: 0 }]);
+    expect(weekdays[1]).toMatchObject({ scheduled: 2, completed: 1, completionRate: 50 });
+    expect(weekdays[2].completionRate).toBeNull();
+  });
+
+  it('uses a circular median around midnight', () => {
+    expect(circularMedianMinutes([5, 1435])).toBe(0);
+    expect(circularMedianMinutes([])).toBeNull();
+  });
+
+  it('reports same-day, late, and open carryover day tasks separately', () => {
+    const task = (id: string, taskDate: string, completedAt: string | null): DayTask => ({ id, user_id: 'user', name: id, task_date: taskDate, type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: completedAt, created_at: `${taskDate}T00:00:00.000Z`, updated_at: '' });
+    const stats = calculateDayTaskStats([task('same', '2026-08-01', '2026-08-01T12:00:00.000Z'), task('late', '2026-08-01', '2026-08-03T12:00:00.000Z'), task('open', '2026-08-02', null)], '2026-08-01', '2026-08-04', 'UTC');
+    expect(stats).toMatchObject({ assigned: 3, completed: 2, sameDayCompleted: 1, carriedOver: 2, completedLate: 1, averageDaysLate: 2, openCarryover: 1, oldestOpenCarryoverDays: 2 });
   });
 });

@@ -35,6 +35,9 @@ export function YesNoHabit({
           dateKey,
           completed: newCompleted,
         });
+        if (result.error) {
+          throw result.error;
+        }
         onUpdate?.(result.data as HabitCompletion);
       } catch (error) {
         setOptimisticCompleted(!newCompleted);

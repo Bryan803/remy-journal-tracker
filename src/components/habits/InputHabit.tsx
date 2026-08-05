@@ -60,6 +60,9 @@ export function InputHabit({
           inputText: inputText || undefined,
           inputImageUrl: imagePath || undefined,
         });
+        if (result.error) {
+          throw result.error;
+        }
         setIsExpanded(false);
         onUpdate?.(result.data as HabitCompletion);
       } catch (error) {

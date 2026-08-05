@@ -75,6 +75,45 @@
   font-weight: 700;
 }
 
+.habit-calendar .habit-calendar__indicators {
+  position: absolute;
+  bottom: 0.2rem;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.55rem;
+  line-height: 1;
+  letter-spacing: 0.08rem;
+}
+
+.habit-calendar .habit-calendar__summary {
+  border-color: var(--border);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+.habit-calendar .habit-calendar__summary--complete {
+  border-color: #a8cbb3;
+  background: #edf6ee;
+  color: #315d42;
+}
+
+.habit-calendar .habit-calendar__summary--progress {
+  border-color: #dcc27f;
+  background: #fff8e7;
+  color: #705722;
+}
+
+.habit-calendar .habit-calendar__summary--low {
+  border-color: #d5938d;
+  background: #fff1ef;
+  color: #8a3834;
+}
+
+.habit-calendar .habit-calendar__summary--future,
+.habit-calendar .habit-calendar__summary--rest {
+  color: var(--muted-foreground);
+}
+
 .habit-calendar .habit-calendar__day--complete {
   background: #73a98d !important;
   color: #fff !important;
@@ -111,6 +150,24 @@
 .dark .habit-calendar .habit-calendar__day--low {
   background: #9f4f4b !important;
   color: #fff7f5 !important;
+}
+
+.dark .habit-calendar .habit-calendar__summary--complete {
+  border-color: #4d765c;
+  background: #263d2d;
+  color: #d9f0df;
+}
+
+.dark .habit-calendar .habit-calendar__summary--progress {
+  border-color: #806d42;
+  background: #403a28;
+  color: #fff8e7;
+}
+
+.dark .habit-calendar .habit-calendar__summary--low {
+  border-color: #9f4f4b;
+  background: #482b2a;
+  color: #fff7f5;
 }
 
 .habit-calendar .react-calendar__month-view__days__day--neighboringMonth {

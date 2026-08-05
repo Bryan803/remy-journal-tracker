@@ -45,6 +45,25 @@ export function endOfCalendarMonth(dateKey: string): string {
   return addCalendarDays(startOfNextMonth.toISOString().slice(0, 10), -1);
 }
 
+/** Moves by calendar months while retaining the closest valid day of month. */
+export function addCalendarMonths(dateKey: string, months: number): string {
+  assertDateKey(dateKey);
+  const date = new Date(`${dateKey}T00:00:00.000Z`);
+  const day = date.getUTCDate();
+  date.setUTCDate(1);
+  date.setUTCMonth(date.getUTCMonth() + months);
+  const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+  date.setUTCDate(Math.min(day, lastDay));
+  return date.toISOString().slice(0, 10);
+}
+
+/** Returns the Monday date key for the ISO calendar week containing `dateKey`. */
+export function startOfCalendarWeek(dateKey: string): string {
+  assertDateKey(dateKey);
+  const weekday = new Date(`${dateKey}T00:00:00.000Z`).getUTCDay();
+  return addCalendarDays(dateKey, weekday === 0 ? -6 : 1 - weekday);
+}
+
 export function calendarDaysBetween(startDateKey: string, endDateKey: string): number {
   assertDateKey(startDateKey); assertDateKey(endDateKey);
   return Math.round((Date.parse(`${endDateKey}T00:00:00.000Z`) - Date.parse(`${startDateKey}T00:00:00.000Z`)) / 86_400_000);
