@@ -30,6 +30,7 @@ export interface Profile {
   display_name: string | null;
   avatar_url: string | null;
   timezone: string;
+  calendar_failure_threshold: number;
   created_at: string;
   updated_at: string;
 }
@@ -51,6 +52,7 @@ export interface Habit {
   type: HabitType;
   target_value: number | null;
   target_unit: string | null;
+  target_time?: string | null;
   schedule_type: ScheduleType;
   schedule_config: ScheduleConfig;
   is_active: boolean;
@@ -89,6 +91,15 @@ export interface DayTask {
   updated_at: string;
 }
 
+export interface DayTaskAssignmentEvent {
+  id: string;
+  task_id: string;
+  user_id: string;
+  assigned_date: string;
+  effective_at: string;
+  created_at: string;
+}
+
 export interface JournalEntry {
   id: string;
   user_id: string;
@@ -107,6 +118,18 @@ export interface JournalAttachment {
   caption: string | null;
   position: number;
   created_at: string;
+}
+
+export interface JournalTemplate {
+  id: string;
+  user_id: string;
+  name: string;
+  description: string | null;
+  content: string;
+  is_favorite: boolean;
+  is_default: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface Note {
@@ -154,11 +177,13 @@ export interface Database {
     Tables: {
       profiles: {
         Row: Profile;
-        Insert: Omit<Profile, 'created_at' | 'updated_at'> & {
+        Insert: Omit<Profile, 'created_at' | 'updated_at' | 'calendar_failure_threshold'> & {
           created_at?: string;
           updated_at?: string;
+          calendar_failure_threshold?: number;
         };
         Update: Partial<Omit<Profile, 'id' | 'created_at'>>;
+        Relationships: [];
       };
       categories: {
         Row: Category;
@@ -210,6 +235,15 @@ export interface Database {
           created_at?: string;
         };
         Update: Partial<Omit<JournalAttachment, 'id' | 'entry_id' | 'created_at'>>;
+      };
+      journal_templates: {
+        Row: JournalTemplate;
+        Insert: Omit<JournalTemplate, 'id' | 'created_at' | 'updated_at'> & {
+          id?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Omit<JournalTemplate, 'id' | 'user_id' | 'created_at'>>;
       };
       notes: {
         Row: Note;

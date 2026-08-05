@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { isMatch } from 'date-fns';
 import { createClient } from '@/lib/supabase/server';
 import { JournalDateNavigation, JournalEditor } from '@/components/journal';
-import type { JournalEntry } from '@/types/database';
+import type { JournalEntry, JournalTemplate } from '@/types/database';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 
 export const dynamic = 'force-dynamic';
@@ -42,17 +42,21 @@ export default async function JournalEditPage({ params }: PageProps) {
     redirect('/private');
   }
 
-  const { data: attachments, error: attachmentsError } = entry
+  const [{ data: attachments, error: attachmentsError }, { data: templates, error: templatesError }] = await Promise.all([
+    entry
     ? await supabase
         .from('journal_attachments')
         .select('*')
         .eq('entry_id', entry.id)
         .order('position')
-    : { data: [], error: null };
+    : { data: [], error: null },
+    supabase.from('journal_templates').select('*').eq('user_id', userId).order('is_default', { ascending: false }).order('is_favorite', { ascending: false }).order('updated_at', { ascending: false }),
+  ]);
 
   if (attachmentsError) {
     throw new Error(attachmentsError.message);
   }
+  if (templatesError) throw new Error(templatesError.message);
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-8">
@@ -73,6 +77,7 @@ export default async function JournalEditPage({ params }: PageProps) {
         date={date}
         initialEntry={entry}
         initialAttachments={attachments ?? []}
+        templates={(templates ?? []) as JournalTemplate[]}
       />
     </div>
   );

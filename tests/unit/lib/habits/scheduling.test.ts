@@ -1,10 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import {
-  isHabitDueOnDate,
-  getHabitsDueOnDate,
-  calculateCompletionPercentage,
+  isHabitDueOnDate as isHabitDueOnDateForKey,
+  getHabitsDueOnDate as getHabitsDueOnDateForKey,
+  calculateCompletionPercentage as calculateCompletionPercentageForKey,
 } from '@/lib/habits/scheduling';
 import type { Habit, HabitCompletion } from '@/types/database';
+
+// Legacy fixtures use UTC Dates; the production contract uses explicit date keys and timezone.
+const isHabitDueOnDate = (habit: Habit, date: Date) => isHabitDueOnDateForKey(habit, date.toISOString().slice(0, 10), 'UTC');
+const getHabitsDueOnDate = (habits: Habit[], date: Date) => getHabitsDueOnDateForKey(habits, date.toISOString().slice(0, 10), 'UTC');
+const calculateCompletionPercentage = (habits: Habit[], completions: HabitCompletion[], date: Date) => calculateCompletionPercentageForKey(habits, completions, date.toISOString().slice(0, 10), 'UTC');
 
 describe('Habit Scheduling Logic', () => {
   describe('isHabitDueOnDate', () => {
@@ -338,7 +343,32 @@ describe('Habit Scheduling Logic', () => {
       expect(percentage).toBe(50);
     });
 
-    it('should handle times_per_week by counting completions in ISO week', () => {
+    it('should return 5 out of 7 from the habits due on that day', () => {
+      const habits = Array.from({ length: 7 }, (_, index) => ({
+        ...dailyHabit,
+        id: `habit-${index + 1}`,
+      }));
+      const completions = habits.slice(0, 5).map((habit, index) => ({
+        id: `completion-${index + 1}`,
+        habit_id: habit.id,
+        completed_date: '2024-01-15',
+        completed: true,
+        value: null,
+        input_text: null,
+        input_image_url: null,
+        created_at: '2024-01-15T12:00:00Z',
+      }));
+
+      expect(
+        calculateCompletionPercentage(
+          habits,
+          completions,
+          new Date('2024-01-15')
+        )
+      ).toBeCloseTo(71.43, 2);
+    });
+
+    it('should count a times_per_week habit once within a calendar day', () => {
       const habits = [weeklyHabit];
       const monday = new Date('2024-01-15'); // ISO week start
 
@@ -349,7 +379,7 @@ describe('Habit Scheduling Logic', () => {
           habit_id: '2',
           completed_date: '2024-01-15',
           completed: true,
-          value: 1,
+          value: 8,
           input_text: null,
           input_image_url: null,
           created_at: '2024-01-15T12:00:00Z',
@@ -359,7 +389,7 @@ describe('Habit Scheduling Logic', () => {
           habit_id: '2',
           completed_date: '2024-01-16',
           completed: true,
-          value: 1,
+          value: 8,
           input_text: null,
           input_image_url: null,
           created_at: '2024-01-16T12:00:00Z',
@@ -371,8 +401,7 @@ describe('Habit Scheduling Logic', () => {
         completions,
         monday
       );
-      // 2 out of 3 = ~67%
-      expect(percentage).toBeCloseTo(66.67, 1);
+      expect(percentage).toBe(100);
     });
 
     it('should return null when no habits are due on date', () => {
@@ -405,7 +434,7 @@ describe('Habit Scheduling Logic', () => {
           habit_id: '2',
           completed_date: '2024-01-17',
           completed: true,
-          value: 1,
+          value: 8,
           input_text: null,
           input_image_url: null,
           created_at: '2024-01-17T12:00:00Z',
@@ -417,8 +446,7 @@ describe('Habit Scheduling Logic', () => {
         completions,
         wednesday
       );
-      // 1 out of 3 = ~33%
-      expect(percentage).toBeCloseTo(33.33, 1);
+      expect(percentage).toBe(100);
     });
   });
 });

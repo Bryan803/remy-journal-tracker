@@ -2,10 +2,12 @@
 
 import { createClient } from '@/lib/supabase/server';
 import type { HabitCompletion } from '@/types/database';
+import { assertDateKey } from '@/lib/calendar-date';
+import { isHabitDueOnDate } from '@/lib/habits/schedule-rules';
 
 interface RecordCompletionParams {
   habitId: string;
-  date: Date;
+  dateKey: string;
   completed: boolean;
   value?: number;
   inputText?: string;
@@ -15,9 +17,17 @@ interface RecordCompletionParams {
 
 export async function recordCompletion(params: RecordCompletionParams) {
   const supabase = await createClient();
-  const { habitId, date, completed, value, inputText, inputImageUrl, completedTime } = params;
-
-  const completedDate = date.toISOString().split('T')[0];
+  const { habitId, dateKey, completed, value, inputText, inputImageUrl, completedTime } = params;
+  assertDateKey(dateKey);
+  const { data: claims, error: authError } = await supabase.auth.getClaims();
+  const userId = claims?.claims.sub;
+  if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
+  const [{ data: habit }, { data: profile }] = await Promise.all([
+    (supabase as any).from('habits').select('*').eq('id', habitId).eq('user_id', userId).maybeSingle(),
+    supabase.from('profiles').select('timezone').eq('id', userId).maybeSingle(),
+  ]);
+  const profileTimeZone = (profile as { timezone?: string } | null)?.timezone ?? 'UTC';
+  if (!habit || !isHabitDueOnDate(habit, dateKey, profileTimeZone)) return { data: null, error: new Error('Habit is not applicable on this date') };
   const submittedAt = new Date().toISOString();
 
   const { data, error } = await (supabase as any)
@@ -25,7 +35,7 @@ export async function recordCompletion(params: RecordCompletionParams) {
     .upsert(
       {
         habit_id: habitId,
-        completed_date: completedDate,
+        completed_date: dateKey,
         completed,
         value: value ?? null,
         input_text: inputText ?? null,
@@ -79,6 +89,29 @@ export async function getCompletionsForDateRange(
     .eq('habits.user_id', userId)
     .gte('completed_date', startDateStr)
     .lte('completed_date', endDateStr);
+
+  return { data: data as HabitCompletion[], error };
+}
+
+export async function getCompletionsForDateKeyRange(
+  userId: string,
+  startDateKey: string,
+  endDateKey: string
+) {
+  assertDateKey(startDateKey);
+  assertDateKey(endDateKey);
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('habit_completions')
+    .select(`
+      *,
+      habits!inner (
+        user_id
+      )
+    `)
+    .eq('habits.user_id', userId)
+    .gte('completed_date', startDateKey)
+    .lte('completed_date', endDateKey);
 
   return { data: data as HabitCompletion[], error };
 }

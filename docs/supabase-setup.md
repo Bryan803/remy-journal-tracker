@@ -40,8 +40,8 @@ NEXT_PUBLIC_SITE_URL=http://localhost:3000
 
 1. In Supabase dashboard, go to **SQL Editor**
 2. Click "New query"
-3. Apply `supabase/migrations/001_initial_schema.sql`, then
-   `supabase/migrations/002_private_journal_storage.sql`, in that order
+3. Apply `supabase/migrations/20260131180229_initial_schema.sql`, then
+   `supabase/migrations/20260730032341_private_journal_storage.sql`, in that order
 4. Paste and run each migration in the SQL editor
 5. Click "Run" (or press Cmd/Ctrl + Enter) after each migration
 6. Verify success: You should see "Success. No rows returned"

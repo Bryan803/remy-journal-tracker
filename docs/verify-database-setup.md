@@ -21,7 +21,7 @@ You should see these **6 tables**:
 - [ ] `journal_entries`
 - [ ] `journal_attachments`
 
-**If any are missing**: Go to SQL Editor and run `supabase/migrations/001_initial_schema.sql`
+**If any are missing**: Go to SQL Editor and run `supabase/migrations/20260131180229_initial_schema.sql`
 
 ---
 
@@ -48,7 +48,7 @@ WHERE proname = 'handle_new_user';
 
 **Expected result**: Should return 1 row with the function definition.
 
-**If not found**: Re-run the migration SQL from `supabase/migrations/001_initial_schema.sql`
+**If not found**: Re-run the migration SQL from `supabase/migrations/20260131180229_initial_schema.sql`
 
 ---
 
@@ -311,7 +311,7 @@ If all verifications pass but OAuth still fails:
 If you're unsure about the state of your database, the safest approach is to re-run the migration:
 
 1. Go to **SQL Editor** in Supabase Dashboard
-2. Copy the entire contents of `supabase/migrations/001_initial_schema.sql`
+2. Copy the entire contents of `supabase/migrations/20260131180229_initial_schema.sql`
 3. Paste and click "Run"
 
 **Note**: The migration uses `CREATE TABLE IF NOT EXISTS` and `CREATE OR REPLACE FUNCTION`, so it's safe to run multiple times. Existing data will not be lost.

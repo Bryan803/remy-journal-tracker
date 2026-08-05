@@ -89,7 +89,7 @@ export function Sidebar() {
           <ThemeToggle />
           {!collapsed && <Link href="/settings" className="rounded-lg p-2 text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]" aria-label="Account and settings"><AccountIcon /></Link>}
         </div>
-        {!collapsed && <p className="mt-3 text-center text-xs text-[var(--muted-foreground)]">re; v0.1.0</p>}
+        {!collapsed && <p className="mt-3 text-center text-xs text-[var(--muted-foreground)]">re;My v0.1.0</p>}
       </div>
     </aside>
   );

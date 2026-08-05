@@ -1,0 +1,74 @@
+import { addCalendarDays, assertDateKey, dateKeyFromTimestamp, localDayIntervalUtc } from '@/lib/calendar-date';
+import { getCarryoverDayTasksAsOf, getTaskAssignmentDateAsOf } from '@/lib/daily-progress';
+import type { DayTask, DayTaskAssignmentEvent, Habit, HabitCompletion } from '@/types/database';
+
+export interface CalendarDaySignals {
+  assignedTasks: DayTask[];
+  carryoverCount: number;
+  hasJournal: boolean;
+  hasReminder: boolean;
+}
+
+export interface CalendarRangeData {
+  startDateKey: string;
+  endDateKey: string;
+  timeZone: string;
+  failureThreshold: number;
+  habits: Habit[];
+  completions: HabitCompletion[];
+  signalsByDate: Record<string, CalendarDaySignals>;
+}
+
+export interface CalendarRangeRows {
+  habits: Habit[];
+  completions: HabitCompletion[];
+  dayTasks: DayTask[];
+  assignmentEvents: DayTaskAssignmentEvent[];
+  journalDates: readonly string[];
+  reminderDates: readonly string[];
+}
+
+/**
+ * Converts the range loader's batched rows to canonical date-key buckets.
+ * Assignment ownership is resolved as of each date so a later move cannot
+ * rewrite an earlier calendar denominator.
+ */
+export function createCalendarRangeData(
+  { startDateKey, endDateKey, timeZone, failureThreshold }: Pick<CalendarRangeData, 'startDateKey' | 'endDateKey' | 'timeZone' | 'failureThreshold'>,
+  rows: CalendarRangeRows,
+): CalendarRangeData {
+  assertDateKey(startDateKey);
+  assertDateKey(endDateKey);
+  const journalDates = new Set(rows.journalDates);
+  const reminderDates = new Set(rows.reminderDates);
+  const signalsByDate: Record<string, CalendarDaySignals> = {};
+
+  for (let dateKey = startDateKey; dateKey <= endDateKey; dateKey = addCalendarDays(dateKey, 1)) {
+    const resolvedTasks = rows.dayTasks.flatMap((task) => {
+      const assignmentDate = getTaskAssignmentDateAsOf(task, rows.assignmentEvents, dateKey, timeZone)
+        ?? (dateKeyFromTimestamp(task.created_at, timeZone) <= dateKey ? task.task_date : undefined);
+      return assignmentDate ? [{ ...task, task_date: assignmentDate }] : [];
+    });
+    const assignedTasks = resolvedTasks.filter((task) => task.task_date === dateKey);
+    signalsByDate[dateKey] = {
+      assignedTasks,
+      carryoverCount: getCarryoverDayTasksAsOf(resolvedTasks, dateKey, timeZone).length,
+      hasJournal: journalDates.has(dateKey),
+      hasReminder: reminderDates.has(dateKey),
+    };
+  }
+
+  return { startDateKey, endDateKey, timeZone, failureThreshold, habits: rows.habits, completions: rows.completions, signalsByDate };
+}
+
+/** Converts reminder timestamps into profile-local DATE keys for a visible range. */
+export function reminderDateKeys(reminderTimestamps: readonly (string | null)[], startDateKey: string, endDateKey: string, timeZone: string): string[] {
+  assertDateKey(startDateKey);
+  assertDateKey(endDateKey);
+  const start = localDayIntervalUtc(startDateKey, timeZone).start;
+  const end = localDayIntervalUtc(endDateKey, timeZone).end;
+  return reminderTimestamps.flatMap((timestamp) => {
+    if (!timestamp || timestamp < start || timestamp >= end) return [];
+    return [dateKeyFromTimestamp(timestamp, timeZone)];
+  });
+}

@@ -8,6 +8,8 @@ const completion = (values: Partial<HabitCompletion>): HabitCompletion => ({ id:
 describe('habit completion status', () => {
   it('uses the boolean completion for yes/no habits', () => expect(isHabitCompletionComplete(habit('yes_no'), completion({ completed: true }))).toBe(true));
   it('compares tracked values with their target', () => expect(isHabitCompletionComplete(habit('count', 3), completion({ value: 2 }))).toBe(false));
+  it('does not allow a manual flag to bypass count or timed targets', () => expect(isHabitCompletionComplete(habit('count', 3), completion({ completed: true, value: 1 }))).toBe(false));
+  it('requires a saved recorded time for clock-time habits', () => expect(isHabitCompletionComplete(habit('time'), completion({ completed: true, completed_time: null }))).toBe(false));
   it('accepts text or an image for input habits', () => expect(isHabitCompletionComplete(habit('input'), completion({ input_text: 'Done' }))).toBe(true));
   it('treats a missing completion as not complete', () => expect(isHabitCompletionComplete(habit('timed', 60), null)).toBe(false));
 });

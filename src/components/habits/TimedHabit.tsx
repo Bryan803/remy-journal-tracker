@@ -8,7 +8,7 @@ import { PlayIcon, PauseIcon, StopIcon, CheckCircleIcon } from './icons';
 interface TimedHabitProps {
   habit: Habit & { categories?: Category | null };
   completion: HabitCompletion | null;
-  date: Date;
+  dateKey: string;
   onUpdate?: (completion?: HabitCompletion) => void;
 }
 
@@ -25,7 +25,7 @@ interface StoredTimerState {
 export function TimedHabit({
   habit,
   completion,
-  date,
+  dateKey,
   onUpdate,
 }: TimedHabitProps) {
   const [isPending, startTransition] = useTransition();
@@ -40,7 +40,7 @@ export function TimedHabit({
       ? Math.min((elapsedSeconds / targetSeconds) * 100, 100)
       : 0;
 
-  const storageKey = `${STORAGE_KEY_PREFIX}${habit.id}_${date.toISOString().split('T')[0]}`;
+  const storageKey = `${STORAGE_KEY_PREFIX}${habit.id}_${dateKey}`;
 
   useEffect(() => {
     const stored = localStorage.getItem(storageKey);
@@ -128,17 +128,34 @@ export function TimedHabit({
   };
 
   const handleStop = () => {
-    setTimerState('idle');
-    localStorage.removeItem(storageKey);
+    const elapsedAtStop = elapsedSeconds;
+
+    // Keep a recoverable paused snapshot until the remote write succeeds. A
+    // reload or navigation while the request is in flight must not erase time
+    // the user has already tracked.
+    setTimerState('paused');
+    localStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        elapsed: elapsedAtStop,
+        state: 'paused',
+        lastTick: Date.now(),
+      })
+    );
 
     startTransition(async () => {
       try {
         const result = await recordCompletion({
           habitId: habit.id,
-          date,
-          completed: elapsedSeconds >= targetSeconds,
-          value: elapsedSeconds,
+          dateKey,
+          completed: elapsedAtStop >= targetSeconds,
+          value: elapsedAtStop,
         });
+        if (result.error) {
+          throw result.error;
+        }
+        localStorage.removeItem(storageKey);
+        setTimerState('idle');
         onUpdate?.(result.data as HabitCompletion);
       } catch (error) {
         console.error('Failed to save timer:', error);

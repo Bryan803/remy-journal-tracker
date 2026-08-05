@@ -13,6 +13,7 @@ interface HabitExportData {
   type: string;
   target_value: number | null;
   target_unit: string | null;
+  target_time: string | null;
   schedule_type: string;
   schedule_config: any;
   category_name: string | null;
@@ -74,6 +75,7 @@ export async function exportHabits(): Promise<ExportResult<HabitExportData[]>> {
     type: habit.type,
     target_value: habit.target_value,
     target_unit: habit.target_unit,
+    target_time: habit.target_time ?? null,
     schedule_type: habit.schedule_type,
     schedule_config: habit.schedule_config,
     category_name: habit.categories?.name || null,

@@ -1,15 +1,14 @@
 import { redirect } from 'next/navigation';
-import { addDays, endOfMonth, startOfMonth, subDays } from 'date-fns';
 import { createClient } from '@/lib/supabase/server';
-import { getCompletionsForDateRange } from '@/lib/habits/completions';
+import { loadCalendarRange } from '@/actions/calendar';
 import { HomeDashboard } from '@/components/home/HomeDashboard';
-import type { Category, DayTask, Habit, HabitCompletion, Note } from '@/types/database';
+import { dateKeyFromDate } from '@/lib/calendar-date';
+import { getCalendarVisibleRange, parseCalendarUrlState } from '@/lib/calendar-view';
+import type { DayTask, Note, Profile } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
-type HabitWithCategory = Habit & { categories: Category | null };
-
-export default async function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<{ view?: string; date?: string }> }) {
   const supabase = await createClient();
   const { data: claimsData } = await supabase.auth.getClaims();
   const userId = claimsData?.claims.sub;
@@ -18,39 +17,46 @@ export default async function Home() {
     redirect('/login');
   }
 
-  const now = new Date();
-  const calendarStart = subDays(startOfMonth(now), 7);
-  const calendarEnd = addDays(endOfMonth(now), 7);
+  const { data: profileData } = await supabase
+    .from('profiles')
+    .select('timezone, calendar_failure_threshold')
+    .eq('id', userId)
+    .maybeSingle();
+  const profile = profileData as Pick<Profile, 'timezone' | 'calendar_failure_threshold'> | null;
+  const timeZone = profile?.timezone ?? 'UTC';
+  const todayKey = dateKeyFromDate(new Date(), timeZone);
+  const urlState = await searchParams;
+  const calendarState = parseCalendarUrlState(urlState.view, urlState.date, todayKey);
+  const calendarRange = getCalendarVisibleRange(calendarState.dateKey, calendarState.view);
 
   const remindersQuery = supabase.from('notes').select('*').eq('user_id', userId).eq('type', 'reminder').eq('is_completed', false).eq('is_private', false);
 
-  const [habitsResult, completionsResult, journalResult, notesResult, dayTasksResult] = await Promise.all([
-    supabase
-      .from('habits')
-      .select('*, categories (*)')
-      .eq('user_id', userId)
-      .eq('is_active', true)
-      .eq('is_private', false)
-      .order('name'),
-    getCompletionsForDateRange(userId, calendarStart, calendarEnd),
+  const [initialCalendarRange, journalResult, notesResult, dayTasksResult] = await Promise.all([
+    loadCalendarRange(calendarRange.startDateKey, calendarRange.endDateKey, {
+      timeZone,
+      failureThreshold: profile?.calendar_failure_threshold ?? 65,
+    }),
     supabase
       .from('journal_entries')
       .select('id')
       .eq('user_id', userId)
-      .eq('entry_date', now.toISOString().slice(0, 10))
+      .eq('entry_date', todayKey)
       .maybeSingle(),
     remindersQuery.order('reminder_at'),
-    supabase.from('day_tasks').select('*').eq('user_id', userId).eq('task_date', now.toISOString().slice(0, 10)).order('created_at'),
+    supabase.from('day_tasks').select('*').eq('user_id', userId).eq('task_date', todayKey).order('created_at'),
   ]);
 
   return (
     <HomeDashboard
       userId={userId}
-      habits={(habitsResult.data ?? []) as HabitWithCategory[]}
-      initialCompletions={(completionsResult.data ?? []) as HabitCompletion[]}
+      habits={initialCalendarRange.habits}
+      initialCompletions={initialCalendarRange.completions}
+      initialCalendarRange={initialCalendarRange}
       hasJournalEntry={Boolean(journalResult.data)}
       reminders={(notesResult.data ?? []) as Note[]}
       dayTasks={(dayTasksResult.data ?? []) as DayTask[]}
+      dateKey={todayKey}
+      timeZone={initialCalendarRange.timeZone}
     />
   );
 }

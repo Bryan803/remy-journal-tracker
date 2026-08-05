@@ -6,11 +6,13 @@ import { useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
 import { format, parseISO } from 'date-fns';
 import type { JournalEntry, JournalAttachment } from '@/types/database';
+import type { JournalTemplate } from '@/types/database';
 import {
   upsertJournalEntry,
   deleteJournalEntry,
   addAttachment as addJournalAttachment,
 } from '@/actions/journal';
+import { createJournalTemplate } from '@/actions/journal-templates';
 import { AttachmentGrid } from './AttachmentGrid';
 import { Spinner } from '@/components/ui/Spinner';
 import { useToast } from '@/components/ui/Toast';
@@ -27,6 +29,7 @@ interface JournalEditorProps {
   date: string;
   initialEntry: JournalEntry | null;
   initialAttachments?: JournalAttachment[];
+  templates?: JournalTemplate[];
 }
 
 const AUTOSAVE_DELAY_MS = 5000;
@@ -36,6 +39,7 @@ export function JournalEditor({
   date,
   initialEntry,
   initialAttachments = [],
+  templates = [],
 }: JournalEditorProps) {
   const [content, setContent] = useState(initialEntry?.content_markdown ?? '');
   const [isPrivate, setIsPrivate] = useState(initialEntry?.is_private ?? false);
@@ -48,6 +52,9 @@ export function JournalEditor({
   const [isSaving, setIsSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [selectedTemplateId, setSelectedTemplateId] = useState('');
+  const [templateName, setTemplateName] = useState('');
+  const [isSavingTemplate, setIsSavingTemplate] = useState(false);
   const { addToast } = useToast();
   const router = useRouter();
   const { resolvedTheme } = useTheme();
@@ -196,6 +203,37 @@ export function JournalEditor({
     }
   };
 
+  const replaceContent = (nextContent: string) => {
+    clearPendingAutosave();
+    setContent(nextContent);
+    setHasUnsavedChanges(nextContent !== lastSavedContentRef.current);
+  };
+
+  const applyTemplate = (mode: 'replace' | 'append') => {
+    const template = templates.find((item) => item.id === selectedTemplateId);
+    if (!template) return;
+    if (mode === 'replace' && content.trim() && !window.confirm('Replace the current draft with this template? Your unsaved text will be removed.')) return;
+    replaceContent(mode === 'append' && content.trim() ? `${content}\n\n${template.content}` : template.content);
+  };
+
+  const useDefaultTemplate = () => {
+    const defaultTemplate = templates.find((item) => item.is_default);
+    if (!defaultTemplate) return;
+    setSelectedTemplateId(defaultTemplate.id);
+    if (content.trim() && !window.confirm('Replace the current draft with your default template? Your unsaved text will be removed.')) return;
+    replaceContent(defaultTemplate.content);
+  };
+
+  const saveCurrentAsTemplate = async () => {
+    if (!templateName.trim()) { addToast('Give the template a name first', 'error'); return; }
+    setIsSavingTemplate(true);
+    const result = await createJournalTemplate({ name: templateName, content });
+    setIsSavingTemplate(false);
+    if (result.error) { addToast(result.error.message, 'error'); return; }
+    setTemplateName('');
+    addToast('Template saved', 'success');
+  };
+
   const handleManualSave = async () => {
     clearPendingAutosave();
     await saveEntry(content, true);
@@ -294,6 +332,12 @@ export function JournalEditor({
         <input type="checkbox" checked={isPrivate} onChange={(event) => { setIsPrivate(event.target.checked); setHasUnsavedChanges(true); }} className="mt-1" />
         <span><span className="font-medium">Private entry</span><span className="mt-1 block text-[var(--muted-foreground)]">Private entries do not appear in previews or search while locked. Set up a PIN in <a href="/private" className="underline">Private</a> first.</span></span>
       </label>
+
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)]" aria-labelledby="template-tools-title">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><h2 id="template-tools-title" className="font-semibold">Templates</h2><p className="mt-1 text-sm text-[var(--muted-foreground)]">Copy a prompt into this entry. Templates never update saved writing.</p></div><div className="flex flex-wrap gap-2"><button type="button" onClick={() => { if (!content.trim() || window.confirm('Clear the current draft? Your unsaved text will be removed.')) replaceContent(''); }} className="min-h-11 rounded-xl px-3 text-sm font-semibold text-[var(--muted-foreground)] hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Start blank</button>{templates.some((template) => template.is_default) && <button type="button" onClick={useDefaultTemplate} className="min-h-11 rounded-xl px-3 text-sm font-semibold text-[#477760] hover:bg-[#e3eee5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] dark:text-[#b8d8c1] dark:hover:bg-[#314a3a]">Use default</button>}</div></div>
+        {templates.length > 0 ? <div className="mt-4 flex flex-col gap-3 sm:flex-row"><label className="sr-only" htmlFor="journal-template">Choose a template</label><select id="journal-template" value={selectedTemplateId} onChange={(event) => setSelectedTemplateId(event.target.value)} className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"><option value="">Choose a template</option>{templates.map((template) => <option key={template.id} value={template.id}>{template.name}{template.is_default ? ' (Default)' : ''}</option>)}</select><div className="flex gap-2"><button type="button" disabled={!selectedTemplateId} onClick={() => applyTemplate('append')} className="min-h-11 rounded-xl border border-[var(--border)] px-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Append</button><button type="button" disabled={!selectedTemplateId} onClick={() => applyTemplate('replace')} className="min-h-11 rounded-xl bg-[var(--primary)] px-3 text-sm font-semibold text-[var(--primary-foreground)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Replace</button></div></div> : <p className="mt-4 text-sm text-[var(--muted-foreground)]">No templates yet. Create one in Settings.</p>}
+        <div className="mt-4 border-t border-[var(--border)] pt-4"><label htmlFor="save-template-name" className="text-sm font-medium">Save this draft as a template</label><div className="mt-2 flex flex-col gap-2 sm:flex-row"><input id="save-template-name" value={templateName} onChange={(event) => setTemplateName(event.target.value)} maxLength={120} placeholder="Template name" className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring)]" /><button type="button" disabled={isSavingTemplate} onClick={() => void saveCurrentAsTemplate()} className="min-h-11 rounded-xl border border-[var(--border)] px-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">{isSavingTemplate ? 'Saving…' : 'Save template'}</button></div></div>
+      </section>
 
       <AttachmentGrid
         entryId={entry?.id ?? null}

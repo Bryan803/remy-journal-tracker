@@ -13,6 +13,7 @@ interface CreateHabitParams {
   type: HabitType;
   target_value?: number | null;
   target_unit?: string | null;
+  target_time?: string | null;
   schedule_type: ScheduleType;
   schedule_config: ScheduleConfig;
   category_id?: string;
@@ -31,6 +32,10 @@ export async function createHabit(params: CreateHabitParams) {
     return { data: null, error: new Error('Unauthorized') };
   }
 
+  if (params.type === 'time' && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(params.target_time ?? '')) {
+    return { data: null, error: new Error('Target time is required for clock-time habits.') };
+  }
+
   const habitData: HabitInsert = {
     user_id: user.id,
     name: params.name,
@@ -38,6 +43,7 @@ export async function createHabit(params: CreateHabitParams) {
     type: params.type,
     target_value: params.target_value ?? null,
     target_unit: params.target_unit ?? null,
+    target_time: params.type === 'time' ? params.target_time : null,
     schedule_type: params.schedule_type,
     schedule_config: params.schedule_config,
     category_id: params.category_id ?? null,
@@ -70,12 +76,17 @@ export async function updateHabit(
     return { data: null, error: new Error('Unauthorized') };
   }
 
+  if (params.type === 'time' && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(params.target_time ?? '')) {
+    return { data: null, error: new Error('Target time is required for clock-time habits.') };
+  }
+
   const habitUpdate: HabitUpdate = {
     name: params.name,
     description: params.description,
     type: params.type,
     target_value: params.target_value,
     target_unit: params.target_unit,
+    target_time: params.type === 'time' ? params.target_time : null,
     schedule_type: params.schedule_type,
     schedule_config: params.schedule_config,
     category_id: params.category_id ?? undefined,

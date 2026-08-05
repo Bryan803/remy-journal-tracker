@@ -3,19 +3,19 @@ import { test, expect } from '@playwright/test';
 test.describe('Home Page', () => {
   test('should display the app title', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('main h1')).toContainText('re;');
+    await expect(page.locator('main h1')).toContainText('re;My');
   });
 
   test('should have correct meta title', async ({ page }) => {
     await page.goto('/');
-    await expect(page).toHaveTitle(/re;/);
+    await expect(page).toHaveTitle(/re;My/);
   });
 });
 
 test.describe('Navigation', () => {
   test('should navigate to login page', async ({ page }) => {
     await page.goto('/login');
-    await expect(page.locator('main h1')).toContainText('re;');
+    await expect(page.locator('main h1')).toContainText('re;My');
   });
 
   test('should redirect unauthenticated users from protected routes', async ({

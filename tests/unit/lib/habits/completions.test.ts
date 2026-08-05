@@ -3,12 +3,14 @@ import {
   recordCompletion,
   removeCompletion,
   getCompletionsForDateRange,
+  getCompletionsForDateKeyRange,
   isHabitCompletedOnDate,
 } from '@/lib/habits/completions';
 
 vi.mock('@/lib/supabase/server', () => ({
   createClient: () => ({
-    from: () => ({
+    auth: { getClaims: () => ({ data: { claims: { sub: 'user-1' } }, error: null }) },
+    from: (table: string) => ({
       select: () => ({
         eq: () => ({
           eq: () => ({
@@ -22,6 +24,7 @@ vi.mock('@/lib/supabase/server', () => ({
               data: { completed: true },
               error: null,
             }),
+            maybeSingle: () => ({ data: { id: 'habit-1', user_id: 'user-1', schedule_type: 'daily', schedule_config: {}, created_at: '2024-01-01T00:00:00Z' }, error: null }),
           }),
           gte: () => ({
             lte: () => ({
@@ -29,6 +32,7 @@ vi.mock('@/lib/supabase/server', () => ({
               error: null,
             }),
           }),
+          maybeSingle: () => ({ data: table === 'habits' ? { id: 'habit-1', user_id: 'user-1', schedule_type: 'daily', schedule_config: {}, created_at: '2024-01-01T00:00:00Z' } : { timezone: 'UTC' }, error: null }),
         }),
       }),
       insert: () => ({
@@ -67,7 +71,7 @@ describe('Habit Completions', () => {
     it('should record yes/no completion', async () => {
       const result = await recordCompletion({
         habitId: 'habit-1',
-        date: new Date('2024-01-15'),
+        dateKey: '2024-01-15',
         completed: true,
       });
 
@@ -77,7 +81,7 @@ describe('Habit Completions', () => {
     it('should record count completion with value', async () => {
       const result = await recordCompletion({
         habitId: 'habit-2',
-        date: new Date('2024-01-15'),
+        dateKey: '2024-01-15',
         completed: true,
         value: 8,
       });
@@ -88,7 +92,7 @@ describe('Habit Completions', () => {
     it('should record timed completion with seconds', async () => {
       const result = await recordCompletion({
         habitId: 'habit-3',
-        date: new Date('2024-01-15'),
+        dateKey: '2024-01-15',
         completed: true,
         value: 1800,
       });
@@ -99,7 +103,7 @@ describe('Habit Completions', () => {
     it('should record input completion with text', async () => {
       const result = await recordCompletion({
         habitId: 'habit-4',
-        date: new Date('2024-01-15'),
+        dateKey: '2024-01-15',
         completed: true,
         inputText: 'Grateful for family today',
       });
@@ -110,7 +114,7 @@ describe('Habit Completions', () => {
     it('should record input completion with image', async () => {
       const result = await recordCompletion({
         habitId: 'habit-4',
-        date: new Date('2024-01-15'),
+        dateKey: '2024-01-15',
         completed: true,
         inputImageUrl: 'https://example.com/image.jpg',
       });
@@ -121,13 +125,13 @@ describe('Habit Completions', () => {
     it('should upsert existing completion', async () => {
       const result1 = await recordCompletion({
         habitId: 'habit-1',
-        date: new Date('2024-01-15'),
+        dateKey: '2024-01-15',
         completed: false,
       });
 
       const result2 = await recordCompletion({
         habitId: 'habit-1',
-        date: new Date('2024-01-15'),
+        dateKey: '2024-01-15',
         completed: true,
       });
 
@@ -161,6 +165,11 @@ describe('Habit Completions', () => {
 
       expect(result.error).toBeNull();
     });
+  });
+
+  it('fetches a stable DATE range without converting it through a Date', async () => {
+    const result = await getCompletionsForDateKeyRange('user-1', '2026-08-01', '2026-08-31');
+    expect(result.error).toBeNull();
   });
 
   describe('isHabitCompletedOnDate', () => {

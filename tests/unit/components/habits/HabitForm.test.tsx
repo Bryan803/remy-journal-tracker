@@ -109,16 +109,30 @@ describe('HabitForm', () => {
     fireEvent.click(screen.getByRole('radio', {
       name: /Clock time Enter a specific time when logging it/i,
     }));
-    expect(screen.getByText(/daily card will show a clock-time input/i)).toBeVisible();
+    const targetTime = screen.getByLabelText(/target time/i);
+    expect(targetTime).toBeRequired();
 
     fireEvent.change(screen.getByPlaceholderText('e.g., Drink water'), {
       target: { value: 'Wake up' },
     });
+    fireEvent.change(targetTime, { target: { value: '07:00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create Habit' }));
 
     await waitFor(() => expect(createHabit).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'time', target_value: null, target_unit: null })
+      expect.objectContaining({ type: 'time', target_value: null, target_unit: null, target_time: '07:00' })
     ));
+  });
+
+  it('does not create a clock-time habit without a target time', async () => {
+    render(<HabitForm categories={[]} />);
+    fireEvent.change(screen.getByPlaceholderText('e.g., Drink water'), {
+      target: { value: 'Wake up' },
+    });
+    fireEvent.click(screen.getByRole('radio', { name: /Clock time/i }));
+    fireEvent.submit(screen.getByRole('button', { name: 'Create Habit' }).closest('form')!);
+
+    expect(await screen.findByText(/choose a target time/i)).toBeVisible();
+    expect(createHabit).not.toHaveBeenCalled();
   });
 
   it('creates and selects a category without leaving the habit form', async () => {

@@ -46,7 +46,7 @@ describe('HabitTodayProgress', () => {
         <HabitTodayProgress
           habit={makeHabit(type)}
           completion={null}
-          date={new Date('2026-07-29T12:00:00Z')}
+          dateKey="2026-07-29"
           userId="user-1"
         />
       );

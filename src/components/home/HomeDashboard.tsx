@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { format } from 'date-fns';
 import { HabitCalendar } from '@/components/calendar';
@@ -8,62 +8,52 @@ import { TodayHabitList } from '@/components/habits';
 import { TodayJournalLink } from '@/components/journal';
 import { Card } from '@/components/ui';
 import { DayTaskList } from '@/components/day-tasks';
-import { getCompletionsForDateRange } from '@/lib/habits/completions';
 import { getHabitsDueOnDate } from '@/lib/habits/scheduling';
+import { isHabitCompletionComplete } from '@/lib/habits/status';
+import type { CalendarRangeData } from '@/lib/calendar-range';
 import type { Category, DayTask, Habit, HabitCompletion, Note } from '@/types/database';
 
-type HabitWithCategory = Habit & { categories: Category | null };
+type HabitWithCategory = Habit & { categories?: Category | null };
 
 interface HomeDashboardProps {
   userId: string;
   habits: HabitWithCategory[];
   initialCompletions: HabitCompletion[];
+  initialCalendarRange: CalendarRangeData;
   hasJournalEntry: boolean;
   reminders: Note[];
   dayTasks: DayTask[];
+  dateKey: string;
+  timeZone: string;
 }
 
 export function HomeDashboard({
   userId,
   habits,
   initialCompletions,
+  initialCalendarRange,
   hasJournalEntry,
   reminders,
   dayTasks,
+  dateKey,
+  timeZone,
 }: HomeDashboardProps) {
   const [completions, setCompletions] = useState(initialCompletions);
+  const [homeDayTasks, setHomeDayTasks] = useState(dayTasks);
+  const [calendarRefreshKey, setCalendarRefreshKey] = useState(0);
   const today = useMemo(() => new Date(), []);
-  const todayKey = format(today, 'yyyy-MM-dd');
   const dueToday = useMemo(
-    () => getHabitsDueOnDate(habits, today),
-    [habits, today]
+    () => getHabitsDueOnDate(habits, dateKey, timeZone),
+    [habits, dateKey, timeZone]
   );
   const completedToday = useMemo(() => {
-    const completedIds = new Set(
+    const completionByHabit = new Map(
       completions
-        .filter(
-          (completion) =>
-            completion.completed_date === todayKey && completion.completed
-        )
-        .map((completion) => completion.habit_id)
+        .filter((completion) => completion.completed_date === dateKey)
+        .map((completion) => [completion.habit_id, completion])
     );
-    return dueToday.filter((habit) => completedIds.has(habit.id)).length;
-  }, [dueToday, completions, todayKey]);
-
-  const fetchCompletions = useCallback(
-    async (startDate: Date, endDate: Date) => {
-      const result = await getCompletionsForDateRange(
-        userId,
-        startDate,
-        endDate
-      );
-      if (result.error) {
-        throw new Error(result.error.message);
-      }
-      return result.data ?? [];
-    },
-    [userId]
-  );
+    return dueToday.filter((habit) => isHabitCompletionComplete(habit, completionByHabit.get(habit.id))).length;
+  }, [dueToday, completions, dateKey]);
 
   const completionLabel =
     dueToday.length === 0
@@ -84,7 +74,7 @@ export function HomeDashboard({
         <div className="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="mb-2 text-sm font-medium tracking-[0.16em] text-[#d4e7dc] uppercase">
-              {format(today, 'EEEE, d MMMM yyyy')}
+              {new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(today)}
             </p>
             <h2 className="max-w-xl text-3xl font-semibold sm:text-[2rem]">
               {welcomeMessage}
@@ -110,16 +100,17 @@ export function HomeDashboard({
               </h1>
             </div>
             <Link
-              href={`/day/${todayKey}`}
+              href={`/day/${dateKey}`}
               className="text-sm font-semibold text-[#477760] transition-colors hover:text-[#294f43] dark:text-[#9bc7b4] dark:hover:text-[#d6ecdf]"
             >
               Open today
             </Link>
           </div>
           <HabitCalendar
-            habits={habits}
-            initialCompletions={completions}
-            onFetchCompletions={fetchCompletions}
+            initialRangeData={initialCalendarRange}
+            todayKey={dateKey}
+            completionUpdates={completions}
+            refreshKey={calendarRefreshKey}
           />
         </Card>
 
@@ -143,7 +134,8 @@ export function HomeDashboard({
               <TodayHabitList
                 habits={habits}
                 completions={completions}
-                date={today}
+                dateKey={dateKey}
+                timeZone={timeZone}
                 userId={userId}
                 onUpdate={(completion) => {
                   if (!completion) return;
@@ -153,7 +145,7 @@ export function HomeDashboard({
             </div>
           </Card>
 
-          <Card padding="lg"><DayTaskList initialTasks={dayTasks} date={todayKey} /></Card>
+          <Card padding="lg"><DayTaskList initialTasks={homeDayTasks} date={dateKey} onTasksChange={(tasks) => { setHomeDayTasks(tasks); setCalendarRefreshKey((value) => value + 1); }} /></Card>
 
           <Card padding="lg" className="bg-[#fbf6ed] text-[#29342d] dark:bg-[#273127] dark:text-[#edf2ec]">
             <div className="flex items-start gap-4">

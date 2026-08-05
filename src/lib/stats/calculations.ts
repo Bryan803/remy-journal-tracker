@@ -1,13 +1,9 @@
-import {
-  differenceInDays,
-  parseISO,
-  startOfWeek,
-  endOfWeek,
-  eachDayOfInterval,
-  format,
-} from 'date-fns';
-import type { Habit, HabitCompletion } from '@/types/database';
+import type { DayTask, Habit, HabitCompletion } from '@/types/database';
 import { isHabitDueOnDate } from '@/lib/habits/scheduling';
+import { clockTimeToMinutes } from '@/lib/habits/time';
+import { calculateDailyProgressFromIndex, createDailyProgressIndex, getDayTaskCompletionDate } from '@/lib/daily-progress';
+import { isHabitCompletionComplete } from '@/lib/habits/status';
+import { addCalendarDays, assertDateKey } from '@/lib/calendar-date';
 
 export interface HabitStats {
   habitId: string;
@@ -25,6 +21,11 @@ export interface DailyStats {
   scheduled: number;
   completed: number;
   completionRate: number;
+  habitsScheduled: number;
+  habitsCompleted: number;
+  dayTasksScheduled: number;
+  dayTasksCompleted: number;
+  carryoverTasks: number;
 }
 
 export interface WeeklyStats {
@@ -55,6 +56,34 @@ export interface CompletionTimeInsight {
   latestMinutes: number;
   lastCompletedDate: string;
   lastCompletedMinutes: number;
+  targetMinutes?: number;
+  medianDeltaMinutes?: number;
+  onTimeRate?: number;
+  completionTimeLabel: 'recorded time' | 'check-off time';
+}
+
+export interface PeriodComparison {
+  currentRate: number;
+  previousRate: number | null;
+  percentagePointDelta: number | null;
+}
+
+export interface WeekdayStats {
+  weekday: number;
+  scheduled: number;
+  completed: number;
+  completionRate: number | null;
+}
+
+export interface DayTaskStats {
+  assigned: number;
+  completed: number;
+  sameDayCompleted: number;
+  carriedOver: number;
+  completedLate: number;
+  averageDaysLate: number | null;
+  openCarryover: number;
+  oldestOpenCarryoverDays: number | null;
 }
 
 interface CompletionTimeSample {
@@ -70,56 +99,125 @@ export function calculateCompletionRate(
   return Math.round((completed / total) * 100);
 }
 
+/** Returns the immediately preceding range with the same inclusive day count. */
+export function previousPeriodRange(startDateKey: string, endDateKey: string): { startDateKey: string; endDateKey: string } {
+  assertDateKey(startDateKey); assertDateKey(endDateKey);
+  let days = 0;
+  for (let day = startDateKey; day <= endDateKey; day = addCalendarDays(day, 1)) days += 1;
+  return { startDateKey: addCalendarDays(startDateKey, -days), endDateKey: addCalendarDays(startDateKey, -1) };
+}
+
+export function comparePeriods(current: readonly DailyStats[], previous: readonly DailyStats[]): PeriodComparison {
+  const rate = (days: readonly DailyStats[]) => {
+    const scheduled = days.reduce((sum, day) => sum + day.scheduled, 0);
+    const completed = days.reduce((sum, day) => sum + day.completed, 0);
+    return scheduled === 0 ? null : calculateCompletionRate(completed, scheduled);
+  };
+  const currentRate = rate(current) ?? 0;
+  const previousRate = rate(previous);
+  return { currentRate, previousRate, percentagePointDelta: previousRate === null ? null : currentRate - previousRate };
+}
+
+export function calculateWeekdayStats(dailyStats: readonly DailyStats[]): WeekdayStats[] {
+  return Array.from({ length: 7 }, (_, weekday) => {
+    const days = dailyStats.filter((day) => new Date(`${day.date}T00:00:00.000Z`).getUTCDay() === weekday);
+    const scheduled = days.reduce((sum, day) => sum + day.scheduled, 0);
+    const completed = days.reduce((sum, day) => sum + day.completed, 0);
+    return { weekday, scheduled, completed, completionRate: scheduled === 0 ? null : calculateCompletionRate(completed, scheduled) };
+  });
+}
+
+export function calculateDayTaskStats(tasks: readonly DayTask[], startDateKey: string, endDateKey: string, timeZone: string): DayTaskStats {
+  assertDateKey(startDateKey); assertDateKey(endDateKey);
+  const assigned = tasks.filter((task) => task.task_date >= startDateKey && task.task_date <= endDateKey);
+  const completed = assigned.filter((task) => getDayTaskCompletionDate(task, timeZone));
+  const lateDays = completed.map((task) => {
+    const completionDate = getDayTaskCompletionDate(task, timeZone)!;
+    let days = 0;
+    for (let date = task.task_date; date < completionDate; date = addCalendarDays(date, 1)) days += 1;
+    return days;
+  });
+  const open = tasks.filter((task) => task.task_date < endDateKey && !getDayTaskCompletionDate(task, timeZone));
+  const openAges = open.map((task) => {
+    let days = 0;
+    for (let date = task.task_date; date < endDateKey; date = addCalendarDays(date, 1)) days += 1;
+    return days;
+  });
+  const late = lateDays.filter((days) => days > 0);
+  return {
+    assigned: assigned.length,
+    completed: completed.length,
+    sameDayCompleted: lateDays.filter((days) => days === 0).length,
+    carriedOver: assigned.filter((task) => { const completedOn = getDayTaskCompletionDate(task, timeZone); return !completedOn || completedOn > task.task_date; }).length,
+    completedLate: late.length,
+    averageDaysLate: late.length ? Math.round((late.reduce((sum, days) => sum + days, 0) / late.length) * 10) / 10 : null,
+    openCarryover: open.length,
+    oldestOpenCarryoverDays: openAges.length ? Math.max(...openAges) : null,
+  };
+}
+
+/** Median on a 24-hour clock, rotating around its largest empty gap first. */
+export function circularMedianMinutes(samples: readonly number[]): number | null {
+  if (samples.length === 0) return null;
+  const sorted = [...samples].sort((a, b) => a - b);
+  if (sorted.length === 1) return sorted[0];
+  let largestGap = -1;
+  let splitAfter = 0;
+  for (let index = 0; index < sorted.length; index += 1) {
+    const next = index === sorted.length - 1 ? sorted[0] + 1440 : sorted[index + 1];
+    if (next - sorted[index] > largestGap) { largestGap = next - sorted[index]; splitAfter = index; }
+  }
+  const rotated = [...sorted.slice(splitAfter + 1), ...sorted.slice(0, splitAfter + 1).map((value) => value + 1440)];
+  const middle = Math.floor(rotated.length / 2);
+  const median = rotated.length % 2 === 1 ? rotated[middle] : Math.round((rotated[middle - 1] + rotated[middle]) / 2);
+  return median % 1440;
+}
+
 export function calculateStreak(
   habit: Habit,
   completions: HabitCompletion[],
-  endDate: Date = new Date()
+  endDateKey: string,
+  timeZone: string
 ): { current: number; longest: number } {
+  assertDateKey(endDateKey);
   const completedDates = new Set(
-    completions.filter((c) => c.completed).map((c) => c.completed_date)
+    completions
+      .filter((c) => isHabitCompletionComplete(habit, c))
+      .map((c) => c.completed_date)
   );
 
   let currentStreak = 0;
   let longestStreak = 0;
   let tempStreak = 0;
-  let checkDate = new Date(endDate);
+  let checkDate = endDateKey;
 
-  while (true) {
-    const dateStr = format(checkDate, 'yyyy-MM-dd');
-    const isScheduled = isHabitDueOnDate(habit, checkDate);
+  for (let checked = 0; checked <= 365; checked++) {
+    const isScheduled = isHabitDueOnDate(habit, checkDate, timeZone);
 
     if (isScheduled) {
-      if (completedDates.has(dateStr)) {
+      if (completedDates.has(checkDate)) {
         currentStreak++;
       } else {
         break;
       }
     }
-
-    checkDate = new Date(checkDate.getTime() - 24 * 60 * 60 * 1000);
-
-    if (differenceInDays(endDate, checkDate) > 365) break;
+    checkDate = addCalendarDays(checkDate, -1);
   }
 
   const sortedCompletions = [...completions]
-    .filter((c) => c.completed)
+    .filter((c) => isHabitCompletionComplete(habit, c))
     .sort((a, b) => a.completed_date.localeCompare(b.completed_date));
 
   if (sortedCompletions.length > 0) {
-    const startDate = parseISO(sortedCompletions[0].completed_date);
-    const lastDate = parseISO(
-      sortedCompletions[sortedCompletions.length - 1].completed_date
-    );
-
-    checkDate = new Date(startDate);
+    const lastDate = sortedCompletions[sortedCompletions.length - 1].completed_date;
+    checkDate = sortedCompletions[0].completed_date;
     tempStreak = 0;
 
     while (checkDate <= lastDate) {
-      const dateStr = format(checkDate, 'yyyy-MM-dd');
-      const isScheduled = isHabitDueOnDate(habit, checkDate);
+      const isScheduled = isHabitDueOnDate(habit, checkDate, timeZone);
 
       if (isScheduled) {
-        if (completedDates.has(dateStr)) {
+        if (completedDates.has(checkDate)) {
           tempStreak++;
           longestStreak = Math.max(longestStreak, tempStreak);
         } else {
@@ -127,7 +225,7 @@ export function calculateStreak(
         }
       }
 
-      checkDate = new Date(checkDate.getTime() + 24 * 60 * 60 * 1000);
+      checkDate = addCalendarDays(checkDate, 1);
     }
   }
 
@@ -140,35 +238,35 @@ export function calculateStreak(
 export function calculateHabitStats(
   habit: Habit,
   completions: HabitCompletion[],
-  startDate: Date,
-  endDate: Date
+  startDateKey: string,
+  endDateKey: string,
+  timeZone: string
 ): HabitStats {
   const habitCompletions = completions.filter((c) => c.habit_id === habit.id);
   const completedDates = new Set(
-    habitCompletions.filter((c) => c.completed).map((c) => c.completed_date)
+    habitCompletions
+      .filter((c) => isHabitCompletionComplete(habit, c))
+      .map((c) => c.completed_date)
   );
 
   let totalScheduled = 0;
   let totalCompleted = 0;
   const values: number[] = [];
 
-  const days = eachDayOfInterval({ start: startDate, end: endDate });
-
-  for (const day of days) {
-    if (isHabitDueOnDate(habit, day)) {
+  for (let day = startDateKey; day <= endDateKey; day = addCalendarDays(day, 1)) {
+    if (isHabitDueOnDate(habit, day, timeZone)) {
       totalScheduled++;
-      const dateStr = format(day, 'yyyy-MM-dd');
-      if (completedDates.has(dateStr)) {
+      if (completedDates.has(day)) {
         totalCompleted++;
       }
     }
   }
 
   habitCompletions
-    .filter((c) => c.completed && c.value !== null)
+    .filter((c) => isHabitCompletionComplete(habit, c) && c.value !== null)
     .forEach((c) => values.push(c.value!));
 
-  const streaks = calculateStreak(habit, habitCompletions, endDate);
+  const streaks = calculateStreak(habit, habitCompletions, endDateKey, timeZone);
 
   return {
     habitId: habit.id,
@@ -189,55 +287,66 @@ export function calculateHabitStats(
 export function calculateDailyStats(
   habits: Habit[],
   completions: HabitCompletion[],
-  startDate: Date,
-  endDate: Date
+  startDateKey: string,
+  endDateKey: string,
+  timeZone: string,
+  dayTasks: DayTask[] = []
 ): DailyStats[] {
-  const completionsByDate = new Map<string, Set<string>>();
+  assertDateKey(startDateKey); assertDateKey(endDateKey);
+  const index = createDailyProgressIndex({ habits, completions, dayTasks, timeZone });
+  const activeCarryover = new Map<string, DayTask>();
+  const removalsByDate = new Map<string, string[]>();
+  for (const task of index.tasksByAssignedDate) {
+    const completionDate = getDayTaskCompletionDate(task, timeZone);
+    if (task.task_date < startDateKey && (!completionDate || completionDate > startDateKey)) activeCarryover.set(task.id, task);
+    if (completionDate && completionDate >= startDateKey && completionDate <= endDateKey) {
+      const removals = removalsByDate.get(completionDate) ?? [];
+      removals.push(task.id); removalsByDate.set(completionDate, removals);
+    }
+  }
+  const daily: DailyStats[] = [];
+  for (let dateKey = startDateKey; dateKey <= endDateKey; dateKey = addCalendarDays(dateKey, 1)) {
+    for (const taskId of removalsByDate.get(dateKey) ?? []) activeCarryover.delete(taskId);
+    const progress = calculateDailyProgressFromIndex({ dateKey, index, carryoverTasks: activeCarryover.size });
 
-  completions
-    .filter((c) => c.completed)
-    .forEach((c) => {
-      if (!completionsByDate.has(c.completed_date)) {
-        completionsByDate.set(c.completed_date, new Set());
-      }
-      completionsByDate.get(c.completed_date)!.add(c.habit_id);
+    daily.push({
+      date: progress.date,
+      scheduled: progress.scheduled,
+      completed: progress.completed,
+      completionRate: progress.completionRate,
+      habitsScheduled: progress.habitsScheduled,
+      habitsCompleted: progress.habitsCompleted,
+      dayTasksScheduled: progress.dayTasksScheduled,
+      dayTasksCompleted: progress.dayTasksCompleted,
+      carryoverTasks: progress.carryoverTasks,
     });
-
-  const days = eachDayOfInterval({ start: startDate, end: endDate });
-
-  return days.map((day) => {
-    const dateStr = format(day, 'yyyy-MM-dd');
-    const scheduledHabits = habits.filter((h) => isHabitDueOnDate(h, day));
-    const completedHabits = completionsByDate.get(dateStr) || new Set();
-    const completed = scheduledHabits.filter((h) =>
-      completedHabits.has(h.id)
-    ).length;
-
-    return {
-      date: dateStr,
-      scheduled: scheduledHabits.length,
-      completed,
-      completionRate: calculateCompletionRate(
-        completed,
-        scheduledHabits.length
-      ),
-    };
-  });
+    for (const task of index.assignedTasksByDate.get(dateKey) ?? []) {
+      const completionDate = getDayTaskCompletionDate(task, timeZone);
+      if (!completionDate || completionDate > dateKey) activeCarryover.set(task.id, task);
+    }
+  }
+  return daily;
 }
 
 export function calculateWeeklyStats(
   habits: Habit[],
   completions: HabitCompletion[],
-  weekDate: Date
+  weekDateKey: string,
+  timeZone: string,
+  dayTasks: DayTask[] = []
 ): WeeklyStats {
-  const weekStart = startOfWeek(weekDate, { weekStartsOn: 1 });
-  const weekEnd = endOfWeek(weekDate, { weekStartsOn: 1 });
+  assertDateKey(weekDateKey);
+  const dayOfWeek = new Date(`${weekDateKey}T00:00:00.000Z`).getUTCDay();
+  const weekStartKey = addCalendarDays(weekDateKey, dayOfWeek === 0 ? -6 : 1 - dayOfWeek);
+  const weekEndKey = addCalendarDays(weekStartKey, 6);
 
   const dailyBreakdown = calculateDailyStats(
     habits,
     completions,
-    weekStart,
-    weekEnd
+    weekStartKey,
+    weekEndKey,
+    timeZone,
+    dayTasks
   );
 
   const totalScheduled = dailyBreakdown.reduce(
@@ -250,8 +359,8 @@ export function calculateWeeklyStats(
   );
 
   return {
-    weekStart: format(weekStart, 'yyyy-MM-dd'),
-    weekEnd: format(weekEnd, 'yyyy-MM-dd'),
+    weekStart: weekStartKey,
+    weekEnd: weekEndKey,
     totalScheduled,
     totalCompleted,
     completionRate: calculateCompletionRate(totalCompleted, totalScheduled),
@@ -262,15 +371,19 @@ export function calculateWeeklyStats(
 export function calculateOverallStats(
   habits: Habit[],
   completions: HabitCompletion[],
-  startDate: Date,
-  endDate: Date
+  startDateKey: string,
+  endDateKey: string,
+  timeZone: string,
+  dayTasks: DayTask[] = []
 ): OverallStats {
   const activeHabits = habits.filter((h) => h.is_active);
   const dailyStats = calculateDailyStats(
     habits,
     completions,
-    startDate,
-    endDate
+    startDateKey,
+    endDateKey,
+    timeZone,
+    dayTasks
   );
 
   const totalScheduled = dailyStats.reduce((sum, d) => sum + d.scheduled, 0);
@@ -321,12 +434,13 @@ export function calculateOverallStats(
 export function getTopHabits(
   habits: Habit[],
   completions: HabitCompletion[],
-  startDate: Date,
-  endDate: Date,
+  startDateKey: string,
+  endDateKey: string,
+  timeZone: string,
   limit: number = 5
 ): HabitStats[] {
   const stats = habits.map((h) =>
-    calculateHabitStats(h, completions, startDate, endDate)
+    calculateHabitStats(h, completions, startDateKey, endDateKey, timeZone)
   );
   return stats
     .filter((s) => s.totalScheduled > 0)
@@ -337,12 +451,13 @@ export function getTopHabits(
 export function getHabitsNeedingAttention(
   habits: Habit[],
   completions: HabitCompletion[],
-  startDate: Date,
-  endDate: Date,
+  startDateKey: string,
+  endDateKey: string,
+  timeZone: string,
   limit: number = 5
 ): HabitStats[] {
   const stats = habits.map((h) =>
-    calculateHabitStats(h, completions, startDate, endDate)
+    calculateHabitStats(h, completions, startDateKey, endDateKey, timeZone)
   );
   return stats
     .filter((s) => s.totalScheduled > 0)
@@ -369,7 +484,10 @@ export function getCompletionTimeInsights(
     ]);
   };
 
-  completions.filter((completion) => completion.completed).forEach((completion) => {
+  completions.filter((completion) => {
+    const habit = habitMap.get(completion.habit_id);
+    return habit !== undefined && isHabitCompletionComplete(habit, completion);
+  }).forEach((completion) => {
     const recordedTime = completion.completed_time?.match(/^(\d{2}):(\d{2})/);
     if (recordedTime) {
       const hour = Number(recordedTime[1]);
@@ -402,10 +520,15 @@ export function getCompletionTimeInsights(
       const lastCompleted = [...samples].sort(
         (a, b) => b.completedDate.localeCompare(a.completedDate)
       )[0];
-      const middle = Math.floor(sorted.length / 2);
-      const medianMinutes = sorted.length % 2 === 1
-        ? sorted[middle]
-        : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
+      const medianMinutes = circularMedianMinutes(sorted)!;
+
+      const targetMinutes = clockTimeToMinutes(
+        habitMap.get(habitId)?.target_time
+      );
+      const onTimeSamples =
+        targetMinutes === null
+          ? []
+          : samples.filter((sample) => sample.minutes <= targetMinutes);
 
       return {
         habitId,
@@ -416,6 +539,16 @@ export function getCompletionTimeInsights(
         latestMinutes: sorted[sorted.length - 1],
         lastCompletedDate: lastCompleted.completedDate,
         lastCompletedMinutes: lastCompleted.minutes,
+        completionTimeLabel: habitMap.get(habitId)?.type === 'time' ? 'recorded time' as const : 'check-off time' as const,
+        ...(targetMinutes === null
+          ? {}
+          : {
+              targetMinutes,
+              medianDeltaMinutes: medianMinutes - targetMinutes,
+              onTimeRate: Math.round(
+                (onTimeSamples.length / samples.length) * 100
+              ),
+            }),
       };
     })
     .sort((a, b) => b.samples - a.samples || a.habitName.localeCompare(b.habitName))

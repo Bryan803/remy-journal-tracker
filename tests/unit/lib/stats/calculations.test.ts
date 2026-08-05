@@ -1,15 +1,29 @@
 import { describe, it, expect } from 'vitest';
 import {
   calculateCompletionRate,
-  calculateStreak,
-  calculateHabitStats,
-  calculateDailyStats,
-  calculateWeeklyStats,
-  calculateOverallStats,
-  getTopHabits,
-  getHabitsNeedingAttention,
+  calculateStreak as calculateStreakForKey,
+  calculateHabitStats as calculateHabitStatsForKey,
+  calculateDailyStats as calculateDailyStatsForKey,
+  calculateWeeklyStats as calculateWeeklyStatsForKey,
+  calculateOverallStats as calculateOverallStatsForKey,
+  getTopHabits as getTopHabitsForKey,
+  getHabitsNeedingAttention as getHabitsNeedingAttentionForKey,
+  previousPeriodRange,
+  comparePeriods,
+  calculateWeekdayStats,
+  calculateDayTaskStats,
+  circularMedianMinutes,
 } from '@/lib/stats/calculations';
-import type { Habit, HabitCompletion } from '@/types/database';
+import type { DayTask, Habit, HabitCompletion } from '@/types/database';
+
+const dateKey = (date: Date) => date.toISOString().slice(0, 10);
+const calculateStreak = (habit: Habit, completions: HabitCompletion[], endDate = new Date()) => calculateStreakForKey(habit, completions, dateKey(endDate), 'UTC');
+const calculateHabitStats = (habit: Habit, completions: HabitCompletion[], startDate: Date, endDate: Date) => calculateHabitStatsForKey(habit, completions, dateKey(startDate), dateKey(endDate), 'UTC');
+const calculateDailyStats = (habits: Habit[], completions: HabitCompletion[], startDate: Date, endDate: Date) => calculateDailyStatsForKey(habits, completions, dateKey(startDate), dateKey(endDate), 'UTC');
+const calculateWeeklyStats = (habits: Habit[], completions: HabitCompletion[], weekDate: Date) => calculateWeeklyStatsForKey(habits, completions, dateKey(weekDate), 'UTC');
+const calculateOverallStats = (habits: Habit[], completions: HabitCompletion[], startDate: Date, endDate: Date) => calculateOverallStatsForKey(habits, completions, dateKey(startDate), dateKey(endDate), 'UTC');
+const getTopHabits = (habits: Habit[], completions: HabitCompletion[], startDate: Date, endDate: Date, limit?: number) => getTopHabitsForKey(habits, completions, dateKey(startDate), dateKey(endDate), 'UTC', limit);
+const getHabitsNeedingAttention = (habits: Habit[], completions: HabitCompletion[], startDate: Date, endDate: Date, limit?: number) => getHabitsNeedingAttentionForKey(habits, completions, dateKey(startDate), dateKey(endDate), 'UTC', limit);
 
 const createMockHabit = (overrides: Partial<Habit> = {}): Habit => ({
   id: 'habit-1',
@@ -117,7 +131,7 @@ describe('calculateHabitStats', () => {
   it('should calculate average value for count habits', () => {
     const habit = createMockHabit({ type: 'count', target_value: 10 });
     const completions = [
-      createMockCompletion({ completed_date: '2024-01-01', value: 8 }),
+      createMockCompletion({ completed_date: '2024-01-01', value: 10 }),
       createMockCompletion({
         id: 'c2',
         completed_date: '2024-01-02',
@@ -134,7 +148,17 @@ describe('calculateHabitStats', () => {
 
     const stats = calculateHabitStats(habit, completions, startDate, endDate);
 
-    expect(stats.averageValue).toBe(10);
+    expect(stats.averageValue).toBe(10.7);
+  });
+
+  it('interprets one count record consistently in rate, streaks, and completed-value averages', () => {
+    const habit = createMockHabit({ type: 'count', target_value: 8 });
+    const completions = [
+      createMockCompletion({ completed_date: '2024-01-01', completed: true, value: 1 }),
+      createMockCompletion({ id: 'complete', completed_date: '2024-01-02', completed: false, value: 8 }),
+    ];
+    const stats = calculateHabitStats(habit, completions, new Date('2024-01-01'), new Date('2024-01-02'));
+    expect(stats).toMatchObject({ totalCompleted: 1, completionRate: 50, currentStreak: 1, longestStreak: 1, averageValue: 8 });
   });
 });
 
@@ -260,5 +284,29 @@ describe('getHabitsNeedingAttention', () => {
 
     expect(attention[0].habitName).toBe('Low');
     expect(attention[0].completionRate).toBe(0);
+  });
+});
+
+describe('statistics range helpers', () => {
+  it('compares the immediately preceding equal-length period', () => {
+    expect(previousPeriodRange('2026-08-01', '2026-08-07')).toEqual({ startDateKey: '2026-07-25', endDateKey: '2026-07-31' });
+    expect(comparePeriods([{ date: '2026-08-01', scheduled: 4, completed: 3, completionRate: 75, habitsScheduled: 4, habitsCompleted: 3, dayTasksScheduled: 0, dayTasksCompleted: 0, carryoverTasks: 0 }], [{ date: '2026-07-25', scheduled: 4, completed: 2, completionRate: 50, habitsScheduled: 4, habitsCompleted: 2, dayTasksScheduled: 0, dayTasksCompleted: 0, carryoverTasks: 0 }])).toMatchObject({ currentRate: 75, previousRate: 50, percentagePointDelta: 25 });
+  });
+
+  it('aggregates weekday rates without fabricating a rate for empty weekdays', () => {
+    const weekdays = calculateWeekdayStats([{ date: '2026-08-03', scheduled: 2, completed: 1, completionRate: 50, habitsScheduled: 2, habitsCompleted: 1, dayTasksScheduled: 0, dayTasksCompleted: 0, carryoverTasks: 0 }]);
+    expect(weekdays[1]).toMatchObject({ scheduled: 2, completed: 1, completionRate: 50 });
+    expect(weekdays[2].completionRate).toBeNull();
+  });
+
+  it('uses a circular median around midnight', () => {
+    expect(circularMedianMinutes([5, 1435])).toBe(0);
+    expect(circularMedianMinutes([])).toBeNull();
+  });
+
+  it('reports same-day, late, and open carryover day tasks separately', () => {
+    const task = (id: string, taskDate: string, completedAt: string | null): DayTask => ({ id, user_id: 'user', name: id, task_date: taskDate, type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: completedAt, created_at: `${taskDate}T00:00:00.000Z`, updated_at: '' });
+    const stats = calculateDayTaskStats([task('same', '2026-08-01', '2026-08-01T12:00:00.000Z'), task('late', '2026-08-01', '2026-08-03T12:00:00.000Z'), task('open', '2026-08-02', null)], '2026-08-01', '2026-08-04', 'UTC');
+    expect(stats).toMatchObject({ assigned: 3, completed: 2, sameDayCompleted: 1, carriedOver: 2, completedLate: 1, averageDaysLate: 2, openCarryover: 1, oldestOpenCarryoverDays: 2 });
   });
 });

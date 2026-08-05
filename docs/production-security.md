@@ -2,8 +2,8 @@
 
 ## Supabase configuration
 
-1. Apply `supabase/migrations/001_initial_schema.sql` and
-   `supabase/migrations/002_private_journal_storage.sql` in order.
+1. Apply `supabase/migrations/20260131180229_initial_schema.sql` and
+   `supabase/migrations/20260730032341_private_journal_storage.sql` in order.
 2. Confirm all six application tables have RLS enabled and that the private
    `journal-images` bucket has the four `journal images ... own folder`
    policies.

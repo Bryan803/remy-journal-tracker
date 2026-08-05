@@ -3,12 +3,12 @@ import { expect, test, type Page } from '@playwright/test';
 test.describe('Authenticated journeys', () => {
   test('keeps the authenticated session after a reload', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Your month at a glance' })).toBeVisible();
 
     await page.reload();
 
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Your month at a glance' })).toBeVisible();
 
     await page.goto('/settings');
     await expect(
@@ -26,8 +26,9 @@ test.describe('Authenticated journeys', () => {
 
     const yesNoName = `${prefix} yes-no`;
     await createHabit(page, yesNoName, 'Yes/No');
-    await page.getByRole('button', { name: 'Mark as complete' }).click();
-    await expect(page.getByRole('button', { name: 'Mark as incomplete' })).toBeVisible();
+    await performServerAction(page, () =>
+      page.getByRole('button', { name: 'Mark as complete' }).click()
+    );
     await page.reload();
     await expect(page.getByRole('button', { name: 'Mark as incomplete' })).toBeVisible();
 
@@ -37,15 +38,14 @@ test.describe('Authenticated journeys', () => {
     const increaseCount = countCard.getByRole('button', {
       name: 'Increase count (hold for +5)',
     });
-    await increaseCount.click();
+    await performServerAction(page, () => increaseCount.click());
+    await page.reload();
     await expect(countCard).toContainText('1');
     await increaseCount.evaluate((element) =>
       element.scrollIntoView({ block: 'center' })
     );
-    await expect(increaseCount).toBeEnabled();
     await increaseCount.focus();
-    await page.keyboard.press('Enter');
-    await expect(countCard).toContainText('2');
+    await performServerAction(page, () => page.keyboard.press('Enter'));
     await page.reload();
     await expect(page.locator('[data-testid^="habit-count-"]')).toContainText('2');
 
@@ -57,8 +57,9 @@ test.describe('Authenticated journeys', () => {
     await page.waitForTimeout(1_100);
     await timedCard.getByRole('button', { name: 'Pause timer' }).click();
     await expect(timedCard).toContainText(/0:0[1-9]/);
-    await timedCard.getByRole('button', { name: 'Stop and save timer' }).click();
-    await expect(timedCard.getByRole('button', { name: 'Start timer' })).toBeVisible();
+    await performServerAction(page, () =>
+      timedCard.getByRole('button', { name: 'Stop and save timer' }).click()
+    );
     await page.reload();
     await expect(page.locator('[data-testid^="habit-timed-"]')).toContainText(
       /0:0[1-9]/
@@ -70,8 +71,9 @@ test.describe('Authenticated journeys', () => {
     const inputCard = page.locator('[data-testid^="habit-input-"]');
     await inputCard.getByRole('button', { name: inputName }).click();
     await inputCard.getByPlaceholder('Enter your response...').fill(response);
-    await inputCard.getByRole('button', { name: 'Save' }).click();
-    await expect(inputCard).toContainText(response);
+    await performServerAction(page, () =>
+      inputCard.getByRole('button', { name: 'Save' }).click()
+    );
     await page.reload();
     const reloadedInputCard = page.locator('[data-testid^="habit-input-"]');
     await reloadedInputCard.getByRole('button', { name: inputName }).click();
@@ -92,8 +94,8 @@ test.describe('Authenticated journeys', () => {
     await page.goto(`/journal/${date}/edit`);
     const editor = page.getByPlaceholder('Write your thoughts for today...');
     await editor.fill(content);
-    await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
-    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(
       page.getByRole('alert').filter({ hasText: 'Entry saved' })
     ).toBeVisible();
@@ -150,8 +152,8 @@ test.describe('Authenticated journeys', () => {
 
     await page.goto('/settings/categories');
     await page.getByRole('button', { name: 'Add Category' }).click();
-    await page.getByPlaceholder('Category name').fill(categoryName);
-    await page.getByRole('button', { name: 'Create' }).click();
+    await page.getByRole('textbox', { name: 'Name' }).fill(categoryName);
+    await page.getByRole('button', { name: 'Save category' }).click();
     await expect(page.getByText(categoryName)).toBeVisible();
     await expect(page.getByRole('link', { name: 'Back to Settings' })).toHaveAttribute(
       'href',
@@ -169,7 +171,11 @@ test.describe('Authenticated journeys', () => {
     );
 
     const downloadPromise = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Export Habits' }).click();
+    await page
+      .getByRole('button', {
+        name: 'Habits JSON with schedules and categories',
+      })
+      .click();
     const download = await downloadPromise;
     const exported = JSON.parse(await download.createReadStream().then(readStream));
     const exportedHabit = exported.find(
@@ -182,7 +188,7 @@ test.describe('Authenticated journeys', () => {
       mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify([exportedHabit])),
     });
-    await expect(page.getByText(/Import complete! Imported/)).toBeVisible();
+    await expect(page.getByRole('status')).toContainText(/Imported \d+ habits\./);
   });
 });
 
@@ -229,4 +235,14 @@ async function readStream(stream: NodeJS.ReadableStream | null): Promise<string>
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   }
   return Buffer.concat(chunks).toString('utf8');
+}
+
+async function performServerAction(page: Page, trigger: () => Promise<void>) {
+  const responsePromise = page.waitForResponse((response) => {
+    const headers = response.request().headers();
+    return response.request().method() === 'POST' && Boolean(headers['next-action']);
+  });
+  await trigger();
+  const response = await responsePromise;
+  expect(response.ok(), 'Habit completion server action failed').toBe(true);
 }

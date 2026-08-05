@@ -1,0 +1,115 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CountHabit } from '@/components/habits/CountHabit';
+import { InputHabit } from '@/components/habits/InputHabit';
+import { YesNoHabit } from '@/components/habits/YesNoHabit';
+import { recordCompletion } from '@/lib/habits/completions';
+import type { Habit, HabitType } from '@/types/database';
+
+vi.mock('@/lib/habits/completions', () => ({
+  recordCompletion: vi.fn(),
+}));
+
+const mockedRecordCompletion = vi.mocked(recordCompletion);
+const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+function makeHabit(type: HabitType): Habit {
+  return {
+    id: `habit-${type}`,
+    user_id: 'user-1',
+    category_id: null,
+    name: `${type} habit`,
+    description: null,
+    type,
+    target_value: type === 'count' ? 2 : null,
+    target_unit: null,
+    schedule_type: 'daily',
+    schedule_config: {},
+    is_active: true,
+    created_at: '2026-08-05T00:00:00Z',
+    updated_at: '2026-08-05T00:00:00Z',
+  };
+}
+
+describe('habit completion controls', () => {
+  beforeEach(() => {
+    mockedRecordCompletion.mockReset();
+    consoleError.mockClear();
+  });
+
+  afterEach(async () => {
+    await waitFor(() => expect(consoleError).toHaveBeenCalled());
+  });
+
+  it('rolls a Yes/No optimistic update back when persistence fails', async () => {
+    mockedRecordCompletion.mockResolvedValueOnce({
+      data: null,
+      error: new Error('save failed'),
+    });
+
+    render(
+      <YesNoHabit
+        habit={makeHabit('yes_no')}
+        completion={null}
+        dateKey="2026-08-05"
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as complete' }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Mark as complete' })
+      ).toBeEnabled()
+    );
+  });
+
+  it('rolls a Count optimistic update back when persistence fails', async () => {
+    mockedRecordCompletion.mockResolvedValueOnce({
+      data: null,
+      error: new Error('save failed'),
+    });
+
+    render(
+      <CountHabit
+        habit={makeHabit('count')}
+        completion={null}
+        dateKey="2026-08-05"
+      />
+    );
+
+    const card = screen.getByTestId('habit-count-habit-count');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Increase count (hold for +5)' })
+    );
+
+    await waitFor(() => expect(within(card).getByText('0')).toBeVisible());
+    expect(
+      screen.getByRole('button', { name: 'Increase count (hold for +5)' })
+    ).toBeEnabled();
+  });
+
+  it('keeps Input content open when persistence fails', async () => {
+    mockedRecordCompletion.mockResolvedValueOnce({
+      data: null,
+      error: new Error('save failed'),
+    });
+
+    render(
+      <InputHabit
+        habit={makeHabit('input')}
+        completion={null}
+        dateKey="2026-08-05"
+        userId="user-1"
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'input habit' }));
+    const input = screen.getByPlaceholderText('Enter your response...');
+    fireEvent.change(input, { target: { value: 'Keep this response' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(input).toBeVisible());
+    expect(input).toHaveValue('Keep this response');
+  });
+});

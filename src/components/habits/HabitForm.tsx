@@ -21,6 +21,7 @@ interface HabitFormProps {
     type: HabitType;
     target_value: number | null;
     target_unit: string | null;
+    target_time?: string | null;
     schedule_type: ScheduleType;
     schedule_config: ScheduleConfig;
     category_id: string | null;
@@ -93,6 +94,9 @@ export function HabitForm({
   const [type, setType] = useState<HabitType>(habit?.type ?? 'yes_no');
   const [targetValue, setTargetValue] = useState(habit?.target_value ?? 1);
   const [targetUnit, setTargetUnit] = useState(habit?.target_unit ?? '');
+  const [targetTime, setTargetTime] = useState(
+    habit?.target_time?.slice(0, 5) ?? ''
+  );
   const [scheduleType, setScheduleType] = useState<ScheduleType>(
     habit?.schedule_type ?? 'daily'
   );
@@ -149,6 +153,11 @@ export function HabitForm({
       return;
     }
 
+    if (type === 'time' && !targetTime) {
+      setError('Choose a target time for this clock-time habit.');
+      return;
+    }
+
     isSubmitting.current = true;
 
     startTransition(async () => {
@@ -160,6 +169,7 @@ export function HabitForm({
           target_value:
             type === 'count' || type === 'timed' ? targetValue : null,
           target_unit: type === 'count' ? targetUnit || null : null,
+          target_time: type === 'time' ? targetTime : null,
           schedule_type: scheduleType,
           schedule_config: getScheduleConfig(),
           category_id: categoryId || undefined,
@@ -403,9 +413,26 @@ export function HabitForm({
           ))}
         </div>
         {type === 'time' && (
-          <p className="mt-3 rounded-xl bg-[var(--secondary)] px-4 py-3 text-sm leading-6 text-[var(--muted-foreground)]">
-            After creating this habit, its daily card will show a clock-time input so you can record exactly when it happened.
-          </p>
+          <div className="mt-3 rounded-xl bg-[var(--secondary)] px-4 py-4">
+            <label
+              htmlFor="habit-target-time"
+              className="block text-sm font-medium text-[var(--foreground)]"
+            >
+              Target time <span aria-hidden="true">*</span>
+            </label>
+            <input
+              id="habit-target-time"
+              type="time"
+              required
+              value={targetTime}
+              onChange={(event) => setTargetTime(event.target.value)}
+              className="mt-2 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 font-mono text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:max-w-52"
+            />
+            <p className="mt-2 text-sm leading-6 text-[var(--muted-foreground)]">
+              Set the time you aim to complete this habit by. The daily card
+              will ask when it actually happened.
+            </p>
+          </div>
         )}
       </fieldset>
 
