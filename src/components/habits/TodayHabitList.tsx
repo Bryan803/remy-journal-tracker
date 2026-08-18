@@ -84,7 +84,7 @@ export function TodayHabitList({
       case 'yes_no':
         return (
           <YesNoHabit
-            key={habit.id}
+            key={`${habit.id}:${dateKey}`}
             habit={habit}
             completion={completion}
             dateKey={dateKey}
@@ -94,7 +94,7 @@ export function TodayHabitList({
       case 'count':
         return (
           <CountHabit
-            key={habit.id}
+            key={`${habit.id}:${dateKey}`}
             habit={habit}
             completion={completion}
             dateKey={dateKey}
@@ -104,7 +104,7 @@ export function TodayHabitList({
       case 'timed':
         return (
           <TimedHabit
-            key={habit.id}
+            key={`${habit.id}:${dateKey}`}
             habit={habit}
             completion={completion}
             dateKey={dateKey}
@@ -114,7 +114,7 @@ export function TodayHabitList({
       case 'time':
         return (
           <TimeHabit
-            key={habit.id}
+            key={`${habit.id}:${dateKey}`}
             habit={habit}
             completion={completion}
             dateKey={dateKey}
@@ -124,7 +124,7 @@ export function TodayHabitList({
       case 'input':
         return (
           <InputHabit
-            key={habit.id}
+            key={`${habit.id}:${dateKey}`}
             habit={habit}
             completion={completion}
             dateKey={dateKey}

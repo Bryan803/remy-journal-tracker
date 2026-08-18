@@ -12,7 +12,7 @@ export interface HabitWithCategory extends Habit { categories: Category | null }
 type DisplayFilter = 'all' | 'incomplete' | 'completed';
 type SortMode = 'name' | 'status';
 
-export function HabitList({ habits, completions, page = 1, hasNextPage = false }: { habits: HabitWithCategory[]; completions: HabitCompletion[]; page?: number; hasNextPage?: boolean }) {
+export function HabitList({ habits, completions, page = 1, hasNextPage = false, categoryKey = 'all' }: { habits: HabitWithCategory[]; completions: HabitCompletion[]; page?: number; hasNextPage?: boolean; categoryKey?: string }) {
   const router = useRouter();
   const [filter, setFilter] = useState<DisplayFilter>('all');
   const [sort, setSort] = useState<SortMode>('name');
@@ -45,10 +45,15 @@ export function HabitList({ habits, completions, page = 1, hasNextPage = false }
       return selecting ? <button key={habit.id} onClick={() => toggle(habit.id)} aria-pressed={selected.includes(habit.id)} className={`flex min-h-20 w-full items-center gap-3 rounded-2xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${selected.includes(habit.id) ? 'border-[#356859] bg-[#e5f0e8] dark:bg-[#2e4738]' : 'border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)]/50'}`}><span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border ${selected.includes(habit.id) ? 'border-[#356859] bg-[#356859] text-white' : 'border-[var(--border)]'}`}>{selected.includes(habit.id) && '✓'}</span>{content}</button> : <Link key={habit.id} prefetch={false} href={`/habits/${habit.id}`} className="block min-h-20 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)] transition-all hover:-translate-y-0.5 hover:border-[#c7d9ca] hover:shadow-[0_12px_28px_rgb(48_61_52_/_0.09)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">{content}</Link>;
     })}</div>}
 
-    {(page > 1 || hasNextPage) && <nav aria-label="Habit list pages" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 text-sm"><span className="text-[var(--muted-foreground)]">Page {page}</span><div className="flex gap-2">{page > 1 && <Link prefetch={false} href={page === 2 ? '/habits' : `/habits?page=${page - 1}`} className="inline-flex min-h-11 items-center rounded-xl bg-[var(--secondary)] px-4 font-medium text-[var(--foreground)] transition-colors hover:bg-[#e1dacd] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Previous</Link>}{hasNextPage && <Link prefetch={false} href={`/habits?page=${page + 1}`} className="inline-flex min-h-11 items-center rounded-xl bg-[var(--secondary)] px-4 font-medium text-[var(--foreground)] transition-colors hover:bg-[#e1dacd] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Next</Link>}</div></nav>}
+    {(page > 1 || hasNextPage) && <nav aria-label="Habit list pages" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 text-sm"><span className="text-[var(--muted-foreground)]">Page {page}</span><div className="flex gap-2">{page > 1 && <Link prefetch={false} href={habitPageHref(categoryKey, page - 1)} className="inline-flex min-h-11 items-center rounded-xl bg-[var(--secondary)] px-4 font-medium text-[var(--foreground)] transition-colors hover:bg-[#e1dacd] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Previous</Link>}{hasNextPage && <Link prefetch={false} href={habitPageHref(categoryKey, page + 1)} className="inline-flex min-h-11 items-center rounded-xl bg-[var(--secondary)] px-4 font-medium text-[var(--foreground)] transition-colors hover:bg-[#e1dacd] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Next</Link>}</div></nav>}
 
     <Modal isOpen={confirming} onClose={() => !pending && setConfirming(false)} title="Delete selected habits?" size="sm"><p className="text-sm text-[var(--muted-foreground)]">Delete exactly <strong>{selected.length}</strong> {selected.length === 1 ? 'habit' : 'habits'} and their completion history? This cannot be undone.</p>{error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}<ModalFooter><Button variant="secondary" onClick={() => setConfirming(false)} disabled={pending}>Cancel</Button><Button variant="danger" onClick={remove} isLoading={pending}>Delete {selected.length}</Button></ModalFooter></Modal>
   </>;
+}
+
+function habitPageHref(categoryKey: string, page: number): string {
+  const category = encodeURIComponent(categoryKey);
+  return page === 1 ? `/habits?category=${category}` : `/habits?category=${category}&page=${page}`;
 }
 
 function HabitSummary({ habit, complete }: { habit: HabitWithCategory; complete: boolean }) {

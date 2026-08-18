@@ -19,4 +19,13 @@ describe('TodayHabitList shared completion semantics', () => {
     render(<TodayHabitList habits={habits} completions={completions} dateKey="2026-08-03" timeZone="Asia/Bangkok" userId="user" />);
     expect(screen.getByText('1/2 done')).toBeInTheDocument();
   });
+
+  it('does not carry completions into another selected date', async () => {
+    const dailyHabit = habit({ id: 'daily', name: 'Daily habit' });
+    const done = completion({ habit_id: 'daily', completed: true, completed_date: '2026-08-03' });
+    const { rerender } = render(<TodayHabitList key="2026-08-03" habits={[dailyHabit]} completions={[done]} dateKey="2026-08-03" timeZone="Asia/Jakarta" userId="user" />);
+    expect(screen.getByText('1/1 done')).toBeInTheDocument();
+    rerender(<TodayHabitList key="2026-08-04" habits={[dailyHabit]} completions={[]} dateKey="2026-08-04" timeZone="Asia/Jakarta" userId="user" />);
+    expect(await screen.findByText('0/1 done')).toBeInTheDocument();
+  });
 });

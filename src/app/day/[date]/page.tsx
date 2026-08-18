@@ -11,5 +11,5 @@ export default async function DayViewPage({ params }: PageProps) {
   const { date } = await params;
   try { assertDateKey(date); } catch { notFound(); }
   const detail = await loadDayDetail(date);
-  return <DayDetailWorkspace detail={detail} userId={detail.userId} />;
+  return <DayDetailWorkspace key={date} detail={detail} userId={detail.userId} />;
 }

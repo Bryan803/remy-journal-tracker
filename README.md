@@ -4,7 +4,7 @@
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-4-38B2AC?logo=tailwind-css)](https://tailwindcss.com/)
-[![Tests](https://img.shields.io/badge/Tests-188%20passing-green)](./tests)
+[![Tests](https://img.shields.io/badge/Tests-283%20passing-green)](./tests)
 [![License](https://img.shields.io/badge/License-MIT-blue)](#license)
 
 A modern, full-featured habit tracking and journaling application built with Next.js, React, and Supabase. Track your daily habits with flexible scheduling, visualize progress with interactive calendars and statistics, and reflect on your journey with a markdown-powered journal.
@@ -13,10 +13,11 @@ A modern, full-featured habit tracking and journaling application built with Nex
 
 ### Habit Tracking
 
-- **4 Flexible Habit Types**
+- **5 Flexible Habit Types**
   - Yes/No - Simple completion tracking
   - Count - Track numeric progress (e.g., "8 glasses of water")
   - Timed - Log duration (e.g., "30 min workout")
+  - Time - Record a clock time (e.g., "Bed by 10:30 PM")
   - Input - Capture notes with each completion
 
 - **4 Scheduling Options**
@@ -56,7 +57,7 @@ A modern, full-featured habit tracking and journaling application built with Nex
 - **Backend & Database**: [Supabase](https://supabase.com/) (PostgreSQL)
 - **Authentication**: [Supabase Auth](https://supabase.com/docs/guides/auth) with Google OAuth
 - **File Storage**: [Supabase Storage](https://supabase.com/docs/guides/storage)
-- **Unit Testing**: [Vitest](https://vitest.dev/) (188 tests)
+- **Unit Testing**: [Vitest](https://vitest.dev/) (283 tests)
 - **E2E Testing**: [Playwright](https://playwright.dev/)
 - **Code Quality**: ESLint, Prettier
 - **Date Utilities**: [date-fns](https://date-fns.org/)
@@ -75,8 +76,8 @@ A modern, full-featured habit tracking and journaling application built with Nex
 1. **Clone the repository**
 
    ```bash
-   git clone https://github.com/Bryan803/remy-habit-tracker.git
-   cd remy-habit-tracker
+   git clone https://github.com/Bryan803/remy-journal-tracker.git
+   cd remy-journal-tracker
    ```
 
 2. **Install dependencies**
@@ -160,18 +161,15 @@ For production storage, environment, and OAuth hardening, see
 ## 📁 Project Structure
 
 ```
-remy-habit-tracker/
+remy-journal-tracker/
 ├── src/
 │   ├── app/                    # Next.js App Router pages and layouts
-│   │   ├── (auth)/            # Authentication pages
-│   │   ├── dashboard/         # Main dashboard and features
-│   │   └── api/               # API routes
 │   ├── components/            # React components
 │   │   ├── habits/            # Habit-related components
 │   │   ├── journal/           # Journal-related components
 │   │   ├── calendar/          # Calendar components
 │   │   ├── stats/             # Statistics components
-│   │   └── common/            # Shared UI components
+│   │   └── ui/                # Shared UI components
 │   ├── actions/               # Next.js Server Actions
 │   │   ├── habits.ts          # Habit CRUD operations
 │   │   ├── journal.ts         # Journal CRUD operations
@@ -180,10 +178,10 @@ remy-habit-tracker/
 │   │   ├── habits/            # Habit scheduling and tracking logic
 │   │   ├── stats/             # Statistics calculations
 │   │   ├── storage/           # Supabase storage utilities
-│   │   └── utils.ts           # General utilities
+│   │   └── utils/             # General utilities
 │   ├── hooks/                 # Custom React hooks
 │   ├── types/                 # TypeScript type definitions
-│   └── middleware.ts          # Next.js middleware
+├── proxy.ts                   # Supabase session refresh and route protection
 ├── tests/                     # Test files
 │   ├── unit/                  # Unit tests
 │   └── e2e/                   # E2E tests
@@ -194,7 +192,6 @@ remy-habit-tracker/
 ├── public/                    # Static assets
 ├── package.json               # Project dependencies
 ├── tsconfig.json              # TypeScript configuration
-├── tailwind.config.ts         # Tailwind CSS configuration
 ├── vitest.config.ts           # Vitest configuration
 └── playwright.config.ts       # Playwright configuration
 ```
@@ -253,7 +250,7 @@ The project uses:
 
 ## 🧪 Testing
 
-### Unit Tests (188 tests)
+### Unit Tests (283 tests)
 
 Located in `tests/unit/` using [Vitest](https://vitest.dev/):
 

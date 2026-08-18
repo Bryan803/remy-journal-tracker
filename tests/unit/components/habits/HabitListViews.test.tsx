@@ -24,4 +24,10 @@ describe('HabitList display views', () => {
     expect(screen.queryByText('Drink water')).not.toBeInTheDocument();
     expect(screen.getByText('Read pages')).toBeInTheDocument();
   });
+
+  it('keeps the selected category in pagination links', () => {
+    render(<HabitList habits={habits} completions={completions} page={2} hasNextPage categoryKey="category-1" />);
+    expect(screen.getByRole('link', { name: 'Previous' })).toHaveAttribute('href', '/habits?category=category-1');
+    expect(screen.getByRole('link', { name: 'Next' })).toHaveAttribute('href', '/habits?category=category-1&page=3');
+  });
 });

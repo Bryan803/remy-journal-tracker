@@ -36,25 +36,26 @@ NEXT_PUBLIC_SITE_URL=http://localhost:3000
 
 **Important**: Never commit `.env.local` to git. It's already in `.gitignore`.
 
-## Step 3: Apply Database Migration
+## Step 3: Apply Database Migrations
 
-1. In Supabase dashboard, go to **SQL Editor**
-2. Click "New query"
-3. Apply `supabase/migrations/20260131180229_initial_schema.sql`, then
-   `supabase/migrations/20260730032341_private_journal_storage.sql`, in that order
-4. Paste and run each migration in the SQL editor
-5. Click "Run" (or press Cmd/Ctrl + Enter) after each migration
-6. Verify success: You should see "Success. No rows returned"
-
-7. Verify tables were created:
+1. Inspect the target project's migration history before making changes.
+2. Apply every file in `supabase/migrations/` exactly once, in filename order.
+   For a linked project, prefer `npx supabase db push`; otherwise run the files
+   in timestamp order from the Supabase SQL Editor.
+3. Never blindly re-run the initial migration against an existing project.
+   Reconcile its recorded migration history first.
+4. Verify tables were created:
    - Go to **Database** → **Tables**
-   - Core tables include `profiles`, `categories`, `habits`, `habit_completions`, `day_tasks`, `journal_entries`, `journal_attachments`, `notes`, and `privacy_settings`
+   - The 11 application tables are `profiles`, `categories`, `habits`,
+     `habit_completions`, `day_tasks`, `day_task_assignment_events`,
+     `journal_entries`, `journal_attachments`, `journal_templates`, `notes`,
+     and `privacy_settings`.
 
-8. Verify Row Level Security (RLS) is enabled:
+5. Verify Row Level Security (RLS) is enabled:
    - Each table should show "RLS enabled" badge
    - Click into any table → **Policies** tab to see the defined policies
 
-9. Verify trigger was created:
+6. Verify trigger was created:
    - Go to **Database** → **Functions**
    - You should see `handle_new_user` function
    - This function auto-creates a profile when a user signs up
