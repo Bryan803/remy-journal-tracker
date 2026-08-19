@@ -40,7 +40,7 @@ export async function loadCalendarRange(startDateKey: string, endDateKey: string
   const { start: remindersStart } = localDayIntervalUtc(startDateKey, timeZone);
   const { end: remindersEnd } = localDayIntervalUtc(endDateKey, timeZone);
 
-  let habitsQuery = supabase.from('habits').select('*').eq('user_id', userId).eq('is_active', true).order('name');
+  let habitsQuery = supabase.from('habits').select('*, categories (*)').eq('user_id', userId).eq('is_active', true).order('name');
   let journalsQuery = supabase.from('journal_entries').select('entry_date').eq('user_id', userId).gte('entry_date', startDateKey).lte('entry_date', endDateKey);
   let remindersQuery = supabase.from('notes').select('reminder_at').eq('user_id', userId).eq('type', 'reminder').eq('is_completed', false).eq('is_dismissed', false).gte('reminder_at', remindersStart).lt('reminder_at', remindersEnd);
   if (!includePrivate) {

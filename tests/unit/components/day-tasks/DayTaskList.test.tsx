@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DayTaskList } from '@/components/day-tasks';
-import { completeDayTaskAtTime, createDayTask, setDayTaskCompleted } from '@/actions/day-tasks';
+import { completeDayTaskAtTime, createDayTask, setDayTaskCompleted, updateDayTaskProgress } from '@/actions/day-tasks';
+import type { DayTask } from '@/types/database';
 
 vi.mock('@/actions/day-tasks', () => ({ createDayTask: vi.fn(), updateDayTaskProgress: vi.fn(), completeDayTaskAtTime: vi.fn(), setDayTaskCompleted: vi.fn(), deleteDayTask: vi.fn() }));
 
@@ -57,5 +58,25 @@ describe('DayTaskList', () => {
     rerender(<DayTaskList key="2026-08-03" initialTasks={[second]} date="2026-08-03" />);
     expect(await screen.findByText('Second day task')).toBeInTheDocument();
     expect(screen.queryByText('First day task')).not.toBeInTheDocument();
+  });
+
+  it('keeps carryover tracking controls responsive and coalesces rapid taps', async () => {
+    const task: DayTask = { id: 'track-fast', user_id: 'user-1', name: 'Clear vent', task_date: '2026-08-01', type: 'track', target_value: 20, target_unit: 'times', current_value: 0, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' };
+    let resolveFirst!: (value: { data: typeof task; error: null }) => void;
+    vi.mocked(updateDayTaskProgress)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve as typeof resolveFirst; }) as never)
+      .mockResolvedValueOnce({ data: { ...task, current_value: 10 }, error: null } as never);
+    render(<DayTaskList initialTasks={[task]} date="2026-08-19" heading="From earlier days" showAdd={false} showAssignment />);
+
+    const increase = screen.getByRole('button', { name: 'Increase task progress' });
+    for (let tap = 0; tap < 10; tap += 1) fireEvent.click(increase);
+
+    expect(screen.getByText('10 / 20 times')).toBeVisible();
+    expect(increase).toBeEnabled();
+    expect(updateDayTaskProgress).toHaveBeenCalledTimes(1);
+    resolveFirst({ data: { ...task, current_value: 1 }, error: null });
+    await waitFor(() => expect(updateDayTaskProgress).toHaveBeenLastCalledWith('track-fast', 10));
+    await waitFor(() => expect(updateDayTaskProgress).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('10 / 20 times')).toBeVisible();
   });
 });

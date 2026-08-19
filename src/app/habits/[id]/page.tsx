@@ -69,7 +69,6 @@ export default async function HabitDetailPage({ params }: PageProps) {
       <div className="mb-6 flex items-center justify-between">
         <Link
           href="/habits"
-          prefetch={false}
           className="inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-sm font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
         >
           <ChevronLeftIcon className="w-5 h-5" />
