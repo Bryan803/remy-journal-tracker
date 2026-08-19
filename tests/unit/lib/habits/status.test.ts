@@ -7,6 +7,11 @@ const completion = (values: Partial<HabitCompletion>): HabitCompletion => ({ id:
 
 describe('habit completion status', () => {
   it('uses the boolean completion for yes/no habits', () => expect(isHabitCompletionComplete(habit('yes_no'), completion({ completed: true }))).toBe(true));
+  it('counts either explicit tracker answer as logged and keeps unanswered distinct', () => {
+    expect(isHabitCompletionComplete(habit('tracker'), completion({ tracker_response: true }))).toBe(true);
+    expect(isHabitCompletionComplete(habit('tracker'), completion({ tracker_response: false }))).toBe(true);
+    expect(isHabitCompletionComplete(habit('tracker'), completion({ tracker_response: null }))).toBe(false);
+  });
   it('compares tracked values with their target', () => expect(isHabitCompletionComplete(habit('count', 3), completion({ value: 2 }))).toBe(false));
   it('does not allow a manual flag to bypass count or timed targets', () => expect(isHabitCompletionComplete(habit('count', 3), completion({ completed: true, value: 1 }))).toBe(false));
   it('requires a saved recorded time for clock-time habits', () => expect(isHabitCompletionComplete(habit('time'), completion({ completed: true, completed_time: null }))).toBe(false));

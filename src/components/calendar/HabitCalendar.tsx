@@ -1,89 +1,153 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import Calendar from 'react-calendar';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { loadCalendarRange } from '@/actions/calendar';
 import { calculateDailyProgress } from '@/lib/daily-progress';
-import {
-  dateKeyFromCalendarTile,
-  formatCalendarDateKey,
-} from '@/lib/calendar-date';
+import { addCalendarDays, formatCalendarDateKey } from '@/lib/calendar-date';
+import { getCalendarStatusLabel, getCalendarTone, type CalendarDayStatus } from '@/lib/calendar-tone';
 import { getCalendarDays, getCalendarVisibleRange, parseCalendarUrlState, stepCalendarDate, type CalendarView } from '@/lib/calendar-view';
+import { getWeeklyQuotaProgress } from '@/lib/habits/scheduling';
 import type { CalendarDaySignals, CalendarRangeData } from '@/lib/calendar-range';
 import type { HabitCompletion } from '@/types/database';
 import './calendar.css';
 
-type CalendarValue = Date | [Date | null, Date | null] | null;
 export { getCalendarDays, getCalendarVisibleRange, parseCalendarUrlState, stepCalendarDate, type CalendarView } from '@/lib/calendar-view';
-export type CalendarDayStatus = 'future' | 'rest' | 'complete' | 'progress' | 'low';
+export type { CalendarDayStatus } from '@/lib/calendar-tone';
 
 export function getCalendarDayStatus(percentage: number | null, isFuture: boolean, isToday = false, failureThreshold = 65): CalendarDayStatus {
-  if (isFuture) return 'future';
-  if (percentage === null) return 'rest';
-  if (percentage === 100) return 'complete';
-  if (isToday) return 'progress';
-  return percentage < failureThreshold ? 'low' : 'progress';
+  return getCalendarTone(percentage, { isFuture, isToday, failureThreshold }).status;
 }
-
-export function getCalendarStatusLabel(status: CalendarDayStatus, failureThreshold: number): string {
-  if (status === 'complete') return 'Complete';
-  if (status === 'future') return 'Upcoming';
-  if (status === 'rest') return 'No applicable items';
-  if (status === 'low') return `Below ${failureThreshold}% threshold`;
-  return 'In progress';
-}
+export { getCalendarStatusLabel } from '@/lib/calendar-tone';
 
 interface HabitCalendarProps {
   initialRangeData: CalendarRangeData;
   todayKey: string;
   completionUpdates: HabitCompletion[];
   refreshKey?: number;
+  onDateSelect?: (dateKey: string, range: CalendarRangeData) => void;
 }
 
-export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, refreshKey = 0 }: HabitCalendarProps) {
-  const router = useRouter();
+function containsRange(container: CalendarRangeData, start: string, end: string) {
+  return container.startDateKey <= start && container.endDateKey >= end;
+}
+
+export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, refreshKey = 0, onDateSelect }: HabitCalendarProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { view, dateKey: selectedDate } = parseCalendarUrlState(searchParams.get('view'), searchParams.get('date'), todayKey);
+  const initialState = useMemo(() => parseCalendarUrlState(searchParams.get('view'), searchParams.get('date'), todayKey), [searchParams, todayKey]);
+  const [view, setView] = useState<CalendarView>(initialState.view);
+  const [selectedDate, setSelectedDate] = useState(initialState.dateKey);
   const [rangeData, setRangeData] = useState(initialRangeData);
-  const [loadedRefreshKey, setLoadedRefreshKey] = useState(0);
-  const [reloadAttempt, setReloadAttempt] = useState(0);
+  const [loadingRange, setLoadingRange] = useState<string | null>(null);
   const [failedRange, setFailedRange] = useState<string | null>(null);
+  const [reloadAttempt, setReloadAttempt] = useState(0);
+  const cache = useRef<CalendarRangeData[]>([initialRangeData]);
+  const inFlight = useRef(new Map<string, Promise<CalendarRangeData>>());
+  const loadedRefreshKey = useRef(0);
+  const cacheRefreshKey = useRef(0);
+  const selectedDateRef = useRef(selectedDate);
+  const onDateSelectRef = useRef(onDateSelect);
   const days = useMemo(() => getCalendarDays(selectedDate, view), [selectedDate, view]);
   const visibleRange = useMemo(() => getCalendarVisibleRange(selectedDate, view), [selectedDate, view]);
-  const isCurrentRange = rangeData.startDateKey === visibleRange.startDateKey && rangeData.endDateKey === visibleRange.endDateKey;
   const visibleRangeKey = `${visibleRange.startDateKey}:${visibleRange.endDateKey}`;
-  const hasLoadError = failedRange === visibleRangeKey;
+  const hasVisibleData = containsRange(rangeData, visibleRange.startDateKey, visibleRange.endDateKey);
+
+  useEffect(() => { selectedDateRef.current = selectedDate; }, [selectedDate]);
+  useEffect(() => { onDateSelectRef.current = onDateSelect; }, [onDateSelect]);
 
   useEffect(() => {
-    if (isCurrentRange && loadedRefreshKey === refreshKey) return;
+    const syncFromHistory = () => {
+      const params = new URLSearchParams(window.location.search);
+      const next = parseCalendarUrlState(params.get('view'), params.get('date'), todayKey);
+      setView(next.view);
+      setSelectedDate(next.dateKey);
+      const available = cache.current.find((item) => containsRange(item, next.dateKey, next.dateKey));
+      if (available) onDateSelectRef.current?.(next.dateKey, available);
+    };
+    window.addEventListener('popstate', syncFromHistory);
+    return () => window.removeEventListener('popstate', syncFromHistory);
+  }, [todayKey]);
+
+  useEffect(() => {
+    if (cacheRefreshKey.current !== refreshKey) {
+      cache.current = [];
+      cacheRefreshKey.current = refreshKey;
+    }
+    const cached = cache.current.find((item) => containsRange(item, visibleRange.startDateKey, visibleRange.endDateKey));
+    if (cached && loadedRefreshKey.current === refreshKey) {
+      if (cached !== rangeData) setRangeData(cached);
+      setLoadingRange(null);
+      return;
+    }
+    const key = `${visibleRangeKey}:${refreshKey}`;
+    let request = inFlight.current.get(key);
+    if (!request) {
+      request = loadCalendarRange(visibleRange.startDateKey, visibleRange.endDateKey);
+      inFlight.current.set(key, request);
+    }
     let cancelled = false;
-    void loadCalendarRange(visibleRange.startDateKey, visibleRange.endDateKey).then((nextRange) => {
-      if (!cancelled) {
-        setRangeData(nextRange);
-        setLoadedRefreshKey(refreshKey);
-      }
+    setLoadingRange(visibleRangeKey);
+    setFailedRange(null);
+    void request.then((next) => {
+      if (cancelled) return;
+      cache.current = [next, ...cache.current.filter((item) => !(item.startDateKey === next.startDateKey && item.endDateKey === next.endDateKey))];
+      loadedRefreshKey.current = refreshKey;
+      setRangeData(next);
+      setLoadingRange(null);
+      if (containsRange(next, selectedDateRef.current, selectedDateRef.current)) onDateSelectRef.current?.(selectedDateRef.current, next);
+      inFlight.current.delete(key);
     }).catch(() => {
-      if (!cancelled) setFailedRange(visibleRangeKey);
+      if (!cancelled) {
+        setFailedRange(visibleRangeKey);
+        setLoadingRange(null);
+      }
+      inFlight.current.delete(key);
     });
     return () => { cancelled = true; };
-  }, [isCurrentRange, loadedRefreshKey, refreshKey, reloadAttempt, visibleRange, visibleRangeKey]);
+    // rangeData is deliberately resolved through the range cache.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey, reloadAttempt, visibleRange.endDateKey, visibleRange.startDateKey, visibleRangeKey]);
+
+  useEffect(() => {
+    if (!hasVisibleData || refreshKey !== loadedRefreshKey.current) return;
+    const idle = window.requestIdleCallback?.bind(window) ?? ((callback: IdleRequestCallback) => window.setTimeout(callback, 1));
+    const cancelIdle = window.cancelIdleCallback?.bind(window) ?? window.clearTimeout;
+    const handle = idle(() => {
+      for (const direction of [-1, 1] as const) {
+        const adjacentDate = stepCalendarDate(selectedDate, view, direction);
+        const adjacent = getCalendarVisibleRange(adjacentDate, view);
+        if (cache.current.some((item) => containsRange(item, adjacent.startDateKey, adjacent.endDateKey))) continue;
+        const key = `${adjacent.startDateKey}:${adjacent.endDateKey}:${refreshKey}`;
+        if (inFlight.current.has(key)) continue;
+        const request = loadCalendarRange(adjacent.startDateKey, adjacent.endDateKey);
+        inFlight.current.set(key, request);
+        void request.then((next) => {
+          cache.current = [next, ...cache.current.filter((item) => !(item.startDateKey === next.startDateKey && item.endDateKey === next.endDateKey))];
+        }).catch(() => undefined).finally(() => inFlight.current.delete(key));
+      }
+    });
+    return () => cancelIdle(handle);
+  }, [hasVisibleData, refreshKey, selectedDate, view]);
 
   const completions = useMemo(() => {
     const updates = completionUpdates.filter((completion) => completion.completed_date >= rangeData.startDateKey && completion.completed_date <= rangeData.endDateKey);
-    if (updates.length === 0) return rangeData.completions;
     const updateKeys = new Set(updates.map((completion) => `${completion.habit_id}:${completion.completed_date}`));
     return [...rangeData.completions.filter((completion) => !updateKeys.has(`${completion.habit_id}:${completion.completed_date}`)), ...updates];
-  }, [completionUpdates, rangeData.completions, rangeData.endDateKey, rangeData.startDateKey]);
+  }, [completionUpdates, rangeData]);
 
   const changeState = (dateKey: string, nextView = view) => {
-    const params = new URLSearchParams(searchParams.toString());
+    setSelectedDate(dateKey);
+    setView(nextView);
+    const params = new URLSearchParams(window.location.search);
     params.set('date', dateKey);
     params.set('view', nextView);
-    router.push(`${pathname}?${params.toString()}`, { scroll: false });
+    window.history.pushState(null, '', `${pathname}?${params.toString()}`);
+    const available = cache.current.find((item) => containsRange(item, dateKey, dateKey));
+    if (available) onDateSelect?.(dateKey, available);
   };
+
   const progressFor = (dateKey: string) => calculateDailyProgress({
     dateKey,
     timeZone: rangeData.timeZone,
@@ -91,88 +155,111 @@ export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, r
     completions,
     dayTasks: rangeData.signalsByDate[dateKey]?.assignedTasks ?? [],
   });
-  const statusFor = (dateKey: string) => getCalendarDayStatus(
-    progressFor(dateKey).completionPercentage,
-    dateKey > todayKey,
-    dateKey === todayKey,
-    rangeData.failureThreshold,
-  );
-  const signalsFor = (dateKey: string): CalendarDaySignals => rangeData.signalsByDate[dateKey] ?? { assignedTasks: [], carryoverCount: 0, hasJournal: false, hasReminder: false };
+  const toneFor = (dateKey: string) => getCalendarTone(progressFor(dateKey).completionPercentage, {
+    isFuture: dateKey > todayKey,
+    isToday: dateKey === todayKey,
+    failureThreshold: rangeData.failureThreshold,
+  });
+  const signalsFor = (dateKey: string): CalendarDaySignals => rangeData.signalsByDate[dateKey] ?? { assignedTasks: [], carryoverTasks: [], carryoverCount: 0, hasJournal: false, hasReminder: false };
   const indicatorLabelsFor = (dateKey: string) => {
     const signals = signalsFor(dateKey);
     return [
-      signals.assignedTasks.length > 0 ? `${signals.assignedTasks.length} assigned task${signals.assignedTasks.length === 1 ? '' : 's'}` : null,
-      signals.carryoverCount > 0 ? `${signals.carryoverCount} carryover task${signals.carryoverCount === 1 ? '' : 's'}` : null,
+      signals.assignedTasks.length ? `${signals.assignedTasks.length} assigned task${signals.assignedTasks.length === 1 ? '' : 's'}` : null,
+      signals.carryoverCount ? `${signals.carryoverCount} carryover task${signals.carryoverCount === 1 ? '' : 's'}` : null,
       signals.hasJournal ? 'Journal entry' : null,
       signals.hasReminder ? 'Reminder' : null,
     ].filter(Boolean) as string[];
   };
-  const title = view === 'month'
-    ? formatCalendarDateKey(selectedDate, { month: 'long', year: 'numeric' })
-    : view === 'week'
-      ? `${formatCalendarDateKey(days[0], { day: 'numeric', month: 'short' })} – ${formatCalendarDateKey(days[6], { day: 'numeric', month: 'short', year: 'numeric' })}`
-      : formatCalendarDateKey(selectedDate, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const weeklyLabelFor = (dateKey: string) => {
+    const progress = rangeData.habits.flatMap((habit) => {
+      const quota = getWeeklyQuotaProgress(habit, completions, dateKey, rangeData.timeZone);
+      return quota ? [quota] : [];
+    });
+    if (!progress.length) return null;
+    return `Weekly ${progress.reduce((sum, item) => sum + item.completed, 0)}/${progress.reduce((sum, item) => sum + item.target, 0)}`;
+  };
+  const toneStyle = (dateKey: string): CSSProperties => {
+    const tone = toneFor(dateKey).tone;
+    if (tone === null) return {};
+    const green = Math.round(tone * 1000) / 10;
+    return { background: `color-mix(in oklch, var(--calendar-progress-start) ${100 - green}%, var(--calendar-progress-end) ${green}%)` };
+  };
+  const navigationLabel = selectedDate === todayKey ? 'Today' : formatCalendarDateKey(selectedDate, { weekday: 'short', day: 'numeric', month: 'short' });
 
   return (
-    <section className="habit-calendar" data-testid="habit-calendar" aria-label="Calendar">
+    <section className="habit-calendar" data-testid="habit-calendar" aria-label="Calendar" aria-busy={loadingRange === visibleRangeKey || undefined}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex rounded-xl bg-[var(--secondary)] p-1" role="group" aria-label="Calendar view">
           {(['month', 'week', 'day'] as CalendarView[]).map((item) => (
-            <button key={item} type="button" aria-pressed={view === item} onClick={() => changeState(selectedDate, item)} className={`min-h-11 rounded-lg px-3 text-sm font-semibold capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${view === item ? 'bg-[var(--card)] shadow-sm' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}>
-              {item.slice(0, 1).toUpperCase() + item.slice(1)}
-            </button>
+            <button key={item} type="button" aria-pressed={view === item} onClick={() => changeState(selectedDate, item)} className={`interaction-target min-h-11 rounded-lg px-3 text-sm font-semibold capitalize ${view === item ? 'bg-[var(--card)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{item[0].toUpperCase() + item.slice(1)}</button>
           ))}
         </div>
-        <div className="flex items-center gap-2">
-          <button type="button" aria-label={`Previous ${view}`} onClick={() => changeState(stepCalendarDate(selectedDate, view, -1))} className="h-11 w-11 rounded-xl text-xl transition-colors hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">‹</button>
-          <button type="button" onClick={() => changeState(todayKey)} className="min-h-11 rounded-xl px-3 text-sm font-semibold transition-colors hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Today</button>
-          <button type="button" aria-label={`Next ${view}`} onClick={() => changeState(stepCalendarDate(selectedDate, view, 1))} className="h-11 w-11 rounded-xl text-xl transition-colors hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">›</button>
+        <div className="flex items-center gap-1" aria-label={`${view} navigation`}>
+          <button type="button" aria-label={`Previous ${view}`} onClick={() => changeState(stepCalendarDate(selectedDate, view, -1))} className="interaction-target h-11 w-11 rounded-xl text-xl">‹</button>
+          <Link data-testid="calendar-navigation-label" href={`/day/${selectedDate}`} className="interaction-target inline-flex min-h-11 min-w-32 items-center justify-center rounded-xl px-2 text-center text-sm font-semibold">{navigationLabel}</Link>
+          <button type="button" aria-label={`Next ${view}`} onClick={() => changeState(stepCalendarDate(selectedDate, view, 1))} className="interaction-target h-11 w-11 rounded-xl text-xl">›</button>
         </div>
       </div>
-      <p className="mb-4 text-sm font-semibold text-[var(--card-foreground)]" aria-live="polite">{title}</p>
 
-      {!isCurrentRange ? (
+      {!hasVisibleData ? (
         <div className="flex min-h-64 items-center justify-center rounded-2xl bg-[var(--secondary)] p-4 text-sm text-[var(--muted-foreground)]" role="status" aria-live="polite">
-          {hasLoadError ? <div className="flex flex-col items-center gap-3"><span>Calendar data could not be updated.</span><button type="button" onClick={() => setReloadAttempt((attempt) => attempt + 1)} className="min-h-11 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 font-semibold text-[var(--card-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Try again</button></div> : 'Loading calendar…'}
+          {failedRange === visibleRangeKey ? <div className="text-center"><p>Calendar data could not be updated.</p><button type="button" onClick={() => setReloadAttempt((value) => value + 1)} className="interaction-target mt-3 min-h-11 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 font-semibold">Try again</button></div> : 'Loading calendar…'}
         </div>
       ) : view === 'month' ? (
-        <Calendar
-          onChange={(value: CalendarValue) => { if (value instanceof Date) changeState(dateKeyFromCalendarTile(value), 'day'); }}
-          value={null}
-          activeStartDate={new Date(`${selectedDate}T12:00:00`)}
-          onActiveStartDateChange={({ activeStartDate }: { activeStartDate: Date | null }) => { if (activeStartDate) changeState(dateKeyFromCalendarTile(activeStartDate), 'month'); }}
-          tileClassName={({ date, view: tileView }: { date: Date; view: string }) => tileView === 'month' ? `habit-calendar__day habit-calendar__day--${statusFor(dateKeyFromCalendarTile(date))}` : ''}
-          tileContent={({ date, view: tileView }: { date: Date; view: string }) => {
-            if (tileView !== 'month') return null;
-            const dateKey = dateKeyFromCalendarTile(date);
-            const progress = progressFor(dateKey);
-            const indicators = indicatorLabelsFor(dateKey);
-            const status = getCalendarStatusLabel(statusFor(dateKey), rangeData.failureThreshold);
-            return <span className="habit-calendar__indicators" title={`${status}${progress.completionPercentage === null ? '' : `, ${progress.completed} of ${progress.scheduled} complete`}${indicators.length ? `, ${indicators.join(', ')}` : ''}`}><span aria-hidden="true">{indicators.map((label) => label[0]).join(' ')}</span><span className="sr-only">{status}. {progress.completionPercentage === null ? 'No applicable items.' : `${progress.completed} of ${progress.scheduled} complete.`}{indicators.length ? ` ${indicators.join(', ')}.` : ''}</span></span>;
-          }}
-          locale="en-US" minDetail="month" maxDetail="month" showNavigation={false} showNeighboringMonth calendarType="iso8601" className="w-full border-0"
-        />
-      ) : (
-        <div className={view === 'week' ? 'grid gap-3 md:grid-cols-7' : 'space-y-3'}>
-          {days.map((dateKey) => {
-            const progress = progressFor(dateKey);
-            const status = statusFor(dateKey);
-            const indicators = indicatorLabelsFor(dateKey);
-            const signals = signalsFor(dateKey);
-            return <Link key={dateKey} href={`/day/${dateKey}`} className={`habit-calendar__summary habit-calendar__summary--${status} block rounded-2xl border p-4 transition-colors hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]`}>
-              <p className="text-sm font-semibold">{formatCalendarDateKey(dateKey, { weekday: 'short', day: 'numeric', month: 'short' })}</p>
-              <p className="mt-2 text-sm">{progress.completed} / {progress.scheduled} · {progress.completionPercentage === null ? 'No items' : `${progress.completionRate}%`}</p>
-              <span className="mt-2 block text-xs font-medium">{getCalendarStatusLabel(status, rangeData.failureThreshold)}{indicators.length ? ` · ${indicators.join(', ')}` : ''}</span>
-              {view === 'day' && <dl className="mt-4 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-current/15 pt-3 text-xs"><div><dt className="sr-only">Applicable habits</dt><dd>{progress.habitsCompleted}/{progress.habitsScheduled} habits</dd></div><div><dt className="sr-only">Assigned tasks</dt><dd>{signals.assignedTasks.length} assigned task{signals.assignedTasks.length === 1 ? '' : 's'}</dd></div><div><dt className="sr-only">Carryover tasks</dt><dd>{signals.carryoverCount} carryover</dd></div><div><dt className="sr-only">Other day items</dt><dd>{signals.hasReminder ? 'Reminder' : 'No reminder'} · {signals.hasJournal ? 'Journal entry' : 'No journal'}</dd></div></dl>}
-            </Link>;
-          })}
+        <MonthGrid start={visibleRange.startDateKey} end={visibleRange.endDateKey} selectedDate={selectedDate} todayKey={todayKey} onSelect={(dateKey) => changeState(dateKey, 'month')} progressFor={progressFor} toneFor={toneFor} toneStyle={toneStyle} indicatorLabelsFor={indicatorLabelsFor} threshold={rangeData.failureThreshold} />
+      ) : view === 'week' ? (
+        <div className="grid gap-2">
+          {days.map((dateKey) => <CalendarSummary key={dateKey} dateKey={dateKey} selectedDate={selectedDate} todayKey={todayKey} progress={progressFor(dateKey)} tone={toneFor(dateKey)} style={toneStyle(dateKey)} indicators={indicatorLabelsFor(dateKey)} weeklyLabel={weeklyLabelFor(dateKey)} threshold={rangeData.failureThreshold} href={`/day/${dateKey}`} />)}
         </div>
+      ) : (
+        <CalendarSummary dateKey={selectedDate} selectedDate={selectedDate} todayKey={todayKey} progress={progressFor(selectedDate)} tone={toneFor(selectedDate)} style={toneStyle(selectedDate)} indicators={indicatorLabelsFor(selectedDate)} weeklyLabel={weeklyLabelFor(selectedDate)} threshold={rangeData.failureThreshold} />
       )}
-      <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-[var(--muted-foreground)]"><LegendItem color="bg-[#73a98d]" label="Complete" /><LegendItem color="bg-[#e7bf76]" label="In progress" /><LegendItem color="bg-[#c96862]" label={`Under ${rangeData.failureThreshold}%`} /><LegendItem color="bg-[#d9d4c8]" label="Upcoming or no applicable items" /></div>
+      <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-[var(--muted-foreground)]">
+        <LegendSwatch className="calendar-legend__gradient" label={`${rangeData.failureThreshold}% through complete`} />
+        <LegendSwatch className="calendar-legend__low" label={`Under ${rangeData.failureThreshold}%`} />
+        <LegendSwatch className="calendar-legend__neutral" label="Upcoming or no applicable items" />
+      </div>
     </section>
   );
 }
 
-function LegendItem({ color, label }: { color: string; label: string }) {
-  return <div className="flex items-center gap-1.5"><span className={`h-3 w-3 rounded ${color}`} aria-hidden="true" /><span>{label}</span></div>;
+function MonthGrid({ start, end, selectedDate, todayKey, onSelect, progressFor, toneFor, toneStyle, indicatorLabelsFor, threshold }: {
+  start: string; end: string; selectedDate: string; todayKey: string; onSelect: (dateKey: string) => void;
+  progressFor: (dateKey: string) => ReturnType<typeof calculateDailyProgress>;
+  toneFor: (dateKey: string) => ReturnType<typeof getCalendarTone>;
+  toneStyle: (dateKey: string) => CSSProperties;
+  indicatorLabelsFor: (dateKey: string) => string[]; threshold: number;
+}) {
+  const dates: string[] = [];
+  for (let date = start; date <= end; date = addCalendarDays(date, 1)) dates.push(date);
+  const selectedMonth = selectedDate.slice(0, 7);
+  return <div>
+    <div className="calendar-month__weekdays" aria-hidden="true">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => <span key={day}>{day}</span>)}</div>
+    <div className="calendar-month" role="grid" aria-label={formatCalendarDateKey(selectedDate, { month: 'long', year: 'numeric' })}>
+      {dates.map((dateKey) => {
+        const progress = progressFor(dateKey); const tone = toneFor(dateKey); const indicators = indicatorLabelsFor(dateKey);
+        const label = `${formatCalendarDateKey(dateKey, { weekday: 'long', day: 'numeric', month: 'long' })}. ${getCalendarStatusLabel(tone.status, threshold)}. ${progress.completionPercentage === null ? 'No applicable items' : `${progress.completionRate}% complete`}${indicators.length ? `. ${indicators.join(', ')}` : ''}`;
+        return <button key={dateKey} type="button" role="gridcell" aria-label={label} aria-selected={dateKey === selectedDate} aria-current={dateKey === todayKey ? 'date' : undefined} onClick={() => onSelect(dateKey)} style={toneStyle(dateKey)} className={`calendar-month__day calendar-tone--${tone.status} ${dateKey.slice(0, 7) !== selectedMonth ? 'calendar-month__day--neighbor' : ''}`}>
+          <span className="calendar-month__number">{Number(dateKey.slice(8))}</span>
+          <span className="calendar-month__percent">{progress.completionPercentage === null ? '—' : `${progress.completionRate}%`}</span>
+          {(indicators.length > 0 || dateKey === todayKey) && <span className="calendar-month__markers" aria-hidden="true">{dateKey === todayKey ? '•' : ''}{indicators.length ? ` +${indicators.length}` : ''}</span>}
+        </button>;
+      })}
+    </div>
+  </div>;
+}
+
+function CalendarSummary({ dateKey, selectedDate, todayKey, progress, tone, style, indicators, weeklyLabel, threshold, href }: {
+  dateKey: string; selectedDate: string; todayKey: string; progress: ReturnType<typeof calculateDailyProgress>; tone: ReturnType<typeof getCalendarTone>; style: CSSProperties; indicators: string[]; weeklyLabel: string | null; threshold: number; href?: string;
+}) {
+  const className = `calendar-summary calendar-tone--${tone.status} ${dateKey === selectedDate ? 'calendar-summary--selected' : ''}`;
+  const content = <>
+    <div className="min-w-0"><p className="truncate text-sm font-semibold">{formatCalendarDateKey(dateKey, { weekday: 'short', day: 'numeric', month: 'short' })}{dateKey === todayKey ? ' · Today' : ''}</p><p className="truncate text-xs opacity-80">{getCalendarStatusLabel(tone.status, threshold)}{indicators.length ? ` · ${indicators.join(', ')}` : ''}</p></div>
+    <div className="shrink-0 text-right tabular-nums"><p className="font-semibold">{progress.completionPercentage === null ? '—' : `${progress.completionRate}%`}</p><p className="text-xs opacity-80">{progress.completed}/{progress.scheduled}{weeklyLabel ? ` · ${weeklyLabel}` : ''}</p></div>
+  </>;
+  return href ? <Link href={href} style={style} aria-current={dateKey === todayKey ? 'date' : undefined} className={className}>{content}</Link> : <div style={style} aria-current={dateKey === todayKey ? 'date' : undefined} className={className}>{content}</div>;
+}
+
+function LegendSwatch({ className, label }: { className: string; label: string }) {
+  return <span className="flex items-center gap-1.5"><span className={`h-3 w-6 rounded border ${className}`} aria-hidden="true" /><span>{label}</span></span>;
 }

@@ -7,6 +7,10 @@ loadEnvConfig(process.cwd());
 loadE2EEnv();
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3000';
+const chromiumExecutable = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+const nativeChromium = chromiumExecutable
+  ? { launchOptions: { executablePath: chromiumExecutable } }
+  : {};
 const hasE2EAccount = Boolean(
   process.env.E2E_TEST_USER_EMAIL && process.env.E2E_TEST_USER_PASSWORD
 );
@@ -41,24 +45,26 @@ export default defineConfig({
     {
       name: 'public chromium',
       testMatch: /public\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'] },
+      use: { ...devices['Desktop Chrome'], ...nativeChromium },
     },
     {
       name: 'public mobile',
       testMatch: /public\.spec\.ts/,
-      use: { ...devices['Pixel 5'] },
+      use: { ...devices['Pixel 5'], ...nativeChromium },
     },
     ...(hasE2EAccount
       ? [
           {
             name: 'setup',
             testMatch: /auth\.setup\.ts/,
+            use: nativeChromium,
           },
           {
             name: 'authenticated chromium',
             testIgnore: [/public\.spec\.ts/, /auth\.setup\.ts/, /mobile\.spec\.ts/],
             use: {
               ...devices['Desktop Chrome'],
+              ...nativeChromium,
               storageState: 'playwright/.auth/user.json',
             },
             dependencies: ['setup'],
@@ -68,6 +74,7 @@ export default defineConfig({
             testMatch: /mobile\.spec\.ts/,
             use: {
               ...devices['Pixel 5'],
+              ...nativeChromium,
               // The bundled Chromium's mobile emulation reports a scaled layout
               // viewport, which makes fixed controls impossible to hit. Keep the
               // phone viewport and touch input while exercising the real CSS layout.

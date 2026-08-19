@@ -17,6 +17,6 @@ describe('HomeDashboard selected date', () => {
     expect(screen.getByTestId('task-date')).toHaveTextContent('2026-08-12');
     expect(screen.getByTestId('calendar-today')).toHaveTextContent('2026-08-18');
     expect(screen.getByRole('link', { name: 'Write for this day' })).toHaveAttribute('href', '/journal/2026-08-12/edit');
-    expect(screen.getByRole('link', { name: 'Open day' })).toHaveAttribute('href', '/day/2026-08-12');
+    expect(screen.queryByRole('link', { name: 'Open day' })).not.toBeInTheDocument();
   });
 });

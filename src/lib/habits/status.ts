@@ -5,6 +5,8 @@ import type { Habit, HabitCompletion } from '@/types/database';
 export function isHabitCompletionComplete(habit: Habit, completion?: HabitCompletion | null): boolean {
   if (!completion) return false;
   switch (habit.type) {
+    case 'tracker':
+      return completion.tracker_response !== null && completion.tracker_response !== undefined;
     case 'count':
     case 'timed':
       return habit.target_value !== null && (completion.value ?? 0) >= habit.target_value;

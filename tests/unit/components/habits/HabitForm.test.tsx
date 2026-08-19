@@ -101,11 +101,11 @@ describe('HabitForm', () => {
     expect(screen.getByRole('spinbutton')).toHaveValue(1);
   });
 
-  it('shows all five types and creates a clock-time habit', async () => {
+  it('shows all six types and creates a clock-time habit', async () => {
     vi.mocked(createHabit).mockResolvedValue({ data: { id: 'habit-time' }, error: null } as never);
     render(<HabitForm categories={[]} />);
 
-    expect(screen.getAllByRole('radio')).toHaveLength(5);
+    expect(screen.getAllByRole('radio')).toHaveLength(6);
     fireEvent.click(screen.getByRole('radio', {
       name: /Clock time Enter a specific time when logging it/i,
     }));

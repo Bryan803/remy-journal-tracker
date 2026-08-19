@@ -22,6 +22,7 @@ test.describe('Authenticated journeys', () => {
   });
 
   test('creates and tracks every habit type', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
     const prefix = testPrefix(testInfo.project.name);
 
     const yesNoName = `${prefix} yes-no`;
@@ -31,6 +32,12 @@ test.describe('Authenticated journeys', () => {
     );
     await page.reload();
     await expect(page.getByRole('button', { name: 'Mark as incomplete' })).toBeVisible();
+
+    const trackerName = `${prefix} tracker`;
+    await createHabit(page, trackerName, 'Tracker');
+    await performServerAction(page, () => page.getByRole('button', { name: 'No', exact: true }).click());
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'No', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
     const countName = `${prefix} count`;
     await createHabit(page, countName, 'Count', { target: '2', unit: 'cups' });
@@ -195,7 +202,7 @@ test.describe('Authenticated journeys', () => {
 async function createHabit(
   page: Page,
   name: string,
-  type: 'Yes/No' | 'Count' | 'Timed' | 'Input',
+  type: 'Yes/No' | 'Tracker' | 'Count' | 'Timed' | 'Input',
   options: { target?: string; unit?: string; categoryName?: string } = {}
 ) {
   await page.goto('/habits/new');
@@ -217,6 +224,7 @@ async function createHabit(
 
   await page.getByRole('button', { name: 'Create Habit' }).click();
   await expect(page).toHaveURL(/\/habits$/);
+  await page.getByRole('link', { name: /All habits/ }).click();
   await page.getByRole('link', { name: new RegExp(name) }).click();
   await expect(page.getByRole('heading', { name })).toBeVisible();
 }

@@ -4,6 +4,7 @@ import type { DayTask, DayTaskAssignmentEvent, Habit, HabitCompletion } from '@/
 
 export interface CalendarDaySignals {
   assignedTasks: DayTask[];
+  carryoverTasks?: DayTask[];
   carryoverCount: number;
   hasJournal: boolean;
   hasReminder: boolean;
@@ -50,9 +51,11 @@ export function createCalendarRangeData(
       return assignmentDate ? [{ ...task, task_date: assignmentDate }] : [];
     });
     const assignedTasks = resolvedTasks.filter((task) => task.task_date === dateKey);
+    const carryoverTasks = getCarryoverDayTasksAsOf(resolvedTasks, dateKey, timeZone);
     signalsByDate[dateKey] = {
       assignedTasks,
-      carryoverCount: getCarryoverDayTasksAsOf(resolvedTasks, dateKey, timeZone).length,
+      carryoverTasks,
+      carryoverCount: carryoverTasks.length,
       hasJournal: journalDates.has(dateKey),
       hasReminder: reminderDates.has(dateKey),
     };

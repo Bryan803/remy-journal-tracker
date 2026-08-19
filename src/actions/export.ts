@@ -14,6 +14,8 @@ interface HabitExportData {
   target_value: number | null;
   target_unit: string | null;
   target_time: string | null;
+  tracker_positive_label: string | null;
+  tracker_negative_label: string | null;
   schedule_type: string;
   schedule_config: any;
   category_name: string | null;
@@ -76,6 +78,8 @@ export async function exportHabits(): Promise<ExportResult<HabitExportData[]>> {
     target_value: habit.target_value,
     target_unit: habit.target_unit,
     target_time: habit.target_time ?? null,
+    tracker_positive_label: habit.tracker_positive_label ?? null,
+    tracker_negative_label: habit.tracker_negative_label ?? null,
     schedule_type: habit.schedule_type,
     schedule_config: habit.schedule_config,
     category_name: habit.categories?.name || null,
@@ -132,6 +136,7 @@ export async function exportCompletions(): Promise<ExportResult<string>> {
     'Input Image URL',
     'Submitted At',
     'Completed At',
+    'Tracker Response',
   ].join(',');
 
   const csvRows = (completions || []).map((completion: any) => {
@@ -144,6 +149,7 @@ export async function exportCompletions(): Promise<ExportResult<string>> {
       completion.input_image_url || '',
       completion.submitted_at || completion.created_at,
       completion.completed_at || '',
+      completion.tracker_response === null ? '' : completion.tracker_response,
     ].join(',');
   });
 

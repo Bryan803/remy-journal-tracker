@@ -3,16 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HabitCalendar } from '@/components/calendar/HabitCalendar';
 import type { CalendarRangeData } from '@/lib/calendar-range';
 
-const navigation = { push: vi.fn(), replace: vi.fn() };
 let query = 'view=month&date=2026-08-19';
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => navigation,
   usePathname: () => '/',
   useSearchParams: () => new URLSearchParams(query),
 }));
 vi.mock('@/actions/calendar', () => ({ loadCalendarRange: vi.fn() }));
-vi.mock('react-calendar', () => ({ default: () => <div data-testid="month-grid" /> }));
 
 const monthRange: CalendarRangeData = {
   startDateKey: '2026-07-27', endDateKey: '2026-09-06', timeZone: 'UTC', failureThreshold: 65,
@@ -25,8 +22,7 @@ const weekRange: CalendarRangeData = {
 describe('HabitCalendar URL interactions', () => {
   beforeEach(() => {
     query = 'view=month&date=2026-08-19';
-    navigation.push.mockReset();
-    navigation.replace.mockReset();
+    window.history.replaceState(null, '', `/?${query}`);
   });
 
   it('writes view and date changes to the URL with keyboard-accessible controls', () => {
@@ -35,30 +31,47 @@ describe('HabitCalendar URL interactions', () => {
     expect(screen.getByRole('button', { name: 'Previous month' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Next month' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Week' }));
-    expect(navigation.push).toHaveBeenLastCalledWith('/?view=week&date=2026-08-19', { scroll: false });
+    expect(window.location.search).toBe('?view=week&date=2026-08-19');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
-    expect(navigation.push).toHaveBeenLastCalledWith('/?view=month&date=2026-07-19', { scroll: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Previous week' }));
+    expect(window.location.search).toBe('?view=week&date=2026-08-12');
   });
 
   it('does not overwrite an early view change when the initial URL uses defaults', () => {
     query = '';
+    window.history.replaceState(null, '', '/');
     render(<HabitCalendar initialRangeData={monthRange} todayKey="2026-08-19" completionUpdates={[]} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Week' }));
 
-    expect(navigation.replace).not.toHaveBeenCalled();
-    expect(navigation.push).toHaveBeenCalledWith('/?date=2026-08-19&view=week', {
-      scroll: false,
-    });
+    expect(window.location.search).toBe('?date=2026-08-19&view=week');
   });
 
   it('restores a Week URL state after a rerender and exposes its date-detail links', () => {
     query = 'view=week&date=2026-08-19';
+    window.history.replaceState(null, '', `/?${query}`);
     render(<HabitCalendar initialRangeData={weekRange} todayKey="2026-08-19" completionUpdates={[]} />);
 
     expect(screen.getByRole('button', { name: 'Week' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('link', { name: /Mon 17 Aug/i })).toHaveAttribute('href', '/day/2026-08-17');
     expect(screen.getByRole('link', { name: /Sun 23 Aug/i })).toHaveAttribute('href', '/day/2026-08-23');
+  });
+
+  it('shows the selected date as the focused-day link between the arrows', () => {
+    query = 'view=day&date=2026-08-17';
+    window.history.replaceState(null, '', `/?${query}`);
+    const dayRange: CalendarRangeData = {
+      ...monthRange,
+      startDateKey: '2026-08-17',
+      endDateKey: '2026-08-17',
+      signalsByDate: {
+        '2026-08-17': { assignedTasks: [], carryoverCount: 0, hasJournal: false, hasReminder: false },
+      },
+    };
+    render(<HabitCalendar initialRangeData={dayRange} todayKey="2026-08-19" completionUpdates={[]} />);
+
+    expect(screen.getByTestId('calendar-navigation-label')).toHaveTextContent('Mon 17 Aug');
+    expect(screen.getByTestId('calendar-navigation-label')).toHaveAttribute('href', '/day/2026-08-17');
+    expect(screen.queryByRole('button', { name: 'Go to today' })).not.toBeInTheDocument();
   });
 });

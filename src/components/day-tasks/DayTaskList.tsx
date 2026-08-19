@@ -7,7 +7,7 @@ import type { DayTask, DayTaskType } from '@/types/database';
 
 type TaskProps = { task: DayTask; onChange: (task: DayTask) => void; onDelete: () => void };
 
-export function DayTaskList({ initialTasks, date, onTasksChange }: { initialTasks: DayTask[]; date: string; onTasksChange?: (tasks: DayTask[]) => void }) {
+export function DayTaskList({ initialTasks, date, onTasksChange, heading = 'Day tasks', eyebrow = 'One day only', showAdd = true, readOnly = false, showAssignment = false }: { initialTasks: DayTask[]; date: string; onTasksChange?: (tasks: DayTask[]) => void; heading?: string; eyebrow?: string; showAdd?: boolean; readOnly?: boolean; showAssignment?: boolean }) {
   const [tasks, setTasks] = useState(initialTasks);
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState('');
@@ -16,12 +16,22 @@ export function DayTaskList({ initialTasks, date, onTasksChange }: { initialTask
   const replaceTask = (task: DayTask) => setTasks((items) => { const next = items.map((item) => item.id === task.id ? task : item); onTasksChange?.(next); return next; });
   const removeTask = (id: string) => setTasks((items) => { const next = items.filter((item) => item.id !== id); onTasksChange?.(next); return next; });
 
-  return <section aria-labelledby="day-tasks-heading">
-    <div className="mb-4 flex items-center justify-between gap-3"><div><p className="text-sm font-medium text-[#6c8777]">One day only</p><h2 id="day-tasks-heading" className="mt-1 text-lg font-semibold text-[var(--card-foreground)]">Day tasks</h2></div><div className="flex items-center gap-2">{tasks.length > 0 && <span className="text-sm text-[var(--muted-foreground)]">{completed}/{tasks.length} done</span>}<Button size="sm" onClick={() => setAdding(true)}>Add task</Button></div></div>
-    {tasks.length === 0 ? <button onClick={() => setAdding(true)} className="min-h-24 w-full rounded-2xl border border-dashed border-[var(--border)] bg-[var(--secondary)]/45 px-5 text-center text-sm text-[var(--muted-foreground)] transition-colors hover:border-[#9fbaa7] hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Nothing extra planned for this day. Add a one-off yes/no, time, or tracking task.</button> : <div className="space-y-3">{tasks.map((task) => task.type === 'time' ? <TimeTask key={`${task.id}:${date}`} task={task} onChange={replaceTask} onDelete={() => removeTask(task.id)} /> : task.type === 'yes_no' ? <YesNoTask key={`${task.id}:${date}`} task={task} onChange={replaceTask} onDelete={() => removeTask(task.id)} /> : <TrackTask key={`${task.id}:${date}`} task={task} onChange={replaceTask} onDelete={() => removeTask(task.id)} />)}</div>}
-    {notice && <p role="status" className="mt-3 text-sm text-[var(--muted-foreground)]">{notice}</p>}
-    <DayTaskForm key={date} open={adding} date={date} pending={pending} onClose={() => setAdding(false)} onCreate={(input) => startTransition(async () => { const result = await createDayTask(input); if (!result.data) return; const created = result.data as DayTask; if (created.task_date === date) setTasks((items) => { const next = [...items, created]; onTasksChange?.(next); return next; }); else setNotice(`Task scheduled for ${created.task_date}.`); setAdding(false); })} />
+  if (readOnly) return <section aria-label={heading}>
+    <div className="mb-4"><p className="text-sm font-medium text-[#806d49] dark:text-[#d9c48b]">{eyebrow}</p><h2 className="mt-1 text-lg font-semibold">{heading}</h2></div>
+    <div className="space-y-3">{tasks.map((task) => <article key={task.id} className="rounded-2xl border border-[var(--border)] bg-[var(--secondary)]/45 p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-medium">{task.name}</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">Originally assigned {task.task_date} · {describeAge(task.task_date, date)}</p></div><span className="rounded-full border border-[var(--border)] px-2.5 py-1 text-xs font-semibold">Read-only</span></div></article>)}</div>
   </section>;
+
+  return <section aria-labelledby="day-tasks-heading">
+    <div className="mb-4 flex items-center justify-between gap-3"><div><p className="text-sm font-medium text-[#6c8777]">{eyebrow}</p><h2 id="day-tasks-heading" className="mt-1 text-lg font-semibold text-[var(--card-foreground)]">{heading}</h2></div><div className="flex items-center gap-2">{tasks.length > 0 && <span className="text-sm text-[var(--muted-foreground)]">{completed}/{tasks.length} done</span>}{showAdd && <Button size="sm" onClick={() => setAdding(true)}>Add task</Button>}</div></div>
+    {tasks.length === 0 ? showAdd ? <button onClick={() => setAdding(true)} className="min-h-24 w-full rounded-2xl border border-dashed border-[var(--border)] bg-[var(--secondary)]/45 px-5 text-center text-sm text-[var(--muted-foreground)] transition-colors hover:border-[#9fbaa7] hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Nothing extra planned for this day. Add a one-off yes/no, time, or tracking task.</button> : null : <div className="space-y-3">{tasks.map((task) => <div key={`${task.id}:${date}`}>{showAssignment && <p className="mb-1.5 px-1 text-xs text-[var(--muted-foreground)]">Originally assigned {task.task_date} · {describeAge(task.task_date, date)}</p>}{task.type === 'time' ? <TimeTask task={task} onChange={replaceTask} onDelete={() => removeTask(task.id)} /> : task.type === 'yes_no' ? <YesNoTask task={task} onChange={replaceTask} onDelete={() => removeTask(task.id)} /> : <TrackTask task={task} onChange={replaceTask} onDelete={() => removeTask(task.id)} />}</div>)}</div>}
+    {notice && <p role="status" className="mt-3 text-sm text-[var(--muted-foreground)]">{notice}</p>}
+    {showAdd && <DayTaskForm key={date} open={adding} date={date} pending={pending} onClose={() => setAdding(false)} onCreate={(input) => startTransition(async () => { const result = await createDayTask(input); if (!result.data) return; const created = result.data as DayTask; if (created.task_date === date) setTasks((items) => { const next = [...items, created]; onTasksChange?.(next); return next; }); else setNotice(`Task scheduled for ${created.task_date}.`); setAdding(false); })} />}
+  </section>;
+}
+
+function describeAge(assignmentDate: string, selectedDate: string): string {
+  const days = Math.max(0, Math.round((Date.parse(`${selectedDate}T00:00:00Z`) - Date.parse(`${assignmentDate}T00:00:00Z`)) / 86_400_000));
+  return days === 0 ? 'assigned today' : `${days} day${days === 1 ? '' : 's'} old`;
 }
 
 function DayTaskForm({ open, date, pending, onClose, onCreate }: { open: boolean; date: string; pending: boolean; onClose: () => void; onCreate: (input: { name: string; taskDate: string; type: DayTaskType; targetValue?: number; targetUnit?: string }) => void }) {

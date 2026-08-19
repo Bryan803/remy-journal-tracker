@@ -2,7 +2,7 @@
 
 import { format } from 'date-fns';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState, useTransition, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { deleteNote, saveNote, setNoteStatus } from '@/actions/notes';
 import type { Note, NoteType } from '@/types/database';
 
@@ -20,6 +20,22 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
   const [message, setMessage] = useState('');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const noteBodyRef = useRef<HTMLTextAreaElement>(null);
+  const manualBodyHeight = useRef(0);
+  const autosizeBody = useCallback(() => {
+    const element = noteBodyRef.current;
+    if (!element) return;
+    const maxHeight = window.innerHeight * 0.6;
+    element.style.height = 'auto';
+    const nextHeight = Math.min(maxHeight, Math.max(144, manualBodyHeight.current, element.scrollHeight));
+    element.style.height = `${nextHeight}px`;
+    element.style.overflowY = element.scrollHeight > maxHeight ? 'auto' : 'hidden';
+  }, []);
+  useLayoutEffect(autosizeBody, [body, editingId, autosizeBody]);
+  useEffect(() => {
+    window.addEventListener('resize', autosizeBody);
+    return () => window.removeEventListener('resize', autosizeBody);
+  }, [autosizeBody]);
 
   const sections = useMemo(
     () => ({
@@ -154,10 +170,13 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
           <label className="sr-only" htmlFor="note-body">Note body</label>
           <textarea
             id="note-body"
+            ref={noteBodyRef}
             value={body}
             onChange={(event) => setBody(event.target.value)}
+            onPointerUp={(event) => { manualBodyHeight.current = event.currentTarget.getBoundingClientRect().height; autosizeBody(); }}
             placeholder="Write a note"
-            className="min-h-24 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] sm:col-span-2"
+            rows={6}
+            className="min-h-36 max-h-[60dvh] resize-y rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] sm:col-span-2"
           />
           {type === 'reminder' && (
             <div>

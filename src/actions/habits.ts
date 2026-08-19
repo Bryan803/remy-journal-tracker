@@ -14,6 +14,8 @@ interface CreateHabitParams {
   target_value?: number | null;
   target_unit?: string | null;
   target_time?: string | null;
+  tracker_positive_label?: string | null;
+  tracker_negative_label?: string | null;
   schedule_type: ScheduleType;
   schedule_config: ScheduleConfig;
   category_id?: string;
@@ -35,6 +37,8 @@ export async function createHabit(params: CreateHabitParams) {
   if (params.type === 'time' && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(params.target_time ?? '')) {
     return { data: null, error: new Error('Target time is required for clock-time habits.') };
   }
+  const positiveLabel = params.tracker_positive_label?.trim() || 'Yes';
+  const negativeLabel = params.tracker_negative_label?.trim() || 'No';
 
   const habitData: HabitInsert = {
     user_id: user.id,
@@ -44,6 +48,8 @@ export async function createHabit(params: CreateHabitParams) {
     target_value: params.target_value ?? null,
     target_unit: params.target_unit ?? null,
     target_time: params.type === 'time' ? params.target_time : null,
+    tracker_positive_label: params.type === 'tracker' ? positiveLabel : 'Yes',
+    tracker_negative_label: params.type === 'tracker' ? negativeLabel : 'No',
     schedule_type: params.schedule_type,
     schedule_config: params.schedule_config,
     category_id: params.category_id ?? null,
@@ -79,6 +85,8 @@ export async function updateHabit(
   if (params.type === 'time' && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(params.target_time ?? '')) {
     return { data: null, error: new Error('Target time is required for clock-time habits.') };
   }
+  const positiveLabel = params.tracker_positive_label?.trim() || 'Yes';
+  const negativeLabel = params.tracker_negative_label?.trim() || 'No';
 
   const habitUpdate: HabitUpdate = {
     name: params.name,
@@ -87,6 +95,8 @@ export async function updateHabit(
     target_value: params.target_value,
     target_unit: params.target_unit,
     target_time: params.type === 'time' ? params.target_time : null,
+    tracker_positive_label: params.type === 'tracker' ? positiveLabel : undefined,
+    tracker_negative_label: params.type === 'tracker' ? negativeLabel : undefined,
     schedule_type: params.schedule_type,
     schedule_config: params.schedule_config,
     category_id: params.category_id ?? undefined,

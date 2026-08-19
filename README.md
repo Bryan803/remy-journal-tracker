@@ -4,7 +4,7 @@
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-4-38B2AC?logo=tailwind-css)](https://tailwindcss.com/)
-[![Tests](https://img.shields.io/badge/Tests-283%20passing-green)](./tests)
+[![Tests](https://img.shields.io/badge/Tests-284%20passing-green)](./tests)
 [![License](https://img.shields.io/badge/License-MIT-blue)](#license)
 
 A modern, full-featured habit tracking and journaling application built with Next.js, React, and Supabase. Track your daily habits with flexible scheduling, visualize progress with interactive calendars and statistics, and reflect on your journey with a markdown-powered journal.
@@ -57,7 +57,7 @@ A modern, full-featured habit tracking and journaling application built with Nex
 - **Backend & Database**: [Supabase](https://supabase.com/) (PostgreSQL)
 - **Authentication**: [Supabase Auth](https://supabase.com/docs/guides/auth) with Google OAuth
 - **File Storage**: [Supabase Storage](https://supabase.com/docs/guides/storage)
-- **Unit Testing**: [Vitest](https://vitest.dev/) (283 tests)
+- **Unit Testing**: [Vitest](https://vitest.dev/) (294 tests)
 - **E2E Testing**: [Playwright](https://playwright.dev/)
 - **Code Quality**: ESLint, Prettier
 - **Date Utilities**: [date-fns](https://date-fns.org/)
@@ -250,7 +250,7 @@ The project uses:
 
 ## 🧪 Testing
 
-### Unit Tests (283 tests)
+### Unit Tests (294 tests)
 
 Located in `tests/unit/` using [Vitest](https://vitest.dev/):
 

@@ -214,7 +214,7 @@ describe('Export Actions', () => {
 
       const lines = result.data?.split('\n') || [];
       expect(lines[0]).toBe(
-        'Habit Name,Date,Completed,Value,Input Text,Input Image URL,Submitted At,Completed At'
+        'Habit Name,Date,Completed,Value,Input Text,Input Image URL,Submitted At,Completed At,Tracker Response'
       );
     });
 

@@ -112,7 +112,7 @@ export function buildStatisticsAnalyticsModel({
 
   const habitRows = scopedHabits
     .map((habit) => toHabitRow(habit, currentCompletions, range, timeZone))
-    .filter((habit) => habit.totalScheduled > 0)
+    .filter((habit) => habit.totalScheduled > 0 || (habit.loggedDays ?? 0) > 0)
     .sort((a, b) => b.completionRate - a.completionRate || a.habitName.localeCompare(b.habitName));
 
   return {

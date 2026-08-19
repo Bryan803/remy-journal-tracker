@@ -3,7 +3,10 @@ import { calculateDailyProgress } from '@/lib/daily-progress';
 
 export {
   isHabitDueOnDate,
+  isHabitAvailableOnDate,
   getHabitsDueOnDate,
+  getWeeklyQuotaProgress,
+  startOfMondayWeek,
 } from './schedule-rules';
 
 export function calculateCompletionPercentage(

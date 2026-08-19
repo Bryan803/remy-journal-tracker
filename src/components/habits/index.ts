@@ -1,4 +1,5 @@
 export { YesNoHabit } from './YesNoHabit';
+export { TrackerHabit } from './TrackerHabit';
 export { CountHabit } from './CountHabit';
 export { TimedHabit } from './TimedHabit';
 export { TimeHabit } from './TimeHabit';
