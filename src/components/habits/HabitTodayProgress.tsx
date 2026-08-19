@@ -1,12 +1,13 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { useState } from 'react';
 import type { Habit, HabitCompletion, Category } from '@/types/database';
 import { YesNoHabit } from './YesNoHabit';
 import { CountHabit } from './CountHabit';
 import { TimedHabit } from './TimedHabit';
 import { InputHabit } from './InputHabit';
 import { TimeHabit } from './TimeHabit';
+import { TrackerHabit } from './TrackerHabit';
 
 type HabitWithCategory = Habit & { categories?: Category | null };
 
@@ -23,55 +24,57 @@ export function HabitTodayProgress({
   dateKey,
   userId,
 }: HabitTodayProgressProps) {
-  const router = useRouter();
-  const refresh = () => router.refresh();
+  const [localCompletion, setLocalCompletion] = useState(completion);
+  const update = (next?: HabitCompletion) => next && setLocalCompletion(next);
 
   switch (habit.type) {
     case 'yes_no':
       return (
         <YesNoHabit
           habit={habit}
-          completion={completion}
+          completion={localCompletion}
           dateKey={dateKey}
-          onUpdate={refresh}
+          onUpdate={update}
         />
       );
     case 'count':
       return (
         <CountHabit
           habit={habit}
-          completion={completion}
+          completion={localCompletion}
           dateKey={dateKey}
-          onUpdate={refresh}
+          onUpdate={update}
         />
       );
     case 'timed':
       return (
         <TimedHabit
           habit={habit}
-          completion={completion}
+          completion={localCompletion}
           dateKey={dateKey}
-          onUpdate={refresh}
+          onUpdate={update}
         />
       );
     case 'time':
       return (
         <TimeHabit
           habit={habit}
-          completion={completion}
+          completion={localCompletion}
           dateKey={dateKey}
-          onUpdate={refresh}
+          onUpdate={update}
         />
       );
     case 'input':
       return (
         <InputHabit
           habit={habit}
-          completion={completion}
+          completion={localCompletion}
           dateKey={dateKey}
           userId={userId}
-          onUpdate={refresh}
+          onUpdate={update}
         />
       );
+    case 'tracker':
+      return <TrackerHabit habit={habit} completion={localCompletion} dateKey={dateKey} onUpdate={update} />;
   }
 }

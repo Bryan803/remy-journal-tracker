@@ -67,6 +67,25 @@ test.describe('Roadmap visual smoke checks', () => {
         path: testInfo.outputPath(`${name}-narrow.png`),
       });
     }
+
+    for (const viewport of [
+      { name: 'phone-375', width: 375, height: 812 },
+      { name: 'tablet', width: 768, height: 1024 },
+      { name: 'landscape', width: 844, height: 390 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto('/?view=month');
+      await expect(page.getByTestId('habit-calendar')).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      await page.screenshot({ path: testInfo.outputPath(`calendar-${viewport.name}.png`) });
+    }
+
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/?view=week');
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    await expectNoHorizontalOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath('calendar-dark-reduced-motion.png') });
   });
 
   test('shows both locked and unlocked privacy states and restores the test account', async (

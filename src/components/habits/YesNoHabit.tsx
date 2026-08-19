@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Habit, HabitCompletion, Category } from '@/types/database';
 import { recordCompletion } from '@/lib/habits/completions';
 import { CheckCircleIcon, CircleIcon } from './icons';
@@ -18,33 +18,56 @@ export function YesNoHabit({
   dateKey,
   onUpdate,
 }: YesNoHabitProps) {
-  const [isPending, startTransition] = useTransition();
+  const [isPending, setIsPending] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   const [optimisticCompleted, setOptimisticCompleted] = useState(
     completion?.completed ?? false
   );
+  const confirmed = useRef(completion?.completed ?? false);
+  const desired = useRef(completion?.completed ?? false);
+  const failed = useRef<boolean | null>(null);
+  const saving = useRef(false);
   const isCompleted = optimisticCompleted;
 
-  const handleToggle = () => {
-    const newCompleted = !isCompleted;
-    setOptimisticCompleted(newCompleted);
+  useEffect(() => {
+    if (saving.current) return;
+    const next = completion?.completed ?? false;
+    confirmed.current = next;
+    desired.current = next;
+    setOptimisticCompleted(next);
+  }, [completion]);
 
-    startTransition(async () => {
-      try {
-        const result = await recordCompletion({
-          habitId: habit.id,
-          dateKey,
-          completed: newCompleted,
-        });
-        if (result.error) {
-          throw result.error;
-        }
-        onUpdate?.(result.data as HabitCompletion);
-      } catch (error) {
-        setOptimisticCompleted(!newCompleted);
-        console.error('Failed to toggle habit:', error);
+  const flush = async () => {
+    if (saving.current) return;
+    saving.current = true;
+    setIsPending(true);
+    while (desired.current !== confirmed.current) {
+      const completedToSave = desired.current;
+      const result = await recordCompletion({ habitId: habit.id, dateKey, completed: completedToSave });
+      if (result.error || !result.data) {
+        failed.current = completedToSave;
+        desired.current = confirmed.current;
+        setOptimisticCompleted(confirmed.current);
+        setSaveError(true);
+        console.error('Failed to toggle habit:', result.error);
+        break;
       }
-    });
+      confirmed.current = completedToSave;
+      failed.current = null;
+      onUpdate?.(result.data as HabitCompletion);
+    }
+    saving.current = false;
+    setIsPending(false);
   };
+
+  const setCompleted = (next: boolean) => {
+    desired.current = next;
+    setOptimisticCompleted(next);
+    setSaveError(false);
+    void flush();
+  };
+
+  const handleToggle = () => setCompleted(!desired.current);
 
   return (
     <div
@@ -57,8 +80,7 @@ export function YesNoHabit({
     >
       <button
         onClick={handleToggle}
-        disabled={isPending}
-        className="shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-[#8fb2a0]"
+        className="interaction-target h-11 w-11 shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-[#8fb2a0]"
         aria-label={isCompleted ? 'Mark as incomplete' : 'Mark as complete'}
       >
         {isCompleted ? (
@@ -91,6 +113,7 @@ export function YesNoHabit({
           </p>
         )}
       </div>
+      {saveError && <p role="alert" className="text-sm text-[#a33f3f] dark:text-[#f0aaaa]">Could not save. <button type="button" className="interaction-target min-h-11 font-semibold underline" onClick={() => failed.current !== null && setCompleted(failed.current)}>Retry</button></p>}
     </div>
   );
 }

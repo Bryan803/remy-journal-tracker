@@ -6,6 +6,7 @@ import { calculateHabitStats } from '@/lib/stats';
 import { addCalendarDays, dateKeyFromDate } from '@/lib/calendar-date';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
 import { isPrivacyUnlocked } from '@/lib/privacy';
+import { getWeeklyQuotaProgress } from '@/lib/habits/scheduling';
 import { DeleteHabitButton, HabitTodayProgress } from '@/components/habits';
 import type { Habit, HabitCompletion, Category, Profile } from '@/types/database';
 
@@ -52,6 +53,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
   const startDateKey = addCalendarDays(endDateKey, -30);
 
   const stats = calculateHabitStats(habitData, completions, startDateKey, endDateKey, timeZone);
+  const weeklyQuota = getWeeklyQuotaProgress(habitData, completions, endDateKey, timeZone);
 
   const last30DaysCompletions = completions
     .filter((completion) => isHabitCompletionComplete(habitData, completion))
@@ -114,11 +116,11 @@ export default async function HabitDetailPage({ params }: PageProps) {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
         <StatCard
           label="Current streak"
-          value={`${stats.currentStreak}d`}
+          value={`${stats.currentStreak}${habitData.schedule_type === 'times_per_week' ? 'w' : 'd'}`}
         />
         <StatCard
           label="Longest streak"
-          value={`${stats.longestStreak}d`}
+          value={`${stats.longestStreak}${habitData.schedule_type === 'times_per_week' ? 'w' : 'd'}`}
         />
         <StatCard
           label="Completion rate"
@@ -130,6 +132,9 @@ export default async function HabitDetailPage({ params }: PageProps) {
           detail={`${stats.totalCompleted}/${stats.totalScheduled} scheduled`}
         />
       </div>
+
+      {weeklyQuota && <section className="mb-8 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4"><p className="text-sm text-[var(--muted-foreground)]">Weekly quota · Monday–Sunday</p><p className="mt-1 text-xl font-semibold tabular-nums">{weeklyQuota.completed}/{weeklyQuota.target} this week</p></section>}
+      {habitData.type === 'tracker' && <section className="mb-8 grid grid-cols-2 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 sm:grid-cols-4"><StatCard label="Logged days" value={stats.loggedDays ?? 0} /><StatCard label={habitData.tracker_positive_label || 'Yes'} value={stats.positiveResponses ?? 0} /><StatCard label={habitData.tracker_negative_label || 'No'} value={stats.negativeResponses ?? 0} /><StatCard label="Positive rate" value={stats.positiveResponseRate === null ? '—' : `${stats.positiveResponseRate}%`} /></section>}
 
       <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
         <p className="text-sm font-medium text-[var(--accent)]">Today</p>
@@ -221,6 +226,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
                     {completion.input_text}
                   </span>
                 )}
+                {habitData.type === 'tracker' && completion.tracker_response !== null && completion.tracker_response !== undefined && <span className="shrink-0 rounded-full bg-[var(--secondary)] px-3 py-1 text-sm font-semibold">{completion.tracker_response ? habitData.tracker_positive_label || 'Yes' : habitData.tracker_negative_label || 'No'}</span>}
               </div>
             ))}
           </div>
@@ -265,6 +271,8 @@ function getHabitTypeLabel(type: string): string {
   switch (type) {
     case 'yes_no':
       return 'Yes/No';
+    case 'tracker':
+      return 'Tracker';
     case 'count':
       return 'Counter';
     case 'timed':

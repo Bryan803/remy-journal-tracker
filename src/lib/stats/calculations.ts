@@ -3,7 +3,8 @@ import { isHabitDueOnDate } from '@/lib/habits/scheduling';
 import { clockTimeToMinutes } from '@/lib/habits/time';
 import { calculateDailyProgressFromIndex, createDailyProgressIndex, getDayTaskCompletionDate } from '@/lib/daily-progress';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
-import { addCalendarDays, assertDateKey } from '@/lib/calendar-date';
+import { addCalendarDays, assertDateKey, dateKeyFromTimestamp } from '@/lib/calendar-date';
+import { getWeeklyQuotaProgress, startOfMondayWeek } from '@/lib/habits/schedule-rules';
 
 export interface HabitStats {
   habitId: string;
@@ -14,6 +15,10 @@ export interface HabitStats {
   currentStreak: number;
   longestStreak: number;
   averageValue?: number;
+  loggedDays?: number;
+  positiveResponses?: number;
+  negativeResponses?: number;
+  positiveResponseRate?: number | null;
 }
 
 export interface DailyStats {
@@ -180,6 +185,25 @@ export function calculateStreak(
   timeZone: string
 ): { current: number; longest: number } {
   assertDateKey(endDateKey);
+  if (habit.schedule_type === 'times_per_week') {
+    const createdDate = habit.created_at ? dateKeyFromTimestamp(habit.created_at, timeZone) : endDateKey;
+    const firstWeek = startOfMondayWeek(createdDate);
+    const lastWeek = startOfMondayWeek(endDateKey);
+    const successful = new Set<string>();
+    for (let week = firstWeek; week <= lastWeek; week = addCalendarDays(week, 7)) {
+      if (getWeeklyQuotaProgress(habit, completions, week, timeZone)?.isMet) successful.add(week);
+    }
+    let current = 0;
+    let cursor = lastWeek;
+    const currentWeekIsOpen = addCalendarDays(lastWeek, 6) > endDateKey && !successful.has(lastWeek);
+    if (currentWeekIsOpen) cursor = addCalendarDays(cursor, -7);
+    while (cursor >= firstWeek && successful.has(cursor)) { current += 1; cursor = addCalendarDays(cursor, -7); }
+    let longest = 0; let run = 0;
+    for (let week = firstWeek; week <= lastWeek; week = addCalendarDays(week, 7)) {
+      if (successful.has(week)) { run += 1; longest = Math.max(longest, run); } else if (addCalendarDays(week, 6) <= endDateKey) run = 0;
+    }
+    return { current, longest };
+  }
   const completedDates = new Set(
     completions
       .filter((c) => isHabitCompletionComplete(habit, c))
@@ -253,11 +277,22 @@ export function calculateHabitStats(
   let totalCompleted = 0;
   const values: number[] = [];
 
-  for (let day = startDateKey; day <= endDateKey; day = addCalendarDays(day, 1)) {
-    if (isHabitDueOnDate(habit, day, timeZone)) {
-      totalScheduled++;
-      if (completedDates.has(day)) {
-        totalCompleted++;
+  if (habit.schedule_type === 'times_per_week') {
+    const firstWeek = startOfMondayWeek(startDateKey);
+    const lastWeek = startOfMondayWeek(endDateKey);
+    for (let week = firstWeek; week <= lastWeek; week = addCalendarDays(week, 7)) {
+      const progress = getWeeklyQuotaProgress(habit, habitCompletions, week, timeZone)!;
+      const closed = progress.weekEnd <= endDateKey;
+      if (closed || progress.isMet) {
+        totalScheduled += 1;
+        if (progress.isMet) totalCompleted += 1;
+      }
+    }
+  } else {
+    for (let day = startDateKey; day <= endDateKey; day = addCalendarDays(day, 1)) {
+      if (isHabitDueOnDate(habit, day, timeZone)) {
+        totalScheduled++;
+        if (completedDates.has(day)) totalCompleted++;
       }
     }
   }
@@ -267,6 +302,11 @@ export function calculateHabitStats(
     .forEach((c) => values.push(c.value!));
 
   const streaks = calculateStreak(habit, habitCompletions, endDateKey, timeZone);
+  const trackerCompletions = habit.type === 'tracker'
+    ? habitCompletions.filter((completion) => completion.tracker_response !== null && completion.tracker_response !== undefined)
+    : [];
+  const positiveResponses = trackerCompletions.filter((completion) => completion.tracker_response === true).length;
+  const negativeResponses = trackerCompletions.filter((completion) => completion.tracker_response === false).length;
 
   return {
     habitId: habit.id,
@@ -281,6 +321,12 @@ export function calculateHabitStats(
         ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) /
           10
         : undefined,
+    ...(habit.type === 'tracker' ? {
+      loggedDays: trackerCompletions.length,
+      positiveResponses,
+      negativeResponses,
+      positiveResponseRate: trackerCompletions.length ? Math.round((positiveResponses / trackerCompletions.length) * 100) : null,
+    } : {}),
   };
 }
 

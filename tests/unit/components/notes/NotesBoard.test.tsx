@@ -79,4 +79,27 @@ describe('NotesBoard', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'For me' })).not.toBeInTheDocument();
   });
+
+  it('loads an existing note into the editor and saves the update by id', async () => {
+    vi.mocked(saveNote).mockResolvedValue({ data: { ...activeNote, title: 'Read deeply' }, error: null });
+    render(<NotesBoard initialNotes={[activeNote]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Read slowly' }));
+    const title = screen.getByPlaceholderText('Note title');
+    expect(title).toHaveValue('Read slowly');
+    fireEvent.change(title, { target: { value: 'Read deeply' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(saveNote).toHaveBeenCalledWith(expect.objectContaining({ title: 'Read deeply', body: 'A chapter before bed', type: 'reminder' }), 'note-1'));
+    expect(await screen.findByRole('heading', { name: 'Read deeply' })).toBeInTheDocument();
+  });
+
+  it('collapses long notes and lets the user reveal the full body', () => {
+    render(<NotesBoard initialNotes={[{ ...activeNote, type: 'regular', reminder_at: null, body: 'Long note '.repeat(40) }]} />);
+    const body = screen.getByText(/Long note Long note/);
+    expect(body).toHaveClass('line-clamp-4');
+    const toggle = screen.getByRole('button', { name: 'Show more' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(body).not.toHaveClass('line-clamp-4');
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
+  });
 });

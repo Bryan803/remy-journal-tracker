@@ -17,6 +17,8 @@ interface HabitImportData {
   target_value?: number | null;
   target_unit?: string | null;
   target_time?: string | null;
+  tracker_positive_label?: string | null;
+  tracker_negative_label?: string | null;
   schedule_type: ScheduleType;
   schedule_config: ScheduleConfig;
   category_name?: string | null;
@@ -24,7 +26,7 @@ interface HabitImportData {
   is_active?: boolean;
 }
 
-const VALID_HABIT_TYPES: HabitType[] = ['yes_no', 'count', 'timed', 'time', 'input'];
+const VALID_HABIT_TYPES: HabitType[] = ['yes_no', 'tracker', 'count', 'timed', 'time', 'input'];
 const VALID_SCHEDULE_TYPES: ScheduleType[] = [
   'daily',
   'specific_days',
@@ -141,6 +143,12 @@ function validateHabitImportData(
       /^\d{2}:\d{2}(:\d{2})?$/.test(habit.target_time ?? '')
         ? habit.target_time.slice(0, 5)
         : null,
+    tracker_positive_label: habit.type === 'tracker'
+      ? sanitizeString(habit.tracker_positive_label || 'Yes').slice(0, 80) || 'Yes'
+      : 'Yes',
+    tracker_negative_label: habit.type === 'tracker'
+      ? sanitizeString(habit.tracker_negative_label || 'No').slice(0, 80) || 'No'
+      : 'No',
     schedule_type: habit.schedule_type,
     schedule_config: habit.schedule_config || {},
     category_name: habit.category_name
@@ -268,6 +276,8 @@ export async function importHabits(jsonData: string): Promise<ImportResult> {
         target_value: habit.target_value,
         target_unit: habit.target_unit,
         target_time: habit.target_time,
+        tracker_positive_label: habit.tracker_positive_label,
+        tracker_negative_label: habit.tracker_negative_label,
         schedule_type: habit.schedule_type,
         schedule_config: habit.schedule_config,
         category_id: categoryId,

@@ -84,16 +84,16 @@ describe('Habit Scheduling Logic', () => {
     });
 
     describe('Times per week schedule', () => {
-      it('should always return true (tracking is in completion count)', () => {
+      it('keeps weekly quotas out of every daily denominator', () => {
         const habit = {
           ...baseHabit,
           schedule_type: 'times_per_week' as const,
           schedule_config: { times: 3 },
         };
 
-        expect(isHabitDueOnDate(habit, new Date('2024-01-15'))).toBe(true);
-        expect(isHabitDueOnDate(habit, new Date('2024-01-16'))).toBe(true);
-        expect(isHabitDueOnDate(habit, new Date('2024-01-17'))).toBe(true);
+        expect(isHabitDueOnDate(habit, new Date('2024-01-15'))).toBe(false);
+        expect(isHabitDueOnDate(habit, new Date('2024-01-16'))).toBe(false);
+        expect(isHabitDueOnDate(habit, new Date('2024-01-17'))).toBe(false);
       });
     });
 
@@ -368,7 +368,7 @@ describe('Habit Scheduling Logic', () => {
       ).toBeCloseTo(71.43, 2);
     });
 
-    it('should count a times_per_week habit once within a calendar day', () => {
+    it('excludes a times_per_week habit from a calendar day denominator', () => {
       const habits = [weeklyHabit];
       const monday = new Date('2024-01-15'); // ISO week start
 
@@ -401,7 +401,7 @@ describe('Habit Scheduling Logic', () => {
         completions,
         monday
       );
-      expect(percentage).toBe(100);
+      expect(percentage).toBeNull();
     });
 
     it('should return null when no habits are due on date', () => {
@@ -420,7 +420,7 @@ describe('Habit Scheduling Logic', () => {
       expect(percentage).toBeNull();
     });
 
-    it('should handle habit created mid-week for times_per_week', () => {
+    it('keeps a mid-week-created weekly quota out of daily progress', () => {
       const wednesday = new Date('2024-01-17'); // Wednesday
       const habitCreatedWednesday: Habit = {
         ...weeklyHabit,
@@ -446,7 +446,7 @@ describe('Habit Scheduling Logic', () => {
         completions,
         wednesday
       );
-      expect(percentage).toBe(100);
+      expect(percentage).toBeNull();
     });
   });
 });

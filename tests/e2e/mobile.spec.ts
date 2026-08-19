@@ -15,6 +15,7 @@ test('keeps a mobile session and tracks a newly created habit', async ({ page })
   await page.getByRole('radio', { name: 'Yes/No' }).check();
   await page.getByRole('button', { name: 'Create Habit' }).click();
 
+  await page.getByRole('link', { name: /All habits/ }).click();
   await page.getByRole('link', { name: new RegExp(habitName) }).click();
   const completionResponse = page.waitForResponse((response) => {
     const headers = response.request().headers();

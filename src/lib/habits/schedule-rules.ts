@@ -1,5 +1,7 @@
 import type { Habit } from '@/types/database';
-import { assertDateKey, dateKeyFromTimestamp } from '@/lib/calendar-date';
+import { addCalendarDays, assertDateKey, dateKeyFromTimestamp } from '@/lib/calendar-date';
+import type { HabitCompletion } from '@/types/database';
+import { isHabitCompletionComplete } from './status';
 
 function utcDayOfWeek(dateKey: string): number { return new Date(`${dateKey}T00:00:00.000Z`).getUTCDay(); }
 function daysBetween(start: string, end: string): number { return Math.round((Date.parse(`${end}T00:00:00.000Z`) - Date.parse(`${start}T00:00:00.000Z`)) / 86_400_000); }
@@ -8,7 +10,10 @@ export function isHabitDueOnDate(habit: Habit, dateKey: string, timeZone: string
   assertDateKey(dateKey);
   if (dateKey < dateKeyFromTimestamp(habit.created_at, timeZone)) return false;
   switch (habit.schedule_type) {
-    case 'daily': case 'times_per_week': return true;
+    case 'daily': return true;
+    // Weekly quotas are intentionally not daily-scored. They are available to
+    // log on any post-creation date, but live in a separate weekly denominator.
+    case 'times_per_week': return false;
     case 'specific_days': return (habit.schedule_config as { days?: number[] }).days?.includes(utcDayOfWeek(dateKey)) ?? false;
     case 'every_x_days': {
       const config = habit.schedule_config as { interval?: number; start_date?: string };
@@ -18,6 +23,50 @@ export function isHabitDueOnDate(habit: Habit, dateKey: string, timeZone: string
       return difference >= 0 && difference % config.interval === 0;
     }
   }
+}
+
+export function isHabitAvailableOnDate(habit: Habit, dateKey: string, timeZone: string): boolean {
+  assertDateKey(dateKey);
+  if (dateKey < dateKeyFromTimestamp(habit.created_at, timeZone)) return false;
+  return habit.schedule_type === 'times_per_week' || isHabitDueOnDate(habit, dateKey, timeZone);
+}
+
+export function startOfMondayWeek(dateKey: string): string {
+  assertDateKey(dateKey);
+  const day = utcDayOfWeek(dateKey);
+  return addCalendarDays(dateKey, -(day === 0 ? 6 : day - 1));
+}
+
+export interface WeeklyQuotaProgress {
+  weekStart: string;
+  weekEnd: string;
+  target: number;
+  completed: number;
+  remaining: number;
+  isMet: boolean;
+}
+
+export function getWeeklyQuotaProgress(
+  habit: Habit,
+  completions: readonly HabitCompletion[],
+  dateKey: string,
+  timeZone: string,
+): WeeklyQuotaProgress | null {
+  if (habit.schedule_type !== 'times_per_week') return null;
+  const weekStart = startOfMondayWeek(dateKey);
+  const weekEnd = addCalendarDays(weekStart, 6);
+  const createdDate = dateKeyFromTimestamp(habit.created_at, timeZone);
+  const target = Math.max(1, Math.floor((habit.schedule_config as { times?: number }).times ?? 1));
+  const dates = new Set(
+    completions
+      .filter((completion) => completion.habit_id === habit.id)
+      .filter((completion) => completion.completed_date >= weekStart && completion.completed_date <= weekEnd)
+      .filter((completion) => completion.completed_date >= createdDate)
+      .filter((completion) => isHabitCompletionComplete(habit, completion))
+      .map((completion) => completion.completed_date),
+  );
+  const completed = Math.min(dates.size, target);
+  return { weekStart, weekEnd, target, completed, remaining: target - completed, isMet: completed >= target };
 }
 
 export function getHabitsDueOnDate(habits: readonly Habit[], dateKey: string, timeZone: string): Habit[] {

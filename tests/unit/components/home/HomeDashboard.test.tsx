@@ -1,0 +1,22 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { HomeDashboard } from '@/components/home/HomeDashboard';
+import type { CalendarRangeData } from '@/lib/calendar-range';
+
+vi.mock('@/components/calendar', () => ({ HabitCalendar: ({ todayKey }: { todayKey: string }) => <div data-testid="calendar-today">{todayKey}</div> }));
+vi.mock('@/components/habits', () => ({ TodayHabitList: ({ dateKey }: { dateKey: string }) => <div data-testid="habit-date">{dateKey}</div> }));
+vi.mock('@/components/day-tasks', () => ({ DayTaskList: ({ date }: { date: string }) => <div data-testid="task-date">{date}</div> }));
+
+const range: CalendarRangeData = { startDateKey: '2026-08-01', endDateKey: '2026-08-31', timeZone: 'Asia/Jakarta', failureThreshold: 65, habits: [], completions: [], signalsByDate: {} };
+
+describe('HomeDashboard selected date', () => {
+  it('uses the selected date for editable content while retaining the real today marker', () => {
+    render(<HomeDashboard userId="user" habits={[]} initialCompletions={[]} initialCalendarRange={range} hasJournalEntry={false} reminders={[]} dayTasks={[]} dateKey="2026-08-12" todayKey="2026-08-18" timeZone="Asia/Jakarta" />);
+    expect(screen.getAllByText('Wednesday, 12 August 2026')).toHaveLength(2);
+    expect(screen.getByTestId('habit-date')).toHaveTextContent('2026-08-12');
+    expect(screen.getByTestId('task-date')).toHaveTextContent('2026-08-12');
+    expect(screen.getByTestId('calendar-today')).toHaveTextContent('2026-08-18');
+    expect(screen.getByRole('link', { name: 'Write for this day' })).toHaveAttribute('href', '/journal/2026-08-12/edit');
+    expect(screen.queryByRole('link', { name: 'Open day' })).not.toBeInTheDocument();
+  });
+});

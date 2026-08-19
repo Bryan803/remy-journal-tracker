@@ -2,7 +2,7 @@
 
 import { format } from 'date-fns';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState, useTransition, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { deleteNote, saveNote, setNoteStatus } from '@/actions/notes';
 import type { Note, NoteType } from '@/types/database';
 
@@ -16,9 +16,26 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
   const [type, setType] = useState<NoteType>('regular');
   const [reminderAt, setReminderAt] = useState('');
   const [isPrivate, setIsPrivate] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const noteBodyRef = useRef<HTMLTextAreaElement>(null);
+  const manualBodyHeight = useRef(0);
+  const autosizeBody = useCallback(() => {
+    const element = noteBodyRef.current;
+    if (!element) return;
+    const maxHeight = window.innerHeight * 0.6;
+    element.style.height = 'auto';
+    const nextHeight = Math.min(maxHeight, Math.max(144, manualBodyHeight.current, element.scrollHeight));
+    element.style.height = `${nextHeight}px`;
+    element.style.overflowY = element.scrollHeight > maxHeight ? 'auto' : 'hidden';
+  }, []);
+  useLayoutEffect(autosizeBody, [body, editingId, autosizeBody]);
+  useEffect(() => {
+    window.addEventListener('resize', autosizeBody);
+    return () => window.removeEventListener('resize', autosizeBody);
+  }, [autosizeBody]);
 
   const sections = useMemo(
     () => ({
@@ -33,7 +50,27 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
     [notes]
   );
 
-  const create = () =>
+  const resetForm = () => {
+    setTitle('');
+    setBody('');
+    setReminderAt('');
+    setType('regular');
+    setIsPrivate(false);
+    setEditingId(null);
+  };
+
+  const beginEdit = (note: Note) => {
+    setEditingId(note.id);
+    setTitle(note.title);
+    setBody(note.body ?? '');
+    setType(note.type);
+    setReminderAt(note.reminder_at ? toLocalDateTimeInput(note.reminder_at) : '');
+    setIsPrivate(Boolean(note.is_private));
+    setMessage('');
+    document.getElementById('note-editor')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  };
+
+  const submit = () =>
     startTransition(async () => {
       setMessage('');
       const result = await saveNote({
@@ -42,26 +79,24 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
         type,
         reminder_at: reminderAt ? new Date(reminderAt).toISOString() : null,
         is_private: isPrivate,
-      });
+      }, editingId ?? undefined);
 
       if (result.error || !result.data) {
         setMessage('The note could not be saved. Please try again.');
         return;
       }
 
-      if (!result.data.is_private) {
-        setNotes((current) => [result.data!, ...current]);
-      }
+      setNotes((current) => result.data!.is_private
+        ? current.filter((note) => note.id !== result.data!.id)
+        : editingId
+          ? current.map((note) => note.id === result.data!.id ? result.data! : note)
+          : [result.data!, ...current]);
       setMessage(
         result.data.is_private
           ? 'Private note saved. You can find it in Private.'
-          : 'Note added.'
+          : editingId ? 'Note updated.' : 'Note added.'
       );
-      setTitle('');
-      setBody('');
-      setReminderAt('');
-      setType('regular');
-      setIsPrivate(false);
+      resetForm();
       router.refresh();
     });
 
@@ -108,15 +143,23 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
         Keep ideas nearby, with reminders when timing matters.
       </p>
 
-      <section className="mt-6 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_34px_rgb(48_61_52_/_0.06)]">
+      <section id="note-editor" className="mt-6 scroll-mt-6 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_34px_rgb(48_61_52_/_0.06)]">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">{editingId ? 'Edit note' : 'New note'}</h2>
+          {editingId && <button type="button" onClick={resetForm} className="min-h-11 rounded-xl px-3 text-sm font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Cancel edit</button>}
+        </div>
         <div className="grid gap-3 sm:grid-cols-2">
+          <label className="sr-only" htmlFor="note-title">Note title</label>
           <input
+            id="note-title"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             placeholder="Note title"
             className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]"
           />
+          <label className="sr-only" htmlFor="note-type">Note type</label>
           <select
+            id="note-type"
             value={type}
             onChange={(event) => setType(event.target.value as NoteType)}
             className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-[var(--foreground)]"
@@ -124,20 +167,22 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
             <option value="regular">Regular note</option>
             <option value="reminder">Reminder</option>
           </select>
+          <label className="sr-only" htmlFor="note-body">Note body</label>
           <textarea
+            id="note-body"
+            ref={noteBodyRef}
             value={body}
             onChange={(event) => setBody(event.target.value)}
+            onPointerUp={(event) => { manualBodyHeight.current = event.currentTarget.getBoundingClientRect().height; autosizeBody(); }}
             placeholder="Write a note"
-            className="min-h-24 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] sm:col-span-2"
+            rows={6}
+            className="min-h-36 max-h-[60dvh] resize-y rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] sm:col-span-2"
           />
           {type === 'reminder' && (
-            <input
-              type="datetime-local"
-              value={reminderAt}
-              onChange={(event) => setReminderAt(event.target.value)}
-              required
-              className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-[var(--foreground)]"
-            />
+            <div>
+              <label className="mb-1.5 block text-sm font-medium" htmlFor="note-reminder-at">Reminder date and time</label>
+              <input id="note-reminder-at" type="datetime-local" value={reminderAt} onChange={(event) => setReminderAt(event.target.value)} required className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-[var(--foreground)]" />
+            </div>
           )}
           <label className="flex items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--muted)] p-3 text-sm sm:col-span-2">
             <input
@@ -157,7 +202,7 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <button
-            onClick={create}
+            onClick={submit}
             disabled={
               pending ||
               !title.trim() ||
@@ -165,7 +210,7 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
             }
             className="rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-semibold text-[var(--primary-foreground)] shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:scale-95 disabled:opacity-50"
           >
-            Add note
+            {editingId ? 'Save changes' : 'Add note'}
           </button>
           {message && (
             <p role="status" className="text-sm text-[var(--muted-foreground)]">
@@ -181,6 +226,7 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
         notes={sections.notes}
         updatingId={updatingId}
         onStatus={changeStatus}
+        onEdit={beginEdit}
         onDelete={remove}
       />
       <NoteSection
@@ -189,6 +235,7 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
         notes={sections.activeReminders}
         updatingId={updatingId}
         onStatus={changeStatus}
+        onEdit={beginEdit}
         onDelete={remove}
       />
       <NoteSection
@@ -197,6 +244,7 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
         notes={sections.completedReminders}
         updatingId={updatingId}
         onStatus={changeStatus}
+        onEdit={beginEdit}
         onDelete={remove}
       />
     </div>
@@ -209,6 +257,7 @@ function NoteSection({
   notes,
   updatingId,
   onStatus,
+  onEdit,
   onDelete,
 }: {
   title: string;
@@ -216,6 +265,7 @@ function NoteSection({
   notes: Note[];
   updatingId: string | null;
   onStatus: (id: string, status: NoteStatus) => void;
+  onEdit: (note: Note) => void;
   onDelete: (id: string) => void;
 }) {
   return (
@@ -238,6 +288,7 @@ function NoteSection({
               note={note}
               updating={updatingId === note.id}
               onStatus={onStatus}
+              onEdit={onEdit}
               onDelete={onDelete}
             />
           ))}
@@ -251,14 +302,19 @@ function NoteCard({
   note,
   updating,
   onStatus,
+  onEdit,
   onDelete,
 }: {
   note: Note;
   updating: boolean;
   onStatus: (id: string, status: NoteStatus) => void;
+  onEdit: (note: Note) => void;
   onDelete: (id: string) => void;
 }) {
   const status: NoteStatus = note.is_completed ? 'completed' : 'active';
+  const [expanded, setExpanded] = useState(false);
+  const isLong = Boolean(note.body && (note.body.length > 240 || note.body.split('\n').length > 4));
+  const bodyId = `note-body-${note.id}`;
 
   return (
     <article
@@ -275,19 +331,17 @@ function NoteCard({
             </p>
           )}
         </div>
-        <button
-          onClick={() => onDelete(note.id)}
-          aria-label={`Delete ${note.title}`}
-          className="h-fit rounded-lg px-2 py-1 text-sm text-[#a34f4f] transition-all hover:bg-[#f6e4e1] active:scale-90 dark:text-[#e7a4a0] dark:hover:bg-[#4b2d2b]"
-        >
-          Delete
-        </button>
+        <div className="flex shrink-0 gap-1">
+          <button onClick={() => onEdit(note)} aria-label={`Edit ${note.title}`} className="min-h-11 rounded-lg px-2 text-sm font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Edit</button>
+          <button onClick={() => onDelete(note.id)} aria-label={`Delete ${note.title}`} className="min-h-11 rounded-lg px-2 text-sm text-[#a34f4f] transition-all hover:bg-[#f6e4e1] active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] dark:text-[#e7a4a0] dark:hover:bg-[#4b2d2b]">Delete</button>
+        </div>
       </div>
       {note.body && (
-        <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-[var(--muted-foreground)]">
+        <p id={bodyId} className={`mt-3 break-words whitespace-pre-wrap text-sm leading-6 text-[var(--muted-foreground)] ${isLong && !expanded ? 'line-clamp-4' : ''}`}>
           {note.body}
         </p>
       )}
+      {isLong && <button type="button" aria-expanded={expanded} aria-controls={bodyId} onClick={() => setExpanded((value) => !value)} className="mt-2 min-h-11 rounded-lg pr-3 text-sm font-semibold text-[#477760] hover:text-[#294f43] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] dark:text-[#9bc7b4]">{expanded ? 'Show less' : 'Show more'}</button>}
       {note.type === 'reminder' && (
         <div className="mt-4 flex flex-wrap gap-2">
           {status === 'active' ? (
@@ -303,6 +357,12 @@ function NoteCard({
       )}
     </article>
   );
+}
+
+function toLocalDateTimeInput(timestamp: string): string {
+  const date = new Date(timestamp);
+  const offset = date.getTimezoneOffset() * 60_000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 16);
 }
 
 function NoteAction({

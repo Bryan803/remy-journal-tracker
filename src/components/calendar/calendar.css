@@ -1,186 +1,132 @@
-.habit-calendar .react-calendar {
-  width: 100%;
-  max-width: 100%;
-  background: transparent;
-  border: none;
-  font-family: inherit;
+.habit-calendar {
+  --calendar-progress-start: #f7df9c;
+  --calendar-progress-end: #b9dfc3;
+  --calendar-low-bg: #fff0ee;
+  --calendar-low-border: #bd625d;
+  --calendar-low-fg: #712e2a;
+  --calendar-neutral-bg: color-mix(in srgb, var(--secondary) 68%, transparent);
+  --calendar-tone-fg: #283b30;
+  --calendar-tone-border: #71877a;
 }
 
-.habit-calendar .react-calendar__navigation {
-  display: flex;
-  margin-bottom: 1rem;
+.calendar-month__weekdays,
+.calendar-month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.25rem;
 }
 
-.habit-calendar .react-calendar__navigation button {
-  min-width: 44px;
-  background: transparent;
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--foreground);
-  padding: 0.5rem;
-  border-radius: 0.75rem;
-  transition: background-color 0.15s;
-}
-
-.habit-calendar .react-calendar__navigation button:enabled:hover,
-.habit-calendar .react-calendar__navigation button:enabled:focus {
-  background-color: var(--secondary);
-}
-
-.dark .habit-calendar .react-calendar__navigation button:enabled:hover,
-.dark .habit-calendar .react-calendar__navigation button:enabled:focus {
-  background-color: var(--secondary);
-}
-
-.habit-calendar .react-calendar__navigation button:disabled {
-  opacity: 0.5;
-}
-
-.habit-calendar .react-calendar__month-view__weekdays {
-  text-align: center;
-  font-size: 0.75rem;
-  font-weight: 600;
+.calendar-month__weekdays {
+  margin-bottom: 0.25rem;
   color: var(--muted-foreground);
-  letter-spacing: 0.08em;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-align: center;
   text-transform: uppercase;
 }
 
-.habit-calendar .react-calendar__month-view__weekdays__weekday {
-  padding: 0.5rem 0.25rem;
-}
-
-.habit-calendar .react-calendar__month-view__weekdays__weekday abbr {
-  text-decoration: none;
-}
-
-.habit-calendar .react-calendar__tile {
-  aspect-ratio: 1;
-  max-width: 100%;
-  padding: 0.4rem;
-  background: transparent;
-  text-align: center;
-  font-size: 0.875rem;
-  border-radius: 0.85rem;
-  color: var(--foreground);
-  transition: transform 0.15s, background-color 0.15s, color 0.15s;
+.calendar-month__day {
   position: relative;
-}
-
-.habit-calendar .react-calendar__tile:enabled:hover,
-.habit-calendar .react-calendar__tile:enabled:focus {
-  transform: translateY(-1px);
-}
-
-.habit-calendar .react-calendar__tile--now {
-  font-weight: 700;
-}
-
-.habit-calendar .habit-calendar__indicators {
-  position: absolute;
-  bottom: 0.2rem;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 0.55rem;
+  display: grid;
+  min-width: 0;
+  min-height: 44px;
+  grid-template-columns: 1fr;
+  align-content: center;
+  justify-items: center;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--calendar-neutral-bg);
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
   line-height: 1;
-  letter-spacing: 0.08rem;
+  transition: filter 100ms ease, box-shadow 100ms ease, opacity 100ms ease;
 }
 
-.habit-calendar .habit-calendar__summary {
-  border-color: var(--border);
-  background: var(--card);
-  color: var(--card-foreground);
+.calendar-month__day:hover { filter: brightness(0.97); }
+.calendar-month__day:active { filter: brightness(0.91); }
+.calendar-month__day:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  z-index: 2;
 }
-
-.habit-calendar .habit-calendar__summary--complete {
-  border-color: #a8cbb3;
-  background: #edf6ee;
-  color: #315d42;
+.calendar-month__day[aria-selected="true"] {
+  box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--primary);
+  z-index: 1;
 }
-
-.habit-calendar .habit-calendar__summary--progress {
-  border-color: #dcc27f;
-  background: #fff8e7;
-  color: #705722;
+.calendar-month__day[aria-current="date"]::after {
+  content: "";
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  width: 0.3rem;
+  height: 0.3rem;
+  border-radius: 999px;
+  background: currentColor;
 }
+.calendar-month__day--neighbor { opacity: 0.48; }
+.calendar-month__number { font-size: 0.75rem; font-weight: 750; }
+.calendar-month__percent { margin-top: 0.2rem; font-size: 0.625rem; font-weight: 650; }
+.calendar-month__markers { position: absolute; bottom: 0.15rem; font-size: 0.5rem; font-weight: 800; }
 
-.habit-calendar .habit-calendar__summary--low {
-  border-color: #d5938d;
-  background: #fff1ef;
-  color: #8a3834;
+.calendar-tone--progress,
+.calendar-tone--complete {
+  border-color: var(--calendar-tone-border);
+  color: var(--calendar-tone-fg);
 }
-
-.habit-calendar .habit-calendar__summary--future,
-.habit-calendar .habit-calendar__summary--rest {
+.calendar-tone--low {
+  border-color: var(--calendar-low-border);
+  background: var(--calendar-low-bg);
+  color: var(--calendar-low-fg);
+}
+.calendar-tone--future,
+.calendar-tone--rest {
+  background: var(--calendar-neutral-bg);
   color: var(--muted-foreground);
 }
 
-.habit-calendar .habit-calendar__day--complete {
-  background: #73a98d !important;
-  color: #fff !important;
+.calendar-summary {
+  display: flex;
+  min-height: 56px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 0.875rem;
+  padding: 0.65rem 0.8rem;
+  transition: filter 100ms ease, box-shadow 100ms ease;
+}
+.calendar-summary:hover { filter: brightness(0.97); }
+.calendar-summary:active { filter: brightness(0.91); }
+.calendar-summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.calendar-summary--selected { box-shadow: inset 3px 0 0 var(--primary); }
+
+.calendar-legend__gradient {
+  border-color: var(--calendar-tone-border);
+  background: linear-gradient(90deg, var(--calendar-progress-start), var(--calendar-progress-end));
+}
+.calendar-legend__low { border-color: var(--calendar-low-border); background: var(--calendar-low-bg); }
+.calendar-legend__neutral { border-color: var(--border); background: var(--calendar-neutral-bg); }
+
+.dark .habit-calendar {
+  --calendar-progress-start: #584b29;
+  --calendar-progress-end: #315d40;
+  --calendar-low-bg: #432827;
+  --calendar-low-border: #bf6b66;
+  --calendar-low-fg: #fff5f3;
+  --calendar-tone-fg: #f5fff7;
+  --calendar-tone-border: #91aa99;
 }
 
-.habit-calendar .habit-calendar__day--progress {
-  background: #f1d89e !important;
-  color: #705722 !important;
+@media (min-width: 640px) {
+  .calendar-month__weekdays,
+  .calendar-month { gap: 0.4rem; }
+  .calendar-month__day { min-height: 52px; }
+  .calendar-month__number { font-size: 0.8125rem; }
 }
 
-.habit-calendar .habit-calendar__day--low {
-  background: #c96862 !important;
-  color: #fff !important;
-}
-
-.habit-calendar .habit-calendar__day--rest,
-.habit-calendar .habit-calendar__day--future {
-  color: var(--muted-foreground);
-}
-
-.habit-calendar .habit-calendar__day--future {
-  background: color-mix(in srgb, var(--secondary) 65%, transparent) !important;
-}
-
-.dark .habit-calendar .habit-calendar__day--complete {
-  background: #5e9077 !important;
-}
-
-.dark .habit-calendar .habit-calendar__day--progress {
-  background: #806d42 !important;
-  color: #fff8e7 !important;
-}
-
-.dark .habit-calendar .habit-calendar__day--low {
-  background: #9f4f4b !important;
-  color: #fff7f5 !important;
-}
-
-.dark .habit-calendar .habit-calendar__summary--complete {
-  border-color: #4d765c;
-  background: #263d2d;
-  color: #d9f0df;
-}
-
-.dark .habit-calendar .habit-calendar__summary--progress {
-  border-color: #806d42;
-  background: #403a28;
-  color: #fff8e7;
-}
-
-.dark .habit-calendar .habit-calendar__summary--low {
-  border-color: #9f4f4b;
-  background: #482b2a;
-  color: #fff7f5;
-}
-
-.habit-calendar .react-calendar__month-view__days__day--neighboringMonth {
-  opacity: 0.5;
-}
-
-@media (min-width: 1024px) {
-  .habit-calendar .react-calendar__navigation {
-    margin-bottom: 0.65rem;
-  }
-
-  .habit-calendar .react-calendar__tile {
-    aspect-ratio: auto;
-    height: 4.25rem;
-  }
+@media (prefers-reduced-motion: reduce) {
+  .calendar-month__day,
+  .calendar-summary { transition: none; }
 }

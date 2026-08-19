@@ -3,7 +3,7 @@
 import { createClient } from '@/lib/supabase/server';
 import type { HabitCompletion } from '@/types/database';
 import { assertDateKey } from '@/lib/calendar-date';
-import { isHabitDueOnDate } from '@/lib/habits/schedule-rules';
+import { isHabitAvailableOnDate } from '@/lib/habits/schedule-rules';
 
 interface RecordCompletionParams {
   habitId: string;
@@ -13,11 +13,12 @@ interface RecordCompletionParams {
   inputText?: string;
   inputImageUrl?: string;
   completedTime?: string;
+  trackerResponse?: boolean | null;
 }
 
 export async function recordCompletion(params: RecordCompletionParams) {
   const supabase = await createClient();
-  const { habitId, dateKey, completed, value, inputText, inputImageUrl, completedTime } = params;
+  const { habitId, dateKey, completed, value, inputText, inputImageUrl, completedTime, trackerResponse } = params;
   assertDateKey(dateKey);
   const { data: claims, error: authError } = await supabase.auth.getClaims();
   const userId = claims?.claims.sub;
@@ -27,7 +28,8 @@ export async function recordCompletion(params: RecordCompletionParams) {
     supabase.from('profiles').select('timezone').eq('id', userId).maybeSingle(),
   ]);
   const profileTimeZone = (profile as { timezone?: string } | null)?.timezone ?? 'UTC';
-  if (!habit || !isHabitDueOnDate(habit, dateKey, profileTimeZone)) return { data: null, error: new Error('Habit is not applicable on this date') };
+  if (!habit || !isHabitAvailableOnDate(habit, dateKey, profileTimeZone)) return { data: null, error: new Error('Habit is not applicable on this date') };
+  if (habit.type === 'tracker' && typeof trackerResponse !== 'boolean') return { data: null, error: new Error('Tracker habits require an explicit response') };
   const submittedAt = new Date().toISOString();
 
   const { data, error } = await (supabase as any)
@@ -36,11 +38,12 @@ export async function recordCompletion(params: RecordCompletionParams) {
       {
         habit_id: habitId,
         completed_date: dateKey,
-        completed,
+        completed: habit.type === 'tracker' ? true : completed,
         value: value ?? null,
         input_text: inputText ?? null,
         input_image_url: inputImageUrl ?? null,
         completed_time: completedTime ?? null,
+        tracker_response: habit.type === 'tracker' ? trackerResponse : null,
         submitted_at: submittedAt,
         completed_at: completed ? submittedAt : null,
       },

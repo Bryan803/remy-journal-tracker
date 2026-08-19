@@ -5,11 +5,11 @@ import Link from 'next/link';
 import { format } from 'date-fns';
 import { HabitCalendar } from '@/components/calendar';
 import { TodayHabitList } from '@/components/habits';
-import { TodayJournalLink } from '@/components/journal';
 import { Card } from '@/components/ui';
 import { DayTaskList } from '@/components/day-tasks';
 import { getHabitsDueOnDate } from '@/lib/habits/scheduling';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
+import { formatCalendarDateKey } from '@/lib/calendar-date';
 import type { CalendarRangeData } from '@/lib/calendar-range';
 import type { Category, DayTask, Habit, HabitCompletion, Note } from '@/types/database';
 
@@ -24,36 +24,45 @@ interface HomeDashboardProps {
   reminders: Note[];
   dayTasks: DayTask[];
   dateKey: string;
+  todayKey: string;
   timeZone: string;
 }
 
 export function HomeDashboard({
   userId,
-  habits,
   initialCompletions,
   initialCalendarRange,
   hasJournalEntry,
   reminders,
   dayTasks,
   dateKey,
+  todayKey,
   timeZone,
 }: HomeDashboardProps) {
   const [completions, setCompletions] = useState(initialCompletions);
   const [homeDayTasks, setHomeDayTasks] = useState(dayTasks);
+  const [activeDate, setActiveDate] = useState(dateKey);
+  const [homeRange, setHomeRange] = useState(initialCalendarRange);
+  const [carryoverTasks, setCarryoverTasks] = useState(initialCalendarRange.signalsByDate[dateKey]?.carryoverTasks ?? []);
   const [calendarRefreshKey, setCalendarRefreshKey] = useState(0);
   const today = useMemo(() => new Date(), []);
+  const isToday = activeDate === todayKey;
+  const selectedDateLabel = formatCalendarDateKey(activeDate, {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+  });
+  const selectedHasJournal = homeRange.signalsByDate[activeDate]?.hasJournal ?? (activeDate === dateKey && hasJournalEntry);
   const dueToday = useMemo(
-    () => getHabitsDueOnDate(habits, dateKey, timeZone),
-    [habits, dateKey, timeZone]
+    () => getHabitsDueOnDate(homeRange.habits, activeDate, timeZone),
+    [homeRange.habits, activeDate, timeZone]
   );
   const completedToday = useMemo(() => {
     const completionByHabit = new Map(
       completions
-        .filter((completion) => completion.completed_date === dateKey)
+        .filter((completion) => completion.completed_date === activeDate)
         .map((completion) => [completion.habit_id, completion])
     );
     return dueToday.filter((habit) => isHabitCompletionComplete(habit, completionByHabit.get(habit.id))).length;
-  }, [dueToday, completions, dateKey]);
+  }, [dueToday, completions, activeDate]);
 
   const completionLabel =
     dueToday.length === 0
@@ -74,19 +83,19 @@ export function HomeDashboard({
         <div className="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="mb-2 text-sm font-medium tracking-[0.16em] text-[#d4e7dc] uppercase">
-              {new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(today)}
+              {selectedDateLabel}
             </p>
             <h2 className="max-w-xl text-3xl font-semibold sm:text-[2rem]">
-              {welcomeMessage}
+              {isToday ? welcomeMessage : 'A clear view of this day.'}
             </h2>
             <p className="mt-3 text-sm text-[#d8e8df] sm:text-base">
               {completionLabel}
             </p>
           </div>
-          <TodayJournalLink className="inline-flex w-fit items-center gap-2 rounded-xl bg-[#fffaf1] px-4 py-2.5 text-sm font-semibold text-[#315648] shadow-sm transition-transform hover:-translate-y-0.5 hover:bg-white">
+          <Link href={`/journal/${activeDate}/edit`} className="interaction-target inline-flex min-h-11 w-fit items-center gap-2 rounded-xl bg-[#fffaf1] px-4 py-2.5 text-sm font-semibold text-[#315648] shadow-sm hover:bg-white">
             <PencilIcon className="h-4 w-4" />
-            {hasJournalEntry ? 'Continue writing' : 'Write today'}
-          </TodayJournalLink>
+            {selectedHasJournal ? 'Continue writing' : isToday ? 'Write today' : 'Write for this day'}
+          </Link>
         </div>
       </section>
 
@@ -99,18 +108,22 @@ export function HomeDashboard({
                 Your month at a glance
               </h1>
             </div>
-            <Link
-              href={`/day/${dateKey}`}
-              className="text-sm font-semibold text-[#477760] transition-colors hover:text-[#294f43] dark:text-[#9bc7b4] dark:hover:text-[#d6ecdf]"
-            >
-              Open today
-            </Link>
           </div>
           <HabitCalendar
             initialRangeData={initialCalendarRange}
-            todayKey={dateKey}
+            todayKey={todayKey}
             completionUpdates={completions}
             refreshKey={calendarRefreshKey}
+            onDateSelect={(nextDate, nextRange) => {
+              setActiveDate(nextDate);
+              setHomeRange(nextRange);
+              setCompletions((items) => {
+                const incomingKeys = new Set(nextRange.completions.map((item) => `${item.habit_id}:${item.completed_date}`));
+                return [...items.filter((item) => !incomingKeys.has(`${item.habit_id}:${item.completed_date}`)), ...nextRange.completions];
+              });
+              setHomeDayTasks(nextRange.signalsByDate[nextDate]?.assignedTasks ?? []);
+              setCarryoverTasks(nextRange.signalsByDate[nextDate]?.carryoverTasks ?? []);
+            }}
           />
         </Card>
 
@@ -120,7 +133,7 @@ export function HomeDashboard({
             <div className="relative">
               <div className="mb-5 flex items-start justify-between gap-3">
                 <div>
-                  <p className="text-sm font-medium text-[#6c8777]">Today</p>
+                  <p className="text-sm font-medium text-[#6c8777]">{isToday ? 'Today' : selectedDateLabel}</p>
                   <h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">
                     Keep your promises small
                   </h2>
@@ -132,9 +145,10 @@ export function HomeDashboard({
                 </span>
               </div>
               <TodayHabitList
-                habits={habits}
+                key={activeDate}
+                habits={homeRange.habits as HabitWithCategory[]}
                 completions={completions}
-                dateKey={dateKey}
+                dateKey={activeDate}
                 timeZone={timeZone}
                 userId={userId}
                 onUpdate={(completion) => {
@@ -145,7 +159,9 @@ export function HomeDashboard({
             </div>
           </Card>
 
-          <Card padding="lg"><DayTaskList initialTasks={homeDayTasks} date={dateKey} onTasksChange={(tasks) => { setHomeDayTasks(tasks); setCalendarRefreshKey((value) => value + 1); }} /></Card>
+          {carryoverTasks.length > 0 && <Card padding="lg"><DayTaskList key={`carryover:${activeDate}`} initialTasks={carryoverTasks} date={activeDate} heading="From earlier days" eyebrow="Carryover" showAdd={false} showAssignment readOnly={!isToday} onTasksChange={(tasks) => { setCarryoverTasks(tasks); setCalendarRefreshKey((value) => value + 1); }} /></Card>}
+
+          <Card padding="lg"><DayTaskList key={activeDate} initialTasks={homeDayTasks} date={activeDate} onTasksChange={(tasks) => { setHomeDayTasks(tasks); setCalendarRefreshKey((value) => value + 1); }} /></Card>
 
           <Card padding="lg" className="bg-[#fbf6ed] text-[#29342d] dark:bg-[#273127] dark:text-[#edf2ec]">
             <div className="flex items-start gap-4">
@@ -160,9 +176,9 @@ export function HomeDashboard({
                   Capture a thought before it disappears. Even one sentence is
                   enough.
                 </p>
-                <TodayJournalLink className="mt-3 inline-flex text-sm font-semibold text-[#476f5b] hover:text-[#294f43] dark:text-[#a8cfb6] dark:hover:text-[#d8ecdc]">
-                  Open today&apos;s journal <span aria-hidden="true">→</span>
-                </TodayJournalLink>
+                <Link href={`/journal/${activeDate}/edit`} className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-[#476f5b] hover:text-[#294f43] dark:text-[#a8cfb6] dark:hover:text-[#d8ecdc]">
+                  Open {isToday ? "today's" : "this day's"} journal <span aria-hidden="true">→</span>
+                </Link>
               </div>
             </div>
           </Card>

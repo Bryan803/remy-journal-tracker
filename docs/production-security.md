@@ -2,9 +2,10 @@
 
 ## Supabase configuration
 
-1. Apply `supabase/migrations/20260131180229_initial_schema.sql` and
-   `supabase/migrations/20260730032341_private_journal_storage.sql` in order.
-2. Confirm all six application tables have RLS enabled and that the private
+1. Inspect migration history, then apply every unapplied file in
+   `supabase/migrations/` in filename order. Do not blindly re-run historical
+   migrations against an existing database.
+2. Confirm all 11 application tables have RLS enabled and that the private
    `journal-images` bucket has the four `journal images ... own folder`
    policies.
 3. Enable leaked-password protection in Supabase Auth before launch.
