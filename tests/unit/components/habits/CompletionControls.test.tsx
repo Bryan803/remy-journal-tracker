@@ -55,7 +55,7 @@ describe('habit completion controls', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Mark as complete' }));
+    fireEvent.click(screen.getByText('yes_no habit'));
 
     await waitFor(() =>
       expect(

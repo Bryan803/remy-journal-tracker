@@ -18,19 +18,22 @@ export default async function PrivatePage() {
   const { data: claims } = await supabase.auth.getClaims();
   if (!claims?.claims.sub) redirect('/login');
 
-  const unlocked = await isPrivacyUnlocked();
   const settings = await getPrivacySettings();
+  const hasPin = settings.data?.hasPin ?? false;
+  const unlocked = hasPin && await isPrivacyUnlocked();
 
   if (!unlocked) {
     return (
       <div className="mx-auto max-w-xl px-4 py-10">
-        <h1 className="text-3xl font-semibold">Private</h1>
+        <p className="text-sm font-medium text-[var(--accent)]">{hasPin ? 'Locked for now' : 'First-time setup'}</p>
+        <h1 className="mt-1 text-3xl font-semibold">{hasPin ? 'Private' : 'Create your privacy PIN'}</h1>
         <p className="mt-2 text-sm text-[var(--muted-foreground)]">
-          Private items stay hidden until you unlock them for this signed-in
-          device.
+          {hasPin
+            ? 'Private items stay hidden until you unlock them for this signed-in device.'
+            : 'Choose a six-digit PIN before the Private area can be used. Creating it will unlock this signed-in device.'}
         </p>
         <PrivacySettings
-          hasPin={settings.data?.hasPin ?? false}
+          hasPin={hasPin}
           duration={settings.data?.duration ?? 15}
         />
       </div>

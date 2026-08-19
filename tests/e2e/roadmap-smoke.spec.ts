@@ -97,26 +97,22 @@ test.describe('Roadmap visual smoke checks', () => {
 
     try {
       await page.goto('/private');
-      await expect(page.getByRole('heading', { name: 'Private' })).toBeVisible();
-      await expect(page.getByText('Private items stay hidden')).toBeVisible();
+      await expect(page.getByRole('heading', { name: /Private|Create your privacy PIN/ })).toBeVisible();
       await page.screenshot({
         path: testInfo.outputPath('privacy-locked.png'),
         fullPage: true,
       });
 
-      const pinInput = page.getByLabel('Six-digit PIN');
+      const pinInput = page.getByLabel(/^(New six|Six)-digit PIN$/);
       await pinInput.fill(testPin);
-      const createPin = page.getByRole('button', { name: 'Create PIN' });
+      const createPin = page.getByRole('button', { name: 'Create PIN and unlock' });
       if (await createPin.isVisible()) {
-        await clickServerAction(page, 'Create PIN');
+        await clickServerAction(page, 'Create PIN and unlock');
       } else {
         await clickServerAction(page, 'Change PIN');
       }
-      await expect(pinInput).toHaveValue('');
       pinConfigured = true;
 
-      await pinInput.fill(testPin);
-      await clickServerAction(page, 'Unlock');
       await page.goto('/private');
       await expect(page.getByText('Unlocked temporarily on this device.')).toBeVisible();
       await page.screenshot({
@@ -136,7 +132,7 @@ test.describe('Roadmap visual smoke checks', () => {
         if (await removePin.isVisible()) {
           await page.getByLabel('Six-digit PIN').fill(testPin);
           await clickServerAction(page, 'Remove PIN');
-          await expect(page.getByRole('button', { name: 'Create PIN' })).toBeVisible();
+          await expect(page.getByRole('button', { name: 'Create PIN and unlock' })).toBeVisible();
         }
       }
     }

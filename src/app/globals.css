@@ -375,3 +375,13 @@ select option {
 .cozy-form [class*='dark:bg-gray'] {
   background-color: var(--secondary) !important;
 }
+@keyframes navigation-progress {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(210%); }
+}
+
+.navigation-progress { animation: navigation-progress 900ms ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .navigation-progress { animation: none; width: 100%; }
+}

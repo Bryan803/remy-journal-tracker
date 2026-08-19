@@ -70,7 +70,6 @@ export function Sidebar() {
             <Link
               key={item.href}
               href={item.href}
-              prefetch={false}
               className={`flex items-center gap-3 rounded-xl px-3 py-2.5 transition-all ${collapsed ? 'justify-center' : ''} ${
                 active
                   ? 'bg-[var(--primary-soft)] text-[var(--primary)] shadow-sm dark:text-[#b9ddc6]'

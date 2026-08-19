@@ -1,8 +1,10 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
+import { Suspense } from 'react';
 import { Sidebar } from './Sidebar';
 import { BottomNav } from './BottomNav';
+import { NavigationFeedback } from './NavigationFeedback';
 
 const publicRoutes = new Set(['/login', '/forgot-password', '/reset-password']);
 
@@ -15,6 +17,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return <>
+    <Suspense fallback={null}><NavigationFeedback /></Suspense>
     <div className="flex min-h-screen">
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col md:ml-0">

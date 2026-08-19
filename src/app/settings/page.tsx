@@ -88,7 +88,6 @@ function SettingsLink({
   return (
     <Link
       href={href}
-      prefetch={false}
       className="group flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)] transition-all hover:-translate-y-0.5 hover:border-[var(--ring)] hover:shadow-[0_14px_32px_rgb(48_61_52_/_0.11)]"
     >
       <div className="flex items-center gap-4">
