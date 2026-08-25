@@ -1,7 +1,7 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
-import type { HabitType, ScheduleType, ScheduleConfig } from '@/types/database';
+import type { HabitType, ScheduleType, ScheduleConfig, TrackerMode } from '@/types/database';
 
 interface ImportResult {
   success: boolean;
@@ -19,6 +19,7 @@ interface HabitImportData {
   target_time?: string | null;
   tracker_positive_label?: string | null;
   tracker_negative_label?: string | null;
+  tracker_mode?: TrackerMode;
   schedule_type: ScheduleType;
   schedule_config: ScheduleConfig;
   category_name?: string | null;
@@ -149,6 +150,7 @@ function validateHabitImportData(
     tracker_negative_label: habit.type === 'tracker'
       ? sanitizeString(habit.tracker_negative_label || 'No').slice(0, 80) || 'No'
       : 'No',
+    tracker_mode: habit.type === 'tracker' && habit.tracker_mode === 'number' ? 'number' : 'choice',
     schedule_type: habit.schedule_type,
     schedule_config: habit.schedule_config || {},
     category_name: habit.category_name
@@ -278,6 +280,7 @@ export async function importHabits(jsonData: string): Promise<ImportResult> {
         target_time: habit.target_time,
         tracker_positive_label: habit.tracker_positive_label,
         tracker_negative_label: habit.tracker_negative_label,
+        tracker_mode: habit.tracker_mode,
         schedule_type: habit.schedule_type,
         schedule_config: habit.schedule_config,
         category_id: categoryId,

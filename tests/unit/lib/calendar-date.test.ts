@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addCalendarDays, addCalendarMonths, localDayIntervalUtc, startOfCalendarWeek } from '@/lib/calendar-date';
+import { addCalendarDays, addCalendarMonths, assertResultDateEditable, localDayIntervalUtc, startOfCalendarWeek } from '@/lib/calendar-date';
 
 describe('date-detail date keys', () => {
   it('navigates adjacent dates across month and year boundaries', () => {
@@ -25,5 +25,11 @@ describe('date-detail date keys', () => {
   it('uses a half-open local-day UTC interval behind UTC and during DST', () => {
     expect(localDayIntervalUtc('2026-08-03', 'America/Los_Angeles')).toEqual({ start: '2026-08-03T07:00:00.000Z', end: '2026-08-04T07:00:00.000Z' });
     expect(localDayIntervalUtc('2026-03-08', 'America/New_York')).toEqual({ start: '2026-03-08T05:00:00.000Z', end: '2026-03-09T04:00:00.000Z' });
+  });
+
+  it('allows result editing for today and the past but rejects future plans', () => {
+    expect(() => assertResultDateEditable('2026-08-24', '2026-08-25')).not.toThrow();
+    expect(() => assertResultDateEditable('2026-08-25', '2026-08-25')).not.toThrow();
+    expect(() => assertResultDateEditable('2026-08-26', '2026-08-25')).toThrow('Future dates are planning-only.');
   });
 });

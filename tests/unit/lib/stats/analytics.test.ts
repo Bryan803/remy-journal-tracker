@@ -35,4 +35,14 @@ describe('statistics analytics model', () => {
     expect(model.habits[0].habitName).toBe('Plan');
     expect(model.categories).toMatchObject([{ name: 'Work' }]);
   });
+
+  it('summarizes signed numeric tracker history and preserves its trend points', () => {
+    const model = buildStatisticsAnalyticsModel({
+      habits: [habit({ type: 'tracker', tracker_mode: 'number', target_value: null, target_unit: '°C', name: 'Temperature' })],
+      completions: [completion({ value: -2, completed_date: '2026-08-01' }), completion({ id: 'zero', value: 0, completed_date: '2026-08-02' }), completion({ id: 'decimal', value: 1.5, completed_date: '2026-08-03' })],
+      dayTasks: [], range: { preset: '7', startDateKey: '2026-08-01', endDateKey: '2026-08-07' }, scope: { kind: 'all' }, timeZone: 'UTC',
+    });
+    expect(model.numericTrackers[0]).toMatchObject({ latest: 1.5, average: -0.17, minimum: -2, maximum: 1.5, unit: '°C' });
+    expect(model.numericTrackers[0].points.map((point) => point.value)).toEqual([-2, 0, 1.5]);
+  });
 });

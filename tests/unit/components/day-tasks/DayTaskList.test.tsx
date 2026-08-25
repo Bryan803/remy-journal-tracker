@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DayTaskList } from '@/components/day-tasks';
-import { completeDayTaskAtTime, createDayTask, setDayTaskCompleted, updateDayTaskProgress } from '@/actions/day-tasks';
+import { completeDayTaskAtTime, createDayTask, setDayTaskCompleted, updateDayTask, updateDayTaskProgress } from '@/actions/day-tasks';
 import type { DayTask } from '@/types/database';
 
-vi.mock('@/actions/day-tasks', () => ({ createDayTask: vi.fn(), updateDayTaskProgress: vi.fn(), completeDayTaskAtTime: vi.fn(), setDayTaskCompleted: vi.fn(), deleteDayTask: vi.fn() }));
+vi.mock('@/actions/day-tasks', () => ({ createDayTask: vi.fn(), updateDayTask: vi.fn(), updateDayTaskProgress: vi.fn(), completeDayTaskAtTime: vi.fn(), setDayTaskCompleted: vi.fn(), deleteDayTask: vi.fn() }));
 
 describe('DayTaskList', () => {
   it('creates a date-specific tracking task', async () => {
@@ -31,7 +31,7 @@ describe('DayTaskList', () => {
     const timeInput = await screen.findByLabelText('Completed time for Wake up');
     fireEvent.change(timeInput, { target: { value: '06:30' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save time' }));
-    await waitFor(() => expect(completeDayTaskAtTime).toHaveBeenCalledWith('wake-1', '06:30'));
+    await waitFor(() => expect(completeDayTaskAtTime).toHaveBeenCalledWith('wake-1', '2026-08-02', '06:30'));
     expect(await screen.findByText('Recorded at 06:30')).toBeInTheDocument();
   });
 
@@ -46,7 +46,7 @@ describe('DayTaskList', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add task' }));
     await waitFor(() => expect(createDayTask).toHaveBeenCalledWith({ name: 'Call Mum', taskDate: '2026-08-02', type: 'yes_no' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Mark complete' }));
-    await waitFor(() => expect(setDayTaskCompleted).toHaveBeenCalledWith('task-yes-no', true));
+    await waitFor(() => expect(setDayTaskCompleted).toHaveBeenCalledWith('task-yes-no', '2026-08-02', true));
     expect(await screen.findByRole('button', { name: 'Completed' })).toBeInTheDocument();
   });
 
@@ -75,8 +75,22 @@ describe('DayTaskList', () => {
     expect(increase).toBeEnabled();
     expect(updateDayTaskProgress).toHaveBeenCalledTimes(1);
     resolveFirst({ data: { ...task, current_value: 1 }, error: null });
-    await waitFor(() => expect(updateDayTaskProgress).toHaveBeenLastCalledWith('track-fast', 10));
+    await waitFor(() => expect(updateDayTaskProgress).toHaveBeenLastCalledWith('track-fast', '2026-08-19', 10));
     await waitFor(() => expect(updateDayTaskProgress).toHaveBeenCalledTimes(2));
     expect(screen.getByText('10 / 20 times')).toBeVisible();
+  });
+
+  it('keeps future dates planning-only while allowing definition edits with an immutable type', async () => {
+    const task: DayTask = { id: 'future', user_id: 'user', name: 'Pack bag', task_date: '2026-08-26', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' };
+    vi.mocked(updateDayTask).mockResolvedValue({ data: { ...task, name: 'Pack travel bag' }, error: null } as never);
+    render(<DayTaskList initialTasks={[task]} date="2026-08-26" todayKey="2026-08-25" />);
+    expect(screen.getByText(/future dates are for planning/i)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Mark complete' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Pack bag' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit day task' });
+    expect(within(dialog).getByText(/cannot be changed/i)).toBeVisible();
+    fireEvent.change(within(dialog).getByLabelText('Task name'), { target: { value: 'Pack travel bag' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save task' }));
+    await waitFor(() => expect(updateDayTask).toHaveBeenCalledWith('future', { name: 'Pack travel bag', taskDate: '2026-08-26' }));
   });
 });

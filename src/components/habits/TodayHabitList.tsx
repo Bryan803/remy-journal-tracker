@@ -17,17 +17,19 @@ interface TodayHabitListProps {
   habits: HabitWithCategory[];
   completions: HabitCompletion[];
   dateKey: string;
+  todayKey?: string;
   timeZone: string;
   userId: string;
   onUpdate?: (completion?: HabitCompletion) => void;
   heading?: string;
 }
 
-export function TodayHabitList({ habits, completions, dateKey, timeZone, userId, onUpdate, heading = "Today's Habits" }: TodayHabitListProps) {
+export function TodayHabitList({ habits, completions, dateKey, todayKey, timeZone, userId, onUpdate, heading = "Today's Habits" }: TodayHabitListProps) {
   const [localCompletions, setLocalCompletions] = useState(completions);
   const dueHabits = useMemo(() => getHabitsDueOnDate(habits, dateKey, timeZone) as HabitWithCategory[], [habits, dateKey, timeZone]);
   const weeklyHabits = useMemo(() => habits.filter((habit) => habit.schedule_type === 'times_per_week' && isHabitAvailableOnDate(habit, dateKey, timeZone)) as HabitWithCategory[], [habits, dateKey, timeZone]);
   const completionMap = useMemo(() => new Map(localCompletions.filter((item) => item.completed_date === dateKey).map((item) => [item.habit_id, item])), [localCompletions, dateKey]);
+  const planningOnly = Boolean(todayKey && dateKey > todayKey);
   const groups = useMemo(() => {
     const map = new Map<string, { name: string; color: string; habits: HabitWithCategory[] }>();
     for (const habit of [...dueHabits, ...weeklyHabits]) {
@@ -42,6 +44,7 @@ export function TodayHabitList({ habits, completions, dateKey, timeZone, userId,
   const update = (completion?: HabitCompletion) => updateCompletion(completion, setLocalCompletions, onUpdate);
   const renderHabit = (habit: HabitWithCategory) => {
     const key = `${habit.id}:${dateKey}`;
+    if (planningOnly) return <PlannedHabit key={key} habit={habit} />;
     const props = { habit, completion: completionMap.get(habit.id) ?? null, dateKey, onUpdate: update };
     switch (habit.type) {
       case 'yes_no': return <YesNoHabit key={key} {...props} />;
@@ -57,6 +60,7 @@ export function TodayHabitList({ habits, completions, dateKey, timeZone, userId,
 
   return <div data-testid="today-habits" className="space-y-3">
     <h2 className="sr-only">{heading}</h2>
+    {planningOnly && <p className="rounded-xl bg-[var(--secondary)] px-3 py-2 text-sm text-[var(--muted-foreground)]">Future habits are shown for planning. Results can be recorded on or after the scheduled day.</p>}
     {groups.map(([key, group]) => {
       const daily = group.habits.filter((habit) => habit.schedule_type !== 'times_per_week');
       const weekly = group.habits.filter((habit) => habit.schedule_type === 'times_per_week');
@@ -87,6 +91,10 @@ export function TodayHabitList({ habits, completions, dateKey, timeZone, userId,
       </details>;
     })}
   </div>;
+}
+
+function PlannedHabit({ habit }: { habit: HabitWithCategory }) {
+  return <article className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4"><div className="flex items-center gap-2">{habit.categories && <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: habit.categories.color }} />}<p className="min-w-0 flex-1 truncate font-medium">{habit.name}</p><span className="rounded-full border border-[var(--border)] px-2.5 py-1 text-xs font-semibold text-[var(--muted-foreground)]">Planned</span></div>{habit.description && <p className="mt-1 text-sm text-[var(--muted-foreground)]">{habit.description}</p>}</article>;
 }
 
 function updateCompletion(completion: HabitCompletion | undefined, setCompletions: Dispatch<SetStateAction<HabitCompletion[]>>, onUpdate?: (completion?: HabitCompletion) => void) {

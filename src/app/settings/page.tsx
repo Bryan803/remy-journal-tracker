@@ -47,6 +47,13 @@ export default async function SettingsPage() {
           icon={<BookIcon className="h-5 w-5" />}
         />
         <SettingsLink
+          href="/settings/quotes"
+          title="Quote library"
+          description="Choose the lines that can appear on Home"
+          tone="sage"
+          icon={<QuoteIcon className="h-5 w-5" />}
+        />
+        <SettingsLink
           href="/settings/data"
           title="Data management"
           description="Export a backup or bring in a previous habit list"
@@ -201,4 +208,8 @@ function ThemeIcon({ className }: { className?: string }) {
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3v2m0 14v2m9-9h-2M5 12H3m15.36 6.36-1.42-1.42M7.05 7.05 5.64 5.64m12.72 0-1.42 1.42M7.05 16.95l-1.41 1.41M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z" />
     </svg>
   );
+}
+
+function QuoteIcon({ className }: { className?: string }) {
+  return <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 17h4V9H5v4h2v4Zm10 0h4V9h-6v4h2v4Z" /></svg>;
 }

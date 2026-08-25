@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { HomeDashboard } from '@/components/home/HomeDashboard';
 import type { CalendarRangeData } from '@/lib/calendar-range';
@@ -18,5 +18,14 @@ describe('HomeDashboard selected date', () => {
     expect(screen.getByTestId('calendar-today')).toHaveTextContent('2026-08-18');
     expect(screen.getByRole('link', { name: 'Write for this day' })).toHaveAttribute('href', '/journal/2026-08-12/edit');
     expect(screen.queryByRole('link', { name: 'Open day' })).not.toBeInTheDocument();
+  });
+
+  it('clamps a long visit quote and exposes it on request', () => {
+    render(<HomeDashboard userId="user" habits={[]} initialCompletions={[]} initialCalendarRange={range} hasJournalEntry={false} reminders={[]} dayTasks={[]} dateKey="2026-08-18" todayKey="2026-08-18" timeZone="Asia/Jakarta" quote={{ excerpt: 'A long thought '.repeat(30), author: 'Author', source: 'Book' }} />);
+    const toggle = screen.getByRole('button', { name: 'Show more' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('— Author, Book')).toBeVisible();
   });
 });

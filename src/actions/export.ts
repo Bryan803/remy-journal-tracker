@@ -16,6 +16,7 @@ interface HabitExportData {
   target_time: string | null;
   tracker_positive_label: string | null;
   tracker_negative_label: string | null;
+  tracker_mode: string;
   schedule_type: string;
   schedule_config: any;
   category_name: string | null;
@@ -80,6 +81,7 @@ export async function exportHabits(): Promise<ExportResult<HabitExportData[]>> {
     target_time: habit.target_time ?? null,
     tracker_positive_label: habit.tracker_positive_label ?? null,
     tracker_negative_label: habit.tracker_negative_label ?? null,
+    tracker_mode: habit.tracker_mode ?? 'choice',
     schedule_type: habit.schedule_type,
     schedule_config: habit.schedule_config,
     category_name: habit.categories?.name || null,

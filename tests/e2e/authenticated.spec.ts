@@ -89,6 +89,97 @@ test.describe('Authenticated journeys', () => {
     );
   });
 
+  test('logs a signed numeric tracker and manages the Home quote', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    const prefix = testPrefix(testInfo.project.name);
+    const trackerName = `${prefix} numeric tracker`;
+
+    await createHabit(page, trackerName, 'Tracker', {
+      trackerMode: 'Number',
+      trackerUnit: 'points',
+    });
+    const valueInput = page.getByLabel('Value (points)');
+    await valueInput.fill('-1.5');
+    await performServerAction(page, () => valueInput.press('Enter'));
+    await page.reload();
+    await expect(page.getByLabel('Value (points)')).toHaveValue('-1.5');
+    await expect(page.getByText('Latest').locator('..')).toContainText('-1.5 points');
+    await expect(page.getByText('Average').locator('..')).toContainText('-1.5 points');
+
+    await page.goto('/stats');
+    await expect(page.getByRole('heading', { name: 'Recorded value trends' })).toBeVisible();
+    const trendCard = page.getByRole('heading', { name: trackerName }).locator('xpath=ancestor::article');
+    await expect(trendCard).toContainText('Latest');
+    await expect(trendCard).toContainText('-1.5 points');
+    await trendCard.getByText(`View ${trackerName} numeric history`).click();
+    await expect(trendCard.getByRole('table', { name: `${trackerName} numeric history` })).toBeVisible();
+
+    const quoteText = `${prefix} quote ${'Keep moving with patience and attention. '.repeat(7)}`.trim();
+    await page.goto('/settings/quotes');
+    await page.getByRole('button', { name: 'New quote' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New quote' });
+    await dialog.getByLabel('Excerpt').fill(quoteText);
+    await dialog.getByLabel(/Author/).fill('E2E author');
+    await performServerAction(page, () => dialog.getByLabel(/Author/).press('Enter'));
+    await expect(page.getByText(`“${quoteText}”`)).toBeVisible();
+
+    await page.goto('/');
+    const disclosure = page.getByRole('button', { name: 'Show more' });
+    await expect(disclosure).toBeVisible();
+    await disclosure.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Show less' })).toBeVisible();
+    await expect(page.getByText('— E2E author')).toBeVisible();
+  });
+
+  test('shares dated task state and keeps future tasks planning-only', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    const prefix = testPrefix(testInfo.project.name);
+    const today = new Date().toISOString().slice(0, 10);
+    const tomorrow = shiftDate(today, 1);
+    const taskName = `${prefix} dated task`;
+
+    await page.goto(`/day/${today}`);
+    await page.getByRole('button', { name: 'Add task' }).click();
+    let dialog = page.getByRole('dialog', { name: 'Add a day task' });
+    await dialog.getByLabel('Task name').fill(taskName);
+    await dialog.getByLabel('Target').fill('2');
+    await dialog.getByLabel('Unit').fill('steps');
+    await performServerAction(page, () => dialog.getByLabel('Unit').press('Enter'));
+    let taskCard = page.getByText(taskName, { exact: true }).locator('xpath=ancestor::article');
+    await performServerAction(page, () => taskCard.getByRole('button', { name: 'Increase task progress' }).click());
+    await expect(taskCard).toContainText('1 / 2 steps');
+    await expect(taskCard).not.toHaveAttribute('aria-busy', 'true');
+
+    await page.goto(`/?view=day&date=${today}`);
+    taskCard = page.getByText(taskName, { exact: true }).locator('xpath=ancestor::article');
+    await expect(taskCard).toContainText('1 / 2 steps');
+    await performServerAction(page, () => taskCard.getByRole('button', { name: 'Increase task progress' }).click());
+    await expect(taskCard).toContainText('2 / 2 steps');
+    await expect(taskCard).not.toHaveAttribute('aria-busy', 'true');
+
+    await page.goto(`/day/${today}`);
+    taskCard = page.getByText(taskName, { exact: true }).locator('xpath=ancestor::article');
+    await expect(taskCard).toContainText('2 / 2 steps');
+
+    const plannedName = `${prefix} planned task`;
+    await page.goto(`/day/${tomorrow}`);
+    await expect(page.getByText(/Future dates are for planning/)).toBeVisible();
+    await page.getByRole('button', { name: 'Add task' }).click();
+    dialog = page.getByRole('dialog', { name: 'Add a day task' });
+    await dialog.getByLabel('Task name').fill(plannedName);
+    await performServerAction(page, () => dialog.getByLabel('Task name').press('Enter'));
+    taskCard = page.getByText(plannedName, { exact: true }).locator('xpath=ancestor::article');
+    await expect(taskCard.getByText('Planned', { exact: true })).toBeVisible();
+    await expect(taskCard.getByRole('button', { name: 'Increase task progress' })).toHaveCount(0);
+    await taskCard.getByRole('button', { name: `Edit ${plannedName}` }).click();
+    dialog = page.getByRole('dialog', { name: 'Edit day task' });
+    await expect(dialog.getByText(/cannot be changed/)).toBeVisible();
+    await dialog.getByLabel('Task name').fill(`${plannedName} edited`);
+    await performServerAction(page, () => dialog.getByLabel('Task name').press('Enter'));
+    await expect(page.getByText(`${plannedName} edited`, { exact: true })).toBeVisible();
+  });
+
   test('manually saves journal changes and uploads then deletes an attachment', async (
     { page },
     testInfo
@@ -203,11 +294,24 @@ async function createHabit(
   page: Page,
   name: string,
   type: 'Yes/No' | 'Tracker' | 'Count' | 'Timed' | 'Input',
-  options: { target?: string; unit?: string; categoryName?: string } = {}
+  options: {
+    target?: string;
+    unit?: string;
+    categoryName?: string;
+    trackerMode?: 'Choice' | 'Number';
+    trackerUnit?: string;
+  } = {}
 ) {
   await page.goto('/habits/new');
   await page.getByPlaceholder('e.g., Drink water').fill(name);
   await page.getByRole('radio', { name: type }).check();
+
+  if (options.trackerMode) {
+    await page.getByRole('button', { name: options.trackerMode, exact: true }).click();
+  }
+  if (options.trackerUnit) {
+    await page.getByLabel(/Unit \(optional\)/).fill(options.trackerUnit);
+  }
 
   if (options.target) {
     await page.locator('input[type="number"]').first().fill(options.target);
@@ -227,6 +331,12 @@ async function createHabit(
   await page.getByRole('link', { name: /All habits/ }).click();
   await page.getByRole('link', { name: new RegExp(name) }).click();
   await expect(page.getByRole('heading', { name })).toBeVisible();
+}
+
+function shiftDate(dateKey: string, days: number) {
+  const date = new Date(`${dateKey}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
 }
 
 function testPrefix(projectName: string) {

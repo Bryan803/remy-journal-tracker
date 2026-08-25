@@ -59,6 +59,11 @@ test.describe('Roadmap visual smoke checks', () => {
         '/stats',
         page.getByRole('heading', { name: 'Statistics' }),
       ],
+      [
+        'quotes',
+        '/settings/quotes',
+        page.getByRole('heading', { name: 'Quote library' }),
+      ],
     ] as const) {
       await page.goto(url);
       await expect(ready).toBeVisible();
@@ -84,6 +89,7 @@ test.describe('Roadmap visual smoke checks', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/?view=week');
     await expect(page.locator('html')).toHaveClass(/dark/);
+    await expect(page.locator('body')).toHaveCSS('font-family', /Plus Jakarta Sans/);
     await expectNoHorizontalOverflow(page);
     await page.screenshot({ path: testInfo.outputPath('calendar-dark-reduced-motion.png') });
   });

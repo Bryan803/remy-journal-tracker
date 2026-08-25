@@ -211,7 +211,7 @@ export function TimedHabit({
           </div>
           <div className="flex items-center gap-2 mt-1">
             <span
-              className={`text-2xl font-mono font-semibold ${
+              className={`text-2xl font-semibold tabular-nums ${
                 timerState === 'running'
                   ? 'text-[#4f8a65] dark:text-[#9bc7a9]'
                   : 'text-[var(--card-foreground)]'

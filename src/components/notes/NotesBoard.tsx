@@ -323,8 +323,8 @@ function NoteCard({
       }`}
     >
       <div className="flex justify-between gap-3">
-        <div>
-          <h3 className="font-semibold">{note.title}</h3>
+        <div className="min-w-0 flex-1">
+          <h3 className="break-words font-semibold">{note.title}</h3>
           {note.type === 'reminder' && note.reminder_at && (
             <p className="mt-1 text-xs text-[#806d49] dark:text-[#d9c48b]">
               Reminder: {format(new Date(note.reminder_at), 'd MMMM yyyy, HH:mm')}

@@ -1,6 +1,7 @@
 import { addCalendarDays, assertDateKey, dateKeyFromTimestamp, localDayIntervalUtc } from '@/lib/calendar-date';
 import { getCarryoverDayTasksAsOf, getTaskAssignmentDateAsOf } from '@/lib/daily-progress';
-import type { DayTask, DayTaskAssignmentEvent, Habit, HabitCompletion } from '@/types/database';
+import { applyDayTaskStatesAsOf } from '@/lib/day-tasks/state';
+import type { DayTask, DayTaskAssignmentEvent, DayTaskState, Habit, HabitCompletion } from '@/types/database';
 
 export interface CalendarDaySignals {
   assignedTasks: DayTask[];
@@ -24,6 +25,7 @@ export interface CalendarRangeRows {
   habits: Habit[];
   completions: HabitCompletion[];
   dayTasks: DayTask[];
+  dayTaskStates?: DayTaskState[];
   assignmentEvents: DayTaskAssignmentEvent[];
   journalDates: readonly string[];
   reminderDates: readonly string[];
@@ -50,8 +52,11 @@ export function createCalendarRangeData(
         ?? (dateKeyFromTimestamp(task.created_at, timeZone) <= dateKey ? task.task_date : undefined);
       return assignmentDate ? [{ ...task, task_date: assignmentDate }] : [];
     });
-    const assignedTasks = resolvedTasks.filter((task) => task.task_date === dateKey);
-    const carryoverTasks = getCarryoverDayTasksAsOf(resolvedTasks, dateKey, timeZone);
+    const statefulTasks = rows.dayTaskStates
+      ? applyDayTaskStatesAsOf(resolvedTasks, rows.dayTaskStates, dateKey)
+      : resolvedTasks;
+    const assignedTasks = statefulTasks.filter((task) => task.task_date === dateKey);
+    const carryoverTasks = getCarryoverDayTasksAsOf(statefulTasks, dateKey, timeZone);
     signalsByDate[dateKey] = {
       assignedTasks,
       carryoverTasks,

@@ -70,6 +70,8 @@ async function cleanupE2EArtifacts(
     'like.# e2e-*',
     headers
   );
+  await deleteMatchingRows(request, supabaseUrl, 'day_tasks', 'name', 'like.e2e-*', headers);
+  await deleteMatchingRows(request, supabaseUrl, 'quotes', 'excerpt', 'like.e2e-*', headers);
 }
 
 async function deleteMatchingRows(
