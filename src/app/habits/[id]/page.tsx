@@ -133,7 +133,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
       </div>
 
       {weeklyQuota && <section className="mb-8 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4"><p className="text-sm text-[var(--muted-foreground)]">Weekly quota · Monday–Sunday</p><p className="mt-1 text-xl font-semibold tabular-nums">{weeklyQuota.completed}/{weeklyQuota.target} this week</p></section>}
-      {habitData.type === 'tracker' && <section className="mb-8 grid grid-cols-2 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 sm:grid-cols-4"><StatCard label="Logged days" value={stats.loggedDays ?? 0} /><StatCard label={habitData.tracker_positive_label || 'Yes'} value={stats.positiveResponses ?? 0} /><StatCard label={habitData.tracker_negative_label || 'No'} value={stats.negativeResponses ?? 0} /><StatCard label="Positive rate" value={stats.positiveResponseRate === null ? '—' : `${stats.positiveResponseRate}%`} /></section>}
+      {habitData.type === 'tracker' && habitData.tracker_mode === 'number' ? <section className="mb-8 grid grid-cols-2 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 sm:grid-cols-5"><StatCard label="Logged days" value={stats.loggedDays ?? 0} /><StatCard label="Latest" value={formatTrackedValue(stats.latestValue, habitData.target_unit)} /><StatCard label="Average" value={formatTrackedValue(stats.averageValue, habitData.target_unit)} /><StatCard label="Minimum" value={formatTrackedValue(stats.minimumValue, habitData.target_unit)} /><StatCard label="Maximum" value={formatTrackedValue(stats.maximumValue, habitData.target_unit)} /></section> : habitData.type === 'tracker' && <section className="mb-8 grid grid-cols-2 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 sm:grid-cols-4"><StatCard label="Logged days" value={stats.loggedDays ?? 0} /><StatCard label={habitData.tracker_positive_label || 'Yes'} value={stats.positiveResponses ?? 0} /><StatCard label={habitData.tracker_negative_label || 'No'} value={stats.negativeResponses ?? 0} /><StatCard label="Positive rate" value={stats.positiveResponseRate === null ? '—' : `${stats.positiveResponseRate}%`} /></section>}
 
       <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
         <p className="text-sm font-medium text-[var(--accent)]">Today</p>
@@ -155,7 +155,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
             Target
           </h2>
           {habitData.target_time ? (
-            <p className="mt-3 font-mono text-3xl font-semibold text-[var(--card-foreground)]">
+            <p className="mt-3 text-3xl font-semibold tabular-nums text-[var(--card-foreground)]">
               {habitData.target_time.slice(0, 5)}
             </p>
           ) : (
@@ -216,7 +216,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
                   </span>
                 )}
                 {completion.completed_time && (
-                  <span className="shrink-0 font-mono text-sm font-semibold text-[#477760] dark:text-[#b8d8c1]">
+                  <span className="shrink-0 text-sm font-semibold tabular-nums text-[#477760] dark:text-[#b8d8c1]">
                     {completion.completed_time.slice(0, 5)}
                   </span>
                 )}
@@ -242,6 +242,10 @@ function formatDateKey(dateKey: string): string {
     month: 'short',
     day: 'numeric',
   }).format(new Date(`${dateKey}T00:00:00.000Z`));
+}
+
+function formatTrackedValue(value: number | undefined, unit: string | null): string {
+  return value === undefined ? '—' : `${value}${unit ? ` ${unit}` : ''}`;
 }
 
 function StatCard({

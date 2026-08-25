@@ -4,7 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { assertDateKey, localDayIntervalUtc } from '@/lib/calendar-date';
 import { createCalendarRangeData, reminderDateKeys, type CalendarRangeData } from '@/lib/calendar-range';
 import { isPrivacyUnlocked } from '@/lib/privacy';
-import type { DayTask, DayTaskAssignmentEvent, Habit, HabitCompletion, Profile } from '@/types/database';
+import type { DayTask, DayTaskAssignmentEvent, DayTaskState, Habit, HabitCompletion, Profile } from '@/types/database';
 
 interface CalendarProfileOverride {
   timeZone: string;
@@ -49,10 +49,11 @@ export async function loadCalendarRange(startDateKey: string, endDateKey: string
     remindersQuery = remindersQuery.eq('is_private', false);
   }
 
-  const [habitsResult, completionsResult, dayTasksResult, assignmentEventsResult, journalsResult, remindersResult] = await Promise.all([
+  const [habitsResult, completionsResult, dayTasksResult, dayTaskStatesResult, assignmentEventsResult, journalsResult, remindersResult] = await Promise.all([
     habitsQuery,
     supabase.from('habit_completions').select('*, habits!inner(user_id)').eq('habits.user_id', userId).gte('completed_date', startDateKey).lte('completed_date', endDateKey),
     supabase.from('day_tasks').select('*').eq('user_id', userId).order('task_date').order('created_at'),
+    supabase.from('day_task_states').select('*').eq('user_id', userId).lte('state_date', endDateKey).order('state_date'),
     supabase.from('day_task_assignment_events').select('*').eq('user_id', userId).lt('effective_at', remindersEnd).order('effective_at'),
     journalsQuery,
     remindersQuery,
@@ -66,6 +67,7 @@ export async function loadCalendarRange(startDateKey: string, endDateKey: string
       habits: visibleHabits,
       completions: ((completionsResult.data ?? []) as HabitCompletion[]).filter((completion) => visibleHabitIds.has(completion.habit_id)),
       dayTasks: (dayTasksResult.data ?? []) as DayTask[],
+      dayTaskStates: (dayTaskStatesResult.data ?? []) as DayTaskState[],
       assignmentEvents: (assignmentEventsResult.data ?? []) as DayTaskAssignmentEvent[],
       journalDates: (journalsResult.data ?? []).map((entry: { entry_date: string }) => entry.entry_date),
       reminderDates: reminderDateKeys((remindersResult.data ?? []).map((reminder: { reminder_at: string | null }) => reminder.reminder_at), startDateKey, endDateKey, timeZone),

@@ -7,6 +7,7 @@ import type {
   ScheduleType,
   ScheduleConfig,
   Category,
+  TrackerMode,
 } from '@/types/database';
 import { createHabit, updateHabit } from '@/actions/habits';
 import { createCategory } from '@/actions/categories';
@@ -24,6 +25,7 @@ interface HabitFormProps {
     target_time?: string | null;
     tracker_positive_label?: string;
     tracker_negative_label?: string;
+    tracker_mode?: TrackerMode;
     schedule_type: ScheduleType;
     schedule_config: ScheduleConfig;
     category_id: string | null;
@@ -106,6 +108,8 @@ export function HabitForm({
   );
   const [trackerPositiveLabel, setTrackerPositiveLabel] = useState(habit?.tracker_positive_label ?? 'Yes');
   const [trackerNegativeLabel, setTrackerNegativeLabel] = useState(habit?.tracker_negative_label ?? 'No');
+  const [trackerMode, setTrackerMode] = useState<TrackerMode>(habit?.tracker_mode ?? 'choice');
+  const [trackerUnit, setTrackerUnit] = useState(habit?.type === 'tracker' ? habit.target_unit ?? '' : '');
   const [scheduleType, setScheduleType] = useState<ScheduleType>(
     habit?.schedule_type ?? 'daily'
   );
@@ -166,7 +170,7 @@ export function HabitForm({
       setError('Choose a target time for this clock-time habit.');
       return;
     }
-    if (type === 'tracker' && (!trackerPositiveLabel.trim() || !trackerNegativeLabel.trim())) {
+    if (type === 'tracker' && trackerMode === 'choice' && (!trackerPositiveLabel.trim() || !trackerNegativeLabel.trim())) {
       setError('Both tracker response labels are required.');
       return;
     }
@@ -181,10 +185,11 @@ export function HabitForm({
           type,
           target_value:
             type === 'count' || type === 'timed' ? targetValue : null,
-          target_unit: type === 'count' ? targetUnit || null : null,
+          target_unit: type === 'count' ? targetUnit || null : type === 'tracker' && trackerMode === 'number' ? trackerUnit.trim() || null : null,
           target_time: type === 'time' ? targetTime : null,
           tracker_positive_label: type === 'tracker' ? trackerPositiveLabel.trim() : null,
           tracker_negative_label: type === 'tracker' ? trackerNegativeLabel.trim() : null,
+          tracker_mode: type === 'tracker' ? trackerMode : 'choice',
           schedule_type: scheduleType,
           schedule_config: getScheduleConfig(),
           category_id: categoryId || undefined,
@@ -441,7 +446,7 @@ export function HabitForm({
               required
               value={targetTime}
               onChange={(event) => setTargetTime(event.target.value)}
-              className="mt-2 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 font-mono text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:max-w-52"
+              className="mt-2 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:max-w-52"
             />
             <p className="mt-2 text-sm leading-6 text-[var(--muted-foreground)]">
               Set the time you aim to complete this habit by. The daily card
@@ -451,6 +456,8 @@ export function HabitForm({
         )}
         {type === 'tracker' && (
           <div className="mt-3 grid gap-3 rounded-xl bg-[var(--secondary)] p-4 sm:grid-cols-2">
+            <fieldset className="sm:col-span-2"><legend className="text-sm font-medium">Tracker mode</legend><div className="mt-2 grid grid-cols-2 gap-2">{(['choice', 'number'] as TrackerMode[]).map((mode) => <button key={mode} type="button" aria-pressed={trackerMode === mode} onClick={() => setTrackerMode(mode)} className="min-h-11 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-sm font-semibold aria-pressed:border-[#5f8f70] aria-pressed:bg-[#e3f1e6] dark:aria-pressed:bg-[#294433]">{mode === 'choice' ? 'Choice' : 'Number'}</button>)}</div></fieldset>
+            {trackerMode === 'choice' ? <>
             <div>
               <label htmlFor="tracker-positive-label" className="block text-sm font-medium">Positive label</label>
               <input id="tracker-positive-label" value={trackerPositiveLabel} onChange={(event) => setTrackerPositiveLabel(event.target.value)} maxLength={80} required className="mt-2 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3" />
@@ -460,6 +467,7 @@ export function HabitForm({
               <input id="tracker-negative-label" value={trackerNegativeLabel} onChange={(event) => setTrackerNegativeLabel(event.target.value)} maxLength={80} required className="mt-2 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3" />
             </div>
             <p className="text-sm text-[var(--muted-foreground)] sm:col-span-2">Either response counts as logged. The answers remain distinct in history and statistics.</p>
+            </> : <><label htmlFor="tracker-unit" className="block text-sm font-medium sm:col-span-2">Unit <span className="font-normal text-[var(--muted-foreground)]">(optional)</span><input id="tracker-unit" value={trackerUnit} onChange={(event) => setTrackerUnit(event.target.value)} maxLength={80} placeholder="e.g., kg, °C, mood" className="mt-2 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3" /></label><p className="text-sm text-[var(--muted-foreground)] sm:col-span-2">Record signed decimal values, including zero. Every saved number counts as a logged day.</p></>}
           </div>
         )}
       </fieldset>

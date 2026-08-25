@@ -5,7 +5,9 @@ import { isPrivacyUnlocked } from '@/lib/privacy';
 import { dateKeyFromDate } from '@/lib/calendar-date';
 import { buildStatisticsAnalyticsModel, previousPeriodRange, type StatisticsHabit } from '@/lib/stats';
 import { resolveStatisticsFilters, validateStatisticsScope } from '@/lib/stats/filters';
-import type { Category, DayTask, Habit, HabitCompletion, Profile } from '@/types/database';
+import { applyDayTaskStatesAsOf } from '@/lib/day-tasks/state';
+import { getTaskAssignmentDateAsOf } from '@/lib/daily-progress';
+import type { Category, DayTask, DayTaskAssignmentEvent, DayTaskState, Habit, HabitCompletion, Profile } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,11 +44,12 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   completionsQuery = completionsQuery.gte('completed_date', previousPeriodRange(requestedFilters.range.startDateKey, requestedFilters.range.endDateKey).startDateKey);
   if (!includePrivate) completionsQuery = completionsQuery.eq('habits.is_private', false);
 
-  const [habitsResult, completionsResult, rangeDayTasksResult, openPriorDayTasksResult] = await Promise.all([
+  const [habitsResult, completionsResult, dayTasksResult, taskStatesResult, assignmentEventsResult] = await Promise.all([
     habitsQuery,
     completionsQuery,
-    supabase.from('day_tasks').select('*').eq('user_id', userId).gte('task_date', requestedFilters.range.startDateKey).lte('task_date', requestedFilters.range.endDateKey),
-    supabase.from('day_tasks').select('*').eq('user_id', userId).lt('task_date', requestedFilters.range.startDateKey).is('completed_at', null),
+    supabase.from('day_tasks').select('*').eq('user_id', userId).order('task_date'),
+    supabase.from('day_task_states').select('*').eq('user_id', userId).lte('state_date', requestedFilters.range.endDateKey).order('state_date'),
+    supabase.from('day_task_assignment_events').select('*').eq('user_id', userId).order('effective_at'),
   ]);
 
   const habits = ((habitsResult.data ?? []) as unknown as HabitWithCategory[]).map((habit): StatisticsHabit => ({
@@ -59,7 +62,13 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
     new Set(habits.map((habit) => habit.id)),
     new Set(categories.map((category) => category.id))
   );
-  const dayTasks = [...(rangeDayTasksResult.data ?? []), ...(openPriorDayTasksResult.data ?? [])] as DayTask[];
+  const assignmentEvents = (assignmentEventsResult.data ?? []) as DayTaskAssignmentEvent[];
+  const resolvedTasks = ((dayTasksResult.data ?? []) as DayTask[]).flatMap((task) => {
+    const assignmentDate = getTaskAssignmentDateAsOf(task, assignmentEvents, requestedFilters.range.endDateKey, timeZone);
+    return assignmentDate ? [{ ...task, task_date: assignmentDate }] : [];
+  });
+  const dayTasks = applyDayTaskStatesAsOf(resolvedTasks, (taskStatesResult.data ?? []) as DayTaskState[], requestedFilters.range.endDateKey)
+    .filter((task) => task.task_date <= requestedFilters.range.endDateKey);
   const model = buildStatisticsAnalyticsModel({
     habits,
     completions: (completionsResult.data ?? []) as HabitCompletion[],

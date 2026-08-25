@@ -3,6 +3,13 @@ import './globals.css';
 import { ThemeProvider } from '@/components/layout/ThemeProvider';
 import { AppShell } from '@/components/layout/AppShell';
 import { ToastProvider } from '@/components/ui/Toast';
+import { Plus_Jakarta_Sans } from 'next/font/google';
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  variable: '--font-plus-jakarta-sans',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   title: 're;My - Habit Tracker & Journal',
@@ -24,7 +31,7 @@ export default function RootLayout({
       <head>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </head>
-      <body className="min-h-screen antialiased">
+      <body className={`${plusJakartaSans.variable} min-h-screen antialiased`}>
         <ThemeProvider>
           <ToastProvider>
             <AppShell>{children}</AppShell>

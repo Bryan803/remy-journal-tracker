@@ -26,5 +26,6 @@ describe('SettingsPage', () => {
     expect(
       screen.getByRole('slider', { name: /calendar failure threshold/i })
     ).toHaveValue('65');
+    expect(screen.getByRole('link', { name: /quote library/i })).toHaveAttribute('href', '/settings/quotes');
   });
 });

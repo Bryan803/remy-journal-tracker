@@ -34,6 +34,13 @@ export function addCalendarDays(dateKey: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** Completion/result writes are allowed for today and the past only. */
+export function assertResultDateEditable(dateKey: string, todayKey: string): void {
+  assertDateKey(dateKey);
+  assertDateKey(todayKey);
+  if (dateKey > todayKey) throw new Error('Future dates are planning-only.');
+}
+
 export function startOfCalendarMonth(dateKey: string): string {
   assertDateKey(dateKey);
   return `${dateKey.slice(0, 7)}-01`;

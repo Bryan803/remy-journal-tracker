@@ -36,13 +36,20 @@ export interface DailyProgressIndex {
   tasksByAssignedDate: readonly DayTask[];
 }
 
-/** `completed_at` is authoritative. Missing timestamps intentionally have no historical completion date. */
+/** Resolves completion using the same type-specific semantics as the task card. */
 export function getDayTaskCompletionDate(task: DayTask, timeZone: string): string | undefined {
-  return task.completed_at ? dateKeyFromTimestamp(task.completed_at, timeZone) : undefined;
+  if (!isDayTaskComplete(task)) return undefined;
+  if (task.state_date) return task.state_date;
+  const timestamp = task.completed_at ?? task.submitted_at;
+  return timestamp ? dateKeyFromTimestamp(timestamp, timeZone) : task.task_date;
 }
 
 export function isDayTaskComplete(task: DayTask): boolean {
-  return task.completed_at !== null;
+  if (task.type === 'track') {
+    return (task.current_value ?? 0) >= (task.target_value ?? 1);
+  }
+  if (task.type === 'time') return Boolean(task.completed_time);
+  return Boolean(task.completed_at);
 }
 
 export function isDayTaskCompleteAsOf(task: DayTask, dateKey: string, timeZone: string): boolean {

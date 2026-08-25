@@ -29,6 +29,7 @@ test.describe('Navigation', () => {
       '/settings',
       '/settings/categories',
       '/settings/data',
+      '/settings/quotes',
     ];
 
     for (const route of protectedRoutes) {

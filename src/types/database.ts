@@ -5,6 +5,7 @@ export type ScheduleType = 'daily' | 'specific_days' | 'times_per_week' | 'every
 export type AttachmentType = 'image' | 'link';
 export type NoteType = 'regular' | 'reminder';
 export type DayTaskType = 'time' | 'track' | 'yes_no';
+export type TrackerMode = 'choice' | 'number';
 
 export interface SpecificDaysConfig {
   days: number[];
@@ -55,6 +56,7 @@ export interface Habit {
   target_time?: string | null;
   tracker_positive_label?: string;
   tracker_negative_label?: string;
+  tracker_mode?: TrackerMode;
   schedule_type: ScheduleType;
   schedule_config: ScheduleConfig;
   is_active: boolean;
@@ -92,6 +94,8 @@ export interface DayTask {
   completed_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Effective state snapshot used by selected-date views; not a day_tasks column. */
+  state_date?: string;
 }
 
 export interface DayTaskAssignmentEvent {
@@ -101,6 +105,30 @@ export interface DayTaskAssignmentEvent {
   assigned_date: string;
   effective_at: string;
   created_at: string;
+}
+
+export interface DayTaskState {
+  id: string;
+  task_id: string;
+  user_id: string;
+  state_date: string;
+  current_value: number | null;
+  completed_time: string | null;
+  submitted_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Quote {
+  id: string;
+  user_id: string;
+  excerpt: string;
+  author: string | null;
+  source: string | null;
+  is_enabled: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface JournalEntry {
@@ -221,6 +249,21 @@ export interface Database {
           updated_at?: string;
         };
         Update: Partial<Omit<DayTask, 'id' | 'user_id' | 'created_at'>>;
+      };
+      day_task_assignment_events: {
+        Row: DayTaskAssignmentEvent;
+        Insert: Omit<DayTaskAssignmentEvent, 'id' | 'created_at'> & { id?: string; created_at?: string };
+        Update: Partial<Omit<DayTaskAssignmentEvent, 'id' | 'task_id' | 'user_id' | 'created_at'>>;
+      };
+      day_task_states: {
+        Row: DayTaskState;
+        Insert: Omit<DayTaskState, 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
+        Update: Partial<Omit<DayTaskState, 'id' | 'task_id' | 'user_id' | 'created_at'>>;
+      };
+      quotes: {
+        Row: Quote;
+        Insert: Omit<Quote, 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
+        Update: Partial<Omit<Quote, 'id' | 'user_id' | 'created_at'>>;
       };
       journal_entries: {
         Row: JournalEntry;

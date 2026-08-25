@@ -44,4 +44,11 @@ describe('TodayHabitList shared completion semantics', () => {
     expect(health).toHaveAttribute('open');
     expect(focus).not.toHaveAttribute('open');
   });
+
+  it('renders future habits as plans without completion controls', () => {
+    render(<TodayHabitList habits={[habit({ name: 'Future habit' })]} completions={[]} dateKey="2026-08-04" todayKey="2026-08-03" timeZone="Asia/Jakarta" userId="user" />);
+    expect(screen.getByText(/future habits are shown for planning/i)).toBeVisible();
+    fireEvent.click(screen.getByText('Uncategorized'));
+    expect(screen.getByText('Planned')).toBeVisible();
+  });
 });

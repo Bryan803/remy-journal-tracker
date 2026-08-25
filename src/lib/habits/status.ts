@@ -6,7 +6,9 @@ export function isHabitCompletionComplete(habit: Habit, completion?: HabitComple
   if (!completion) return false;
   switch (habit.type) {
     case 'tracker':
-      return completion.tracker_response !== null && completion.tracker_response !== undefined;
+      return habit.tracker_mode === 'number'
+        ? completion.value !== null && Number.isFinite(completion.value)
+        : completion.tracker_response !== null && completion.tracker_response !== undefined;
     case 'count':
     case 'timed':
       return habit.target_value !== null && (completion.value ?? 0) >= habit.target_value;

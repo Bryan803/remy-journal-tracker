@@ -68,6 +68,18 @@ export interface StatisticsAnalyticsModel {
   totalCompleted: number;
   completionRate: number | null;
   comparison: ReturnType<typeof comparePeriods>;
+  numericTrackers: NumericTrackerSummary[];
+}
+
+export interface NumericTrackerSummary {
+  habitId: string;
+  habitName: string;
+  unit: string | null;
+  latest: number;
+  average: number;
+  minimum: number;
+  maximum: number;
+  points: { date: string; value: number }[];
 }
 
 export function buildStatisticsAnalyticsModel({
@@ -130,7 +142,30 @@ export function buildStatisticsAnalyticsModel({
     totalCompleted,
     completionRate,
     comparison: comparePeriods(daily, previousDaily),
+    numericTrackers: buildNumericTrackerSummaries(scopedHabits, currentCompletions),
   };
+}
+
+function buildNumericTrackerSummaries(habits: readonly StatisticsHabit[], completions: readonly HabitCompletion[]): NumericTrackerSummary[] {
+  return habits.flatMap((habit) => {
+    if (habit.type !== 'tracker' || habit.tracker_mode !== 'number') return [];
+    const points = completions
+      .filter((completion) => completion.habit_id === habit.id && completion.value !== null && Number.isFinite(completion.value))
+      .map((completion) => ({ date: completion.completed_date, value: completion.value as number }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    if (points.length === 0) return [];
+    const values = points.map((point) => point.value);
+    return [{
+      habitId: habit.id,
+      habitName: habit.name,
+      unit: habit.target_unit,
+      latest: points[points.length - 1].value,
+      average: roundTwoDecimals(values.reduce((sum, value) => sum + value, 0) / values.length),
+      minimum: Math.min(...values),
+      maximum: Math.max(...values),
+      points,
+    }];
+  });
 }
 
 export function filterHabitsForScope(
@@ -213,4 +248,8 @@ function aggregateCategories(rows: readonly AnalyticsHabitRow[]): AnalyticsCateg
 
 function roundOneDecimal(value: number): number {
   return Math.round(value * 10) / 10;
+}
+
+function roundTwoDecimals(value: number): number {
+  return Math.round(value * 100) / 100;
 }

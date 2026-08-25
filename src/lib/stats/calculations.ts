@@ -19,6 +19,9 @@ export interface HabitStats {
   positiveResponses?: number;
   negativeResponses?: number;
   positiveResponseRate?: number | null;
+  latestValue?: number;
+  minimumValue?: number;
+  maximumValue?: number;
 }
 
 export interface DailyStats {
@@ -302,11 +305,16 @@ export function calculateHabitStats(
     .forEach((c) => values.push(c.value!));
 
   const streaks = calculateStreak(habit, habitCompletions, endDateKey, timeZone);
-  const trackerCompletions = habit.type === 'tracker'
+  const trackerCompletions = habit.type === 'tracker' && habit.tracker_mode !== 'number'
     ? habitCompletions.filter((completion) => completion.tracker_response !== null && completion.tracker_response !== undefined)
     : [];
   const positiveResponses = trackerCompletions.filter((completion) => completion.tracker_response === true).length;
   const negativeResponses = trackerCompletions.filter((completion) => completion.tracker_response === false).length;
+  const numericTrackerCompletions = habit.type === 'tracker' && habit.tracker_mode === 'number'
+    ? habitCompletions.filter((completion) => completion.value !== null && Number.isFinite(completion.value))
+    : [];
+  const numericValues = numericTrackerCompletions.map((completion) => completion.value as number);
+  const latestNumeric = [...numericTrackerCompletions].sort((a, b) => b.completed_date.localeCompare(a.completed_date))[0]?.value ?? undefined;
 
   return {
     habitId: habit.id,
@@ -321,11 +329,17 @@ export function calculateHabitStats(
         ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) /
           10
         : undefined,
-    ...(habit.type === 'tracker' ? {
+    ...(habit.type === 'tracker' && habit.tracker_mode !== 'number' ? {
       loggedDays: trackerCompletions.length,
       positiveResponses,
       negativeResponses,
       positiveResponseRate: trackerCompletions.length ? Math.round((positiveResponses / trackerCompletions.length) * 100) : null,
+    } : habit.type === 'tracker' ? {
+      loggedDays: numericTrackerCompletions.length,
+      averageValue: numericValues.length ? Math.round((numericValues.reduce((sum, value) => sum + value, 0) / numericValues.length) * 100) / 100 : undefined,
+      latestValue: latestNumeric,
+      minimumValue: numericValues.length ? Math.min(...numericValues) : undefined,
+      maximumValue: numericValues.length ? Math.max(...numericValues) : undefined,
     } : {}),
   };
 }

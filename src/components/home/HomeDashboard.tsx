@@ -11,7 +11,7 @@ import { getHabitsDueOnDate } from '@/lib/habits/scheduling';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
 import { formatCalendarDateKey } from '@/lib/calendar-date';
 import type { CalendarRangeData } from '@/lib/calendar-range';
-import type { Category, DayTask, Habit, HabitCompletion, Note } from '@/types/database';
+import type { Category, DayTask, Habit, HabitCompletion, Note, Quote } from '@/types/database';
 
 type HabitWithCategory = Habit & { categories?: Category | null };
 
@@ -26,6 +26,7 @@ interface HomeDashboardProps {
   dateKey: string;
   todayKey: string;
   timeZone: string;
+  quote?: Pick<Quote, 'excerpt' | 'author' | 'source'> | null;
 }
 
 export function HomeDashboard({
@@ -38,6 +39,7 @@ export function HomeDashboard({
   dateKey,
   todayKey,
   timeZone,
+  quote,
 }: HomeDashboardProps) {
   const [completions, setCompletions] = useState(initialCompletions);
   const [homeDayTasks, setHomeDayTasks] = useState(dayTasks);
@@ -97,6 +99,7 @@ export function HomeDashboard({
             {selectedHasJournal ? 'Continue writing' : isToday ? 'Write today' : 'Write for this day'}
           </Link>
         </div>
+        <HomeQuote quote={quote} />
       </section>
 
       <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(20rem,0.9fr)]">
@@ -149,6 +152,7 @@ export function HomeDashboard({
                 habits={homeRange.habits as HabitWithCategory[]}
                 completions={completions}
                 dateKey={activeDate}
+                todayKey={todayKey}
                 timeZone={timeZone}
                 userId={userId}
                 onUpdate={(completion) => {
@@ -159,9 +163,9 @@ export function HomeDashboard({
             </div>
           </Card>
 
-          {carryoverTasks.length > 0 && <Card padding="lg"><DayTaskList key={`carryover:${activeDate}`} initialTasks={carryoverTasks} date={activeDate} heading="From earlier days" eyebrow="Carryover" showAdd={false} showAssignment readOnly={!isToday} onTasksChange={(tasks) => { setCarryoverTasks(tasks); setCalendarRefreshKey((value) => value + 1); }} /></Card>}
+          {carryoverTasks.length > 0 && <Card padding="lg"><DayTaskList key={`carryover:${activeDate}`} initialTasks={carryoverTasks} date={activeDate} todayKey={todayKey} heading="From earlier days" eyebrow="Carryover" showAdd={false} showAssignment onTasksChange={(tasks) => { setCarryoverTasks(tasks); setCalendarRefreshKey((value) => value + 1); }} /></Card>}
 
-          <Card padding="lg"><DayTaskList key={activeDate} initialTasks={homeDayTasks} date={activeDate} onTasksChange={(tasks) => { setHomeDayTasks(tasks); setCalendarRefreshKey((value) => value + 1); }} /></Card>
+          <Card padding="lg"><DayTaskList key={activeDate} initialTasks={homeDayTasks} date={activeDate} todayKey={todayKey} onTasksChange={(tasks) => { setHomeDayTasks(tasks); setCalendarRefreshKey((value) => value + 1); }} /></Card>
 
           <Card padding="lg" className="bg-[#fbf6ed] text-[#29342d] dark:bg-[#273127] dark:text-[#edf2ec]">
             <div className="flex items-start gap-4">
@@ -186,6 +190,16 @@ export function HomeDashboard({
       </div>
     </div>
   );
+}
+
+const FALLBACK_QUOTE = { excerpt: 'Small steps still make a day feel like yours.', author: null, source: 're;My' };
+
+function HomeQuote({ quote }: { quote?: Pick<Quote, 'excerpt' | 'author' | 'source'> | null }) {
+  const [expanded, setExpanded] = useState(false);
+  const selected = quote ?? FALLBACK_QUOTE;
+  const isLong = selected.excerpt.length > 220 || selected.excerpt.split('\n').length > 4;
+  const quoteId = 'home-visit-quote';
+  return <figure className="relative mt-6 border-t border-white/20 pt-5"><blockquote id={quoteId} className={`max-w-3xl whitespace-pre-wrap text-sm leading-6 text-[#e5f1ea] sm:text-base ${isLong && !expanded ? 'line-clamp-4' : ''}`}>“{selected.excerpt}”</blockquote>{(selected.author || selected.source) && <figcaption className="mt-2 text-xs font-medium text-[#cfe2d7]">— {[selected.author, selected.source].filter(Boolean).join(', ')}</figcaption>}{isLong && <button type="button" aria-expanded={expanded} aria-controls={quoteId} onClick={() => setExpanded((value) => !value)} className="interaction-target mt-2 min-h-11 rounded-lg pr-3 text-sm font-semibold text-white underline decoration-white/50 underline-offset-4">{expanded ? 'Show less' : 'Show more'}</button>}</figure>;
 }
 
 function PencilIcon({ className }: { className?: string }) {

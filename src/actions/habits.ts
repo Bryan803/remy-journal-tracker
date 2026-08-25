@@ -2,7 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import type { Database } from '@/types/database';
-import type { HabitType, ScheduleType, ScheduleConfig } from '@/types/database';
+import type { HabitType, ScheduleType, ScheduleConfig, TrackerMode } from '@/types/database';
 
 type HabitInsert = Database['public']['Tables']['habits']['Insert'];
 type HabitUpdate = Database['public']['Tables']['habits']['Update'];
@@ -16,6 +16,7 @@ interface CreateHabitParams {
   target_time?: string | null;
   tracker_positive_label?: string | null;
   tracker_negative_label?: string | null;
+  tracker_mode?: TrackerMode;
   schedule_type: ScheduleType;
   schedule_config: ScheduleConfig;
   category_id?: string;
@@ -50,6 +51,7 @@ export async function createHabit(params: CreateHabitParams) {
     target_time: params.type === 'time' ? params.target_time : null,
     tracker_positive_label: params.type === 'tracker' ? positiveLabel : 'Yes',
     tracker_negative_label: params.type === 'tracker' ? negativeLabel : 'No',
+    tracker_mode: params.type === 'tracker' ? params.tracker_mode ?? 'choice' : 'choice',
     schedule_type: params.schedule_type,
     schedule_config: params.schedule_config,
     category_id: params.category_id ?? null,
@@ -97,6 +99,7 @@ export async function updateHabit(
     target_time: params.type === 'time' ? params.target_time : null,
     tracker_positive_label: params.type === 'tracker' ? positiveLabel : undefined,
     tracker_negative_label: params.type === 'tracker' ? negativeLabel : undefined,
+    tracker_mode: params.type === 'tracker' ? params.tracker_mode ?? 'choice' : undefined,
     schedule_type: params.schedule_type,
     schedule_config: params.schedule_config,
     category_id: params.category_id ?? undefined,

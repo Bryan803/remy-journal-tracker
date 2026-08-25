@@ -60,14 +60,14 @@ body {
   background:
     radial-gradient(circle at top right, var(--ambient-glow), transparent 28rem),
     var(--background);
-  font-family: 'Avenir Next', Avenir, 'Nunito Sans', ui-rounded, system-ui, sans-serif;
+  font-family: var(--font-plus-jakarta-sans), system-ui, sans-serif;
   min-height: 100vh;
 }
 
 h1,
 h2,
 h3 {
-  font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+  font-family: var(--font-plus-jakarta-sans), system-ui, sans-serif;
   letter-spacing: -0.025em;
 }
 
