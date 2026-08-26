@@ -142,6 +142,35 @@ Images and links attached to journal entries.
 **Indexes**:
 - `idx_journal_attachments_entry_position` on (entry_id, position) - Ordered attachment queries
 
+### Planner tables
+
+Migration `20260825101319_planner_v1.sql` adds the owner-scoped Planner model:
+
+| Table | Purpose |
+|-------|---------|
+| `planner_calendars` | Named, ordered calendars with approved color tokens, visibility, default, and privacy state |
+| `planner_events` | Profile-local timed/all-day events, recurrence JSON, recurrence query boundary, and reminder offsets |
+| `planner_event_exceptions` | Cancelled or overridden recurrence dates, including an indexed moved date |
+| `planner_blocks` | Independent day-task work sessions and recurring habit time preferences |
+| `planner_block_exceptions` | Date-isolated moved, resized, and skipped habit-block occurrences |
+| `planner_log_templates` | Reusable ordered typed-field definitions |
+| `planner_log_weekday_defaults` | One template choice per user and weekday |
+| `planner_day_logs` | One per-date log with an immutable template snapshot, typed JSON values, and privacy state |
+
+Planner `DATE` and `TIME` columns are profile-local wall values. Recurrence expands over date keys before times are attached, so changing a profile timezone does not move an 08:00 event. Supported recurrence frequencies are daily, weekly, monthly, and yearly; hourly and smaller units are intentionally excluded.
+
+Every Planner table has RLS enabled and a direct `user_id`. Child-table insert/update policies also verify ownership through their calendar, event, block, task, habit, or template foreign key. API roles cannot execute the default-selection and seed trigger helpers. A public `Personal` calendar and customizable `Daily log` template are seeded for existing users and after future profile creation.
+
+Migrations `20260825121051_planner_external_calendars.sql`, `20260825121148_planner_external_events_connection_index.sql`, and `20260825121948_planner_external_event_urls.sql` add and harden the read-only external calendar cache:
+
+| Table | Purpose |
+|-------|---------|
+| `planner_external_connections` | Owner-scoped Google/Microsoft account metadata and application-encrypted OAuth credentials |
+| `planner_external_calendars` | Discovered remote calendars with local visibility, privacy, and color preferences |
+| `planner_external_events` | Bounded cache of provider-expanded timed and all-day occurrences |
+
+The application encrypts access and refresh tokens with AES-256-GCM before database writes. Client-facing loaders select only safe connection metadata, and Planner backup exports intentionally omit token ciphertext. External events are read-only and use provider calendar-view APIs, so recurring-series expansion remains owned by Google or Microsoft. All three tables use owner RLS, ownership checks across foreign keys, authenticated CRUD grants, no anonymous grants, and bounded range indexes.
+
 ## Enums
 
 ### habit_type

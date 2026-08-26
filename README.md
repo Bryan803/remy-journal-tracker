@@ -33,6 +33,15 @@ A modern, full-featured habit tracking and journaling application built with Nex
 - Habit statistics with streak tracking
 - Daily, weekly, and monthly completion metrics
 
+### Weekly Planner
+
+- Monday–Sunday 24-hour schedule with vertical and horizontal time axes
+- Standalone recurring events, all-day spans, task work sessions, and scheduled habit blocks
+- Multiple in-app reminder windows, read-only Notes cues, and Home reminder strips
+- Typed daily-log templates with weekday defaults, snapshot history, autosave, and privacy
+- Profile-local wall times and an RFC 5545-shaped recurrence subset designed for future calendar adapters
+- Read-only Google Calendar and Microsoft Outlook connections with multiple accounts, privacy controls, and manual bounded refresh
+
 ### Journal
 
 - Markdown-powered journal entries with live preview
@@ -145,6 +154,14 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key-here
 # Application URLs
 # Production URL for OAuth redirects
 NEXT_PUBLIC_SITE_URL=http://localhost:3000
+
+# Optional read-only Planner calendar connections
+CALENDAR_TOKEN_ENCRYPTION_KEY=base64-encoded-32-byte-key
+GOOGLE_CALENDAR_CLIENT_ID=
+GOOGLE_CALENDAR_CLIENT_SECRET=
+MICROSOFT_CALENDAR_CLIENT_ID=
+MICROSOFT_CALENDAR_CLIENT_SECRET=
+MICROSOFT_CALENDAR_TENANT=common
 ```
 
 ### Getting Supabase Credentials
@@ -168,6 +185,7 @@ remy-journal-tracker/
 │   │   ├── habits/            # Habit-related components
 │   │   ├── journal/           # Journal-related components
 │   │   ├── calendar/          # Calendar components
+│   │   ├── planner/           # Weekly schedule and planner workflows
 │   │   ├── stats/             # Statistics components
 │   │   └── ui/                # Shared UI components
 │   ├── actions/               # Next.js Server Actions
@@ -209,6 +227,7 @@ Detailed documentation is available in the `docs/` directory:
 - **[supabase-storage-setup.md](./docs/supabase-storage-setup.md)** - Storage bucket configuration for journal attachments
 
 - **[schema.md](./docs/schema.md)** - Database schema documentation with table definitions
+- **[calendar-integrations.md](./docs/calendar-integrations.md)** - Google Calendar and Microsoft Outlook OAuth setup
 
 ## 🔨 Development
 

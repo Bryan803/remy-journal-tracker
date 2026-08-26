@@ -7,6 +7,7 @@ import { ThemeToggle } from './ThemeToggle';
 
 const navItems = [
   { href: '/', label: 'Home', icon: HomeIcon },
+  { href: '/planner', label: 'Planner', icon: PlannerIcon },
   { href: '/habits', label: 'Habits', icon: CheckCircleIcon },
   { href: '/notes', label: 'Notes', icon: NoteIcon },
   { href: '/journal', label: 'Journal', icon: BookOpenIcon },
@@ -112,6 +113,10 @@ function HomeIcon({ className }: { className?: string }) {
       />
     </svg>
   );
+}
+
+function PlannerIcon({ className }: { className?: string }) {
+  return <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" strokeWidth={2}/><path strokeLinecap="round" strokeWidth={2} d="M8 3v4m8-4v4M3 10h18M8 14h3m2 0h3m-8 4h3m2 0h3"/></svg>;
 }
 
 function CheckCircleIcon({ className }: { className?: string }) {

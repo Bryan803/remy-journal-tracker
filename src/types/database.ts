@@ -1,3 +1,17 @@
+import type {
+  PlannerBlock,
+  PlannerBlockException,
+  PlannerCalendar,
+  PlannerDayLog,
+  PlannerEvent,
+  PlannerEventException,
+  PlannerExternalCalendar,
+  PlannerExternalConnection,
+  PlannerExternalEvent,
+  PlannerLogTemplate,
+  PlannerLogWeekdayDefault,
+} from '@/types/planner';
+
 export type HabitType = 'yes_no' | 'tracker' | 'count' | 'timed' | 'time' | 'input';
 
 export type ScheduleType = 'daily' | 'specific_days' | 'times_per_week' | 'every_x_days';
@@ -300,6 +314,72 @@ export interface Database {
         Row: PrivacySettings;
         Insert: Omit<PrivacySettings, 'updated_at'> & { updated_at?: string };
         Update: Partial<Omit<PrivacySettings, 'user_id'>>;
+      };
+      planner_calendars: {
+        Row: PlannerCalendar;
+        Insert: Omit<PlannerCalendar, 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
+        Update: Partial<Omit<PlannerCalendar, 'id' | 'user_id' | 'created_at'>>;
+        Relationships: [];
+      };
+      planner_events: {
+        Row: PlannerEvent;
+        Insert: Omit<PlannerEvent, 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
+        Update: Partial<Omit<PlannerEvent, 'id' | 'user_id' | 'created_at'>>;
+        Relationships: [];
+      };
+      planner_event_exceptions: {
+        Row: PlannerEventException;
+        Insert: Omit<PlannerEventException, 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
+        Update: Partial<Omit<PlannerEventException, 'id' | 'user_id' | 'event_id' | 'created_at'>>;
+        Relationships: [];
+      };
+      planner_blocks: {
+        Row: PlannerBlock;
+        Insert: Omit<PlannerBlock, 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
+        Update: Partial<Omit<PlannerBlock, 'id' | 'user_id' | 'created_at'>>;
+        Relationships: [];
+      };
+      planner_block_exceptions: {
+        Row: PlannerBlockException;
+        Insert: Omit<PlannerBlockException, 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
+        Update: Partial<Omit<PlannerBlockException, 'id' | 'user_id' | 'block_id' | 'created_at'>>;
+        Relationships: [];
+      };
+      planner_log_templates: {
+        Row: PlannerLogTemplate;
+        Insert: Omit<PlannerLogTemplate, 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
+        Update: Partial<Omit<PlannerLogTemplate, 'id' | 'user_id' | 'created_at'>>;
+        Relationships: [];
+      };
+      planner_log_weekday_defaults: {
+        Row: PlannerLogWeekdayDefault;
+        Insert: Omit<PlannerLogWeekdayDefault, 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
+        Update: Partial<Omit<PlannerLogWeekdayDefault, 'id' | 'user_id' | 'created_at'>>;
+        Relationships: [];
+      };
+      planner_day_logs: {
+        Row: PlannerDayLog;
+        Insert: Omit<PlannerDayLog, 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
+        Update: Partial<Omit<PlannerDayLog, 'id' | 'user_id' | 'log_date' | 'created_at'>>;
+        Relationships: [];
+      };
+      planner_external_connections: {
+        Row: PlannerExternalConnection;
+        Insert: Omit<PlannerExternalConnection, 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
+        Update: Partial<Omit<PlannerExternalConnection, 'id' | 'user_id' | 'created_at'>>;
+        Relationships: [];
+      };
+      planner_external_calendars: {
+        Row: PlannerExternalCalendar;
+        Insert: Omit<PlannerExternalCalendar, 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
+        Update: Partial<Omit<PlannerExternalCalendar, 'id' | 'user_id' | 'connection_id' | 'created_at'>>;
+        Relationships: [];
+      };
+      planner_external_events: {
+        Row: PlannerExternalEvent;
+        Insert: Omit<PlannerExternalEvent, 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
+        Update: Partial<Omit<PlannerExternalEvent, 'id' | 'user_id' | 'connection_id' | 'external_calendar_id' | 'created_at'>>;
+        Relationships: [];
       };
     };
     Enums: {
