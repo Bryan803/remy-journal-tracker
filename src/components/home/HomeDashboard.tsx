@@ -12,6 +12,7 @@ import { isHabitCompletionComplete } from '@/lib/habits/status';
 import { formatCalendarDateKey } from '@/lib/calendar-date';
 import type { CalendarRangeData } from '@/lib/calendar-range';
 import type { Category, DayTask, Habit, HabitCompletion, Note, Quote } from '@/types/database';
+import type { PlannerReminderCue } from '@/types/planner';
 
 type HabitWithCategory = Habit & { categories?: Category | null };
 
@@ -27,6 +28,7 @@ interface HomeDashboardProps {
   todayKey: string;
   timeZone: string;
   quote?: Pick<Quote, 'excerpt' | 'author' | 'source'> | null;
+  plannerCues?: PlannerReminderCue[];
 }
 
 export function HomeDashboard({
@@ -40,6 +42,7 @@ export function HomeDashboard({
   todayKey,
   timeZone,
   quote,
+  plannerCues = [],
 }: HomeDashboardProps) {
   const [completions, setCompletions] = useState(initialCompletions);
   const [homeDayTasks, setHomeDayTasks] = useState(dayTasks);
@@ -101,6 +104,8 @@ export function HomeDashboard({
         </div>
         <HomeQuote quote={quote} />
       </section>
+
+      {plannerCues.length > 0 && <section aria-labelledby="planner-reminders-heading" className="mt-4 rounded-2xl border border-[#d9c9a6] bg-[#fbf6ed] p-4 text-[#3f493f] shadow-[0_8px_22px_rgb(80_65_38_/_0.06)] dark:border-[#594d33] dark:bg-[#332f23] dark:text-[#edf2ec]"><div className="flex items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#806d49] dark:text-[#d9c48b]">Reminder window</p><h2 id="planner-reminders-heading" className="mt-1 text-sm font-semibold">Coming up in your planner</h2></div><Link href={`/planner?date=${activeDate}&orientation=vertical`} className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--primary)]">Open planner <span aria-hidden="true">→</span></Link></div><div className="mt-3 flex gap-2 overflow-x-auto pb-1">{plannerCues.map((cue) => <Link key={cue.occurrenceKey} href={cue.href} className="flex min-w-[13rem] items-start gap-2 rounded-xl border border-[#e4d8bf] bg-[#fffdf9] p-3 text-[#29342d] dark:border-[#514832] dark:bg-[#29291f] dark:text-[#edf2ec]"><BellCueIcon /><span><span className="block text-sm font-semibold">{cue.title}</span><span className="mt-1 block text-xs text-[var(--muted-foreground)]">{cue.startsAtLabel} · {cue.kind}</span></span></Link>)}</div></section>}
 
       <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(20rem,0.9fr)]">
         <Card padding="lg" className="overflow-hidden">
@@ -226,4 +231,8 @@ function BookIcon({ className }: { className?: string }) {
       />
     </svg>
   );
+}
+
+function BellCueIcon() {
+  return <svg className="mt-0.5 h-4 w-4 shrink-0 text-[#806d49] dark:text-[#d9c48b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 0 0-12 0v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0a3 3 0 0 1-6 0" /></svg>;
 }

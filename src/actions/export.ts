@@ -37,6 +37,54 @@ interface JournalExportData {
   updated_at: string;
 }
 
+export interface PlannerExportData {
+  version: 2;
+  exported_at: string;
+  calendars: unknown[];
+  events: unknown[];
+  event_exceptions: unknown[];
+  blocks: unknown[];
+  block_exceptions: unknown[];
+  log_templates: unknown[];
+  log_weekday_defaults: unknown[];
+  day_logs: unknown[];
+  external_connections: unknown[];
+  external_calendars: unknown[];
+  external_events: unknown[];
+}
+
+/** Owner-scoped Planner JSON backup. IDs are retained so relationships remain reconstructable. */
+export async function exportPlanner(): Promise<ExportResult<PlannerExportData>> {
+  const supabase = await createClient();
+  const { data: claims, error: authError } = await supabase.auth.getClaims();
+  const userId = claims?.claims.sub;
+  if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
+  const tableNames = [
+    'planner_calendars', 'planner_events', 'planner_event_exceptions', 'planner_blocks',
+    'planner_block_exceptions', 'planner_log_templates', 'planner_log_weekday_defaults', 'planner_day_logs',
+  ] as const;
+  const [results, externalConnections, externalCalendars, externalEvents] = await Promise.all([
+    Promise.all(tableNames.map((table) => supabase.from(table).select('*').eq('user_id', userId))),
+    supabase.from('planner_external_connections').select('id,user_id,provider,provider_account_id,account_email,account_name,scopes,status,last_sync_at,last_error,created_at,updated_at').eq('user_id', userId),
+    supabase.from('planner_external_calendars').select('*').eq('user_id', userId),
+    supabase.from('planner_external_events').select('*').eq('user_id', userId),
+  ]);
+  const error = results.find((result) => result.error)?.error ?? externalConnections.error ?? externalCalendars.error ?? externalEvents.error;
+  if (error) return { data: null, error };
+  return {
+    data: {
+      version: 2,
+      exported_at: new Date().toISOString(),
+      calendars: results[0].data ?? [], events: results[1].data ?? [], event_exceptions: results[2].data ?? [],
+      blocks: results[3].data ?? [], block_exceptions: results[4].data ?? [], log_templates: results[5].data ?? [],
+      log_weekday_defaults: results[6].data ?? [], day_logs: results[7].data ?? [],
+      external_connections: externalConnections.data ?? [], external_calendars: externalCalendars.data ?? [],
+      external_events: externalEvents.data ?? [],
+    },
+    error: null,
+  };
+}
+
 /**
  * Export all user habits as JSON
  * Includes habit details, categories, and schedule configuration

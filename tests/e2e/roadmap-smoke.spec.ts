@@ -143,6 +143,75 @@ test.describe('Roadmap visual smoke checks', () => {
       }
     }
   });
+
+  test('renders Planner V1 in both orientations across responsive widths', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto('/planner');
+    await expect(page.getByRole('heading', { name: 'Make space for the whole day' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Weekly schedule, vertical time axis' })).toBeVisible();
+    await expect(page.getByLabel('All-day events', { exact: true }).getByText('All day', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /vertical/i, exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Add event' }).click();
+    const eventDialog = page.getByRole('dialog', { name: 'New event' });
+    await expect(eventDialog.getByLabel('Title')).toBeVisible();
+    await expect(eventDialog.getByLabel('Start time')).toBeVisible();
+    await eventDialog.getByLabel('Repeat').selectOption('WEEKLY');
+    await expect(eventDialog.getByRole('group', { name: 'Recurrence' })).toBeVisible();
+    await eventDialog.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'Manage' }).click();
+    const calendarsDialog = page.getByRole('dialog', { name: 'Calendars' });
+    await expect(calendarsDialog.getByRole('button', { name: 'Edit' })).toBeVisible();
+    await expect(calendarsDialog.getByRole('button', { name: 'Create calendar' })).toBeVisible();
+    await calendarsDialog.getByRole('button', { name: 'Done' }).click();
+    await page.getByRole('button', { name: /horizontal/i, exact: true }).click();
+    await expect(page).toHaveURL(/orientation=horizontal/);
+    await expect(page.getByRole('region', { name: 'Weekly schedule, horizontal time axis' })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('planner-horizontal-desktop.png') });
+
+    for (const viewport of [
+      { name: 'phone-375', width: 375, height: 812 },
+      { name: 'phone-390', width: 390, height: 844 },
+      { name: 'tablet-portrait', width: 768, height: 1024 },
+      { name: 'tablet-landscape', width: 1024, height: 768 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto('/planner?orientation=vertical');
+      await expect(page.getByRole('heading', { name: 'Make space for the whole day' })).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      if (viewport.width < 768) {
+        await expect(page.getByLabel(/All-day events for/)).toBeVisible();
+      }
+      if (viewport.width === 1024) {
+        await expect(page.getByRole('row').getByRole('button', { name: /Sun 30/ })).toBeVisible();
+      }
+      if (viewport.width < 1024) {
+        await page.getByRole('button', { name: 'Day log' }).click();
+        await expect(page.getByRole('dialog', { name: 'Daily log' })).toBeVisible();
+        await page.getByRole('button', { name: 'Close modal' }).click();
+      }
+      await page.screenshot({ path: testInfo.outputPath(`planner-${viewport.name}.png`) });
+    }
+
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/planner?orientation=horizontal');
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    await expectNoHorizontalOverflow(page);
+    await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
+    await expectNoHorizontalOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath('planner-dark-reduced-motion.png') });
+
+    await page.goto('/settings/planner');
+    await expect(page.getByRole('heading', { name: 'Connected accounts' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Google Calendar' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Microsoft Outlook' })).toBeVisible();
+    await expect(page.getByText('Setup required')).toHaveCount(2);
+    await expect(page.getByRole('link', { name: /Connect Google Calendar/ })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Daily-log templates' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Weekday defaults' })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath('planner-integrations-settings.png'), fullPage: true });
+  });
 });
 
 async function expectNoHorizontalOverflow(page: Page) {

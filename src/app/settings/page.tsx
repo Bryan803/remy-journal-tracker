@@ -40,6 +40,13 @@ export default async function SettingsPage() {
           icon={<TagIcon className="h-5 w-5" />}
         />
         <SettingsLink
+          href="/settings/planner"
+          title="Planner & daily logs"
+          description="Customize daily-log fields and weekday defaults"
+          tone="sage"
+          icon={<CalendarPlannerIcon className="h-5 w-5" />}
+        />
+        <SettingsLink
           href="/settings/journal-templates"
           title="Journal templates"
           description="Create reusable prompts and choose a default"
@@ -212,4 +219,8 @@ function ThemeIcon({ className }: { className?: string }) {
 
 function QuoteIcon({ className }: { className?: string }) {
   return <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 17h4V9H5v4h2v4Zm10 0h4V9h-6v4h2v4Z" /></svg>;
+}
+
+function CalendarPlannerIcon({ className }: { className?: string }) {
+  return <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" strokeWidth="2"/><path strokeLinecap="round" strokeWidth="2" d="M8 3v4m8-4v4M3 10h18m-9 3v5m-2.5-2.5h5"/></svg>;
 }
