@@ -83,7 +83,11 @@ describe('habit completion controls', () => {
       screen.getByRole('button', { name: 'Increase count (hold for +5)' })
     );
 
-    await waitFor(() => expect(within(card).getByText('0')).toBeVisible());
+    await waitFor(() =>
+      expect(
+        within(card).getByRole('spinbutton', { name: 'Current count habit value' })
+      ).toHaveValue(0)
+    );
     expect(
       screen.getByRole('button', { name: 'Increase count (hold for +5)' })
     ).toBeEnabled();

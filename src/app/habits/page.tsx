@@ -16,10 +16,9 @@ export default async function HabitsPage({ searchParams }: { searchParams: Promi
   const userId = claimsData?.claims.sub;
   if (!userId) redirect('/login');
 
-  const [categoriesResult, countRowsResult, profileResult] = await Promise.all([
+  const [categoriesResult, countRowsResult] = await Promise.all([
     supabase.from('categories').select('*').eq('user_id', userId).order('name'),
     supabase.from('habits').select('id, category_id').eq('user_id', userId).eq('is_active', true).eq('is_private', false),
-    supabase.from('profiles').select('timezone').eq('id', userId).maybeSingle(),
   ]);
   const categories = (categoriesResult.data ?? []) as Category[];
   const countRows = (countRowsResult.data ?? []) as Array<Pick<Habit, 'id' | 'category_id'>>;
@@ -40,7 +39,12 @@ export default async function HabitsPage({ searchParams }: { searchParams: Promi
   if (selectedCategory === 'uncategorized') habitsQuery = habitsQuery.is('category_id', null);
   else if (selectedCategory !== 'all') habitsQuery = habitsQuery.eq('category_id', selectedCategory);
 
-  const timeZone = (profileResult.data as Pick<Profile, 'timezone'> | null)?.timezone ?? 'UTC';
+  const { data: profileData } = await supabase
+    .from('profiles')
+    .select('timezone')
+    .eq('id', userId)
+    .maybeSingle();
+  const timeZone = (profileData as Pick<Profile, 'timezone'> | null)?.timezone ?? 'UTC';
   const today = dateKeyFromDate(new Date(), timeZone);
   const [habitsResult, completionsResult] = await Promise.all([
     habitsQuery.order('created_at', { ascending: false }).range(from, from + PAGE_SIZE),

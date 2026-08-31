@@ -1,16 +1,33 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { SignOutButton } from '@/components/settings/SignOutButton';
 import { PrivacySettings } from '@/components/settings/PrivacySettings';
-import { getPrivacySettings } from '@/actions/privacy';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { CalendarThresholdSetting } from '@/components/settings/CalendarThresholdSetting';
-import { getCalendarFailureThreshold } from '@/actions/preferences';
+import { createClient } from '@/lib/supabase/server';
+import type { PrivacySettings as PrivacySettingsRow, Profile } from '@/types/database';
 
 export default async function SettingsPage() {
-  const [privacy, calendarThreshold] = await Promise.all([
-    getPrivacySettings(),
-    getCalendarFailureThreshold(),
+  const supabase = await createClient();
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const userId = claimsData?.claims.sub;
+  if (!userId) redirect('/login');
+
+  const [privacyResult, profileResult] = await Promise.all([
+    supabase
+      .from('privacy_settings')
+      .select('pin_hash, unlock_duration_minutes')
+      .eq('user_id', userId)
+      .maybeSingle(),
+    supabase
+      .from('profiles')
+      .select('calendar_failure_threshold')
+      .eq('id', userId)
+      .maybeSingle(),
   ]);
+  const privacy = privacyResult.data as Pick<PrivacySettingsRow, 'pin_hash' | 'unlock_duration_minutes'> | null;
+  const profile = profileResult.data as Pick<Profile, 'calendar_failure_threshold'> | null;
+
   return (
     <div className="mx-auto max-w-3xl px-1 py-3 sm:px-2 sm:py-6">
       <div className="mb-8">
@@ -31,7 +48,7 @@ export default async function SettingsPage() {
           </div>
           <ThemeToggle />
         </section>
-        <CalendarThresholdSetting initialThreshold={calendarThreshold.data} />
+        <CalendarThresholdSetting initialThreshold={profile?.calendar_failure_threshold ?? 65} />
         <SettingsLink
           href="/settings/categories"
           title="Categories"
@@ -81,7 +98,7 @@ export default async function SettingsPage() {
           icon={<BellIcon className="h-5 w-5" />}
         />
       </div>
-      <PrivacySettings hasPin={privacy.data?.hasPin ?? false} duration={privacy.data?.duration ?? 15} />
+      <PrivacySettings hasPin={Boolean(privacy?.pin_hash)} duration={privacy?.unlock_duration_minutes ?? 15} />
     </div>
   );
 }

@@ -2,7 +2,6 @@ import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { isPrivacyUnlocked } from '@/lib/privacy';
-import { getPrivacySettings } from '@/actions/privacy';
 import { PrivacySettings } from '@/components/settings/PrivacySettings';
 import {
   PrivateItems,
@@ -10,17 +9,27 @@ import {
   type PrivateJournalItem,
   type PrivateNoteItem,
 } from '@/components/private/PrivateItems';
+import type { PrivacySettings as PrivacySettingsRow } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
 export default async function PrivatePage() {
   const supabase = await createClient();
   const { data: claims } = await supabase.auth.getClaims();
-  if (!claims?.claims.sub) redirect('/login');
+  const userId = claims?.claims.sub;
+  if (!userId) redirect('/login');
 
-  const settings = await getPrivacySettings();
-  const hasPin = settings.data?.hasPin ?? false;
-  const unlocked = hasPin && await isPrivacyUnlocked();
+  const [settingsResult, unlockCookieIsValid] = await Promise.all([
+    supabase
+      .from('privacy_settings')
+      .select('pin_hash, unlock_duration_minutes')
+      .eq('user_id', userId)
+      .maybeSingle(),
+    isPrivacyUnlocked(),
+  ]);
+  const settings = settingsResult.data as Pick<PrivacySettingsRow, 'pin_hash' | 'unlock_duration_minutes'> | null;
+  const hasPin = Boolean(settings?.pin_hash);
+  const unlocked = hasPin && unlockCookieIsValid;
 
   if (!unlocked) {
     return (
@@ -34,7 +43,7 @@ export default async function PrivatePage() {
         </p>
         <PrivacySettings
           hasPin={hasPin}
-          duration={settings.data?.duration ?? 15}
+          duration={settings?.unlock_duration_minutes ?? 15}
         />
       </div>
     );

@@ -21,6 +21,7 @@ export function CountHabit({
   const [optimisticValue, setOptimisticValue] = useState(
     completion?.value ?? 0
   );
+  const [draftValue, setDraftValue] = useState(String(completion?.value ?? 0));
   const [isPending, setIsPending] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const confirmedValue = useRef(completion?.value ?? 0);
@@ -28,6 +29,7 @@ export function CountHabit({
   const saving = useRef(false);
   const failedValue = useRef<number | null>(null);
   const longPressTimer = useRef<NodeJS.Timeout | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const currentValue = optimisticValue;
   const targetValue = habit.target_value ?? 1;
   const isCompleted = currentValue >= targetValue;
@@ -39,7 +41,14 @@ export function CountHabit({
     confirmedValue.current = next;
     desiredValue.current = next;
     setOptimisticValue(next);
+    setDraftValue(String(next));
   }, [completion]);
+
+  useEffect(() => {
+    if (document.activeElement !== inputRef.current) {
+      setDraftValue(String(optimisticValue));
+    }
+  }, [optimisticValue]);
 
   const flush = async () => {
     if (saving.current) return;
@@ -70,19 +79,35 @@ export function CountHabit({
   };
 
   const updateValue = (newValue: number) => {
-    const clampedValue = Math.max(0, newValue);
+    const clampedValue = Math.max(0, Math.round(newValue));
     desiredValue.current = clampedValue;
     setOptimisticValue(clampedValue);
+    setDraftValue(String(clampedValue));
     setSaveError(false);
     void flush();
   };
 
-  const handleIncrement = () => updateValue(currentValue + 1);
-  const handleDecrement = () => updateValue(currentValue - 1);
+  const commitTypedValue = () => {
+    const parsedValue = Number(draftValue);
+    if (draftValue.trim() === '' || !Number.isFinite(parsedValue)) {
+      setDraftValue(String(desiredValue.current));
+      return;
+    }
+
+    const nextValue = Math.max(0, Math.round(parsedValue));
+    if (nextValue === desiredValue.current) {
+      setDraftValue(String(nextValue));
+      return;
+    }
+    updateValue(nextValue);
+  };
+
+  const handleIncrement = () => updateValue(desiredValue.current + 1);
+  const handleDecrement = () => updateValue(desiredValue.current - 1);
 
   const handleLongPressStart = () => {
     longPressTimer.current = setTimeout(() => {
-      updateValue(currentValue + 5);
+      updateValue(desiredValue.current + 5);
     }, 500);
   };
 
@@ -119,11 +144,38 @@ export function CountHabit({
               <CheckCircleIcon className="h-5 w-5 shrink-0 text-[#4f8a65] dark:text-[#9bc7a9]" />
             )}
           </div>
-          <div className="flex items-center gap-2 mt-1">
-            <span className="text-lg font-semibold text-[var(--card-foreground)]">
-              {currentValue}
-            </span>
-            <span className="text-[var(--muted-foreground)]">
+          <div className="mt-2 flex flex-wrap items-end gap-x-2 gap-y-1">
+            <label className="grid gap-1" htmlFor={`count-value-${habit.id}`}>
+              <span className="text-xs font-medium text-[var(--muted-foreground)]">
+                Current
+              </span>
+              <input
+                ref={inputRef}
+                id={`count-value-${habit.id}`}
+                type="number"
+                inputMode="numeric"
+                min="0"
+                step="1"
+                value={draftValue}
+                onChange={(event) => setDraftValue(event.target.value)}
+                onBlur={commitTypedValue}
+                onFocus={(event) => event.currentTarget.select()}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.currentTarget.blur();
+                  if (event.key === 'Escape') {
+                    setDraftValue(String(desiredValue.current));
+                    event.currentTarget.blur();
+                  }
+                }}
+                aria-label={`Current ${habit.name} value`}
+                aria-describedby={`count-target-${habit.id}`}
+                className="h-11 w-24 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-center text-lg font-semibold tabular-nums text-[var(--card-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+              />
+            </label>
+            <span
+              id={`count-target-${habit.id}`}
+              className="pb-2.5 text-[var(--muted-foreground)]"
+            >
               / {targetValue} {habit.target_unit ?? ''}
             </span>
           </div>

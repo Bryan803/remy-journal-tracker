@@ -2,8 +2,23 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import SettingsPage from '@/app/settings/page';
 
-vi.mock('@/actions/privacy', () => ({
-  getPrivacySettings: async () => ({ data: { hasPin: false, duration: 15 } }),
+vi.mock('@/lib/supabase/server', () => ({
+  createClient: async () => ({
+    auth: {
+      getClaims: async () => ({ data: { claims: { sub: 'user-1' } } }),
+    },
+    from: (table: string) => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: table === 'privacy_settings'
+              ? { pin_hash: null, unlock_duration_minutes: 15 }
+              : { calendar_failure_threshold: 65 },
+          }),
+        }),
+      }),
+    }),
+  }),
 }));
 
 vi.mock('@/actions/preferences', () => ({
@@ -13,6 +28,7 @@ vi.mock('@/actions/preferences', () => ({
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
+  redirect: vi.fn(),
 }));
 
 describe('SettingsPage', () => {

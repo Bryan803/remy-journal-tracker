@@ -47,14 +47,16 @@ test.describe('Authenticated journeys', () => {
     });
     await performServerAction(page, () => increaseCount.click());
     await page.reload();
-    await expect(countCard).toContainText('1');
-    await increaseCount.evaluate((element) =>
-      element.scrollIntoView({ block: 'center' })
-    );
-    await increaseCount.focus();
-    await performServerAction(page, () => page.keyboard.press('Enter'));
+    const countInput = countCard.getByRole('spinbutton', {
+      name: `Current ${countName} value`,
+    });
+    await expect(countInput).toHaveValue('1');
+    await countInput.fill('2');
+    await performServerAction(page, () => countInput.press('Enter'));
     await page.reload();
-    await expect(page.locator('[data-testid^="habit-count-"]')).toContainText('2');
+    await expect(page.getByRole('spinbutton', {
+      name: `Current ${countName} value`,
+    })).toHaveValue('2');
 
     const timedName = `${prefix} timed`;
     await createHabit(page, timedName, 'Timed', { target: '1' });
