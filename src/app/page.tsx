@@ -1,9 +1,9 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
-import { loadCalendarRange } from '@/actions/calendar';
 import { loadUpcomingPlannerReminderCues } from '@/actions/planner';
 import { HomeDashboard } from '@/components/home/HomeDashboard';
 import { dateKeyFromDate } from '@/lib/calendar-date';
+import { loadCalendarRangeForUser } from '@/lib/calendar-loader';
 import { getCalendarVisibleRange, parseCalendarUrlState } from '@/lib/calendar-view';
 import { pickRandomItem } from '@/lib/quotes';
 import type { Note, Profile, Quote } from '@/types/database';
@@ -19,32 +19,35 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ v
     redirect('/login');
   }
 
-  const { data: profileData } = await supabase
-    .from('profiles')
-    .select('timezone, calendar_failure_threshold')
-    .eq('id', userId)
-    .maybeSingle();
+  const [profileResult, urlState] = await Promise.all([
+    supabase
+      .from('profiles')
+      .select('timezone, calendar_failure_threshold')
+      .eq('id', userId)
+      .maybeSingle(),
+    searchParams,
+  ]);
+  const profileData = profileResult.data;
   const profile = profileData as Pick<Profile, 'timezone' | 'calendar_failure_threshold'> | null;
   const timeZone = profile?.timezone ?? 'UTC';
   const todayKey = dateKeyFromDate(new Date(), timeZone);
-  const urlState = await searchParams;
   const calendarState = parseCalendarUrlState(urlState.view, urlState.date, todayKey);
   const selectedDateKey = calendarState.dateKey;
   const calendarRange = getCalendarVisibleRange(calendarState.dateKey, calendarState.view);
 
   const remindersQuery = supabase.from('notes').select('*').eq('user_id', userId).eq('type', 'reminder').eq('is_completed', false).eq('is_private', false);
 
-  const [initialCalendarRange, journalResult, notesResult, quotesResult, plannerCues] = await Promise.all([
-    loadCalendarRange(calendarRange.startDateKey, calendarRange.endDateKey, {
-      timeZone,
-      failureThreshold: profile?.calendar_failure_threshold ?? 65,
+  const [initialCalendarRange, notesResult, quotesResult, plannerCues] = await Promise.all([
+    loadCalendarRangeForUser({
+      supabase,
+      userId,
+      startDateKey: calendarRange.startDateKey,
+      endDateKey: calendarRange.endDateKey,
+      profileOverride: {
+        timeZone,
+        failureThreshold: profile?.calendar_failure_threshold ?? 65,
+      },
     }),
-    supabase
-      .from('journal_entries')
-      .select('id')
-      .eq('user_id', userId)
-      .eq('entry_date', selectedDateKey)
-      .maybeSingle(),
     remindersQuery.order('reminder_at'),
     supabase.from('quotes').select('*').eq('user_id', userId).eq('is_enabled', true),
     loadUpcomingPlannerReminderCues(),
@@ -61,7 +64,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ v
       habits={initialCalendarRange.habits}
       initialCompletions={initialCalendarRange.completions}
       initialCalendarRange={initialCalendarRange}
-      hasJournalEntry={Boolean(journalResult.data)}
+      hasJournalEntry={Boolean(initialCalendarRange.signalsByDate[selectedDateKey]?.hasJournal)}
       reminders={(notesResult.data ?? []) as Note[]}
       dayTasks={selectedDayTasks}
       dateKey={selectedDateKey}

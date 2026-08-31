@@ -110,26 +110,17 @@ export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, r
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey, reloadAttempt, visibleRange.endDateKey, visibleRange.startDateKey, visibleRangeKey]);
 
-  useEffect(() => {
-    if (!hasVisibleData || refreshKey !== loadedRefreshKey.current) return;
-    const idle = window.requestIdleCallback?.bind(window) ?? ((callback: IdleRequestCallback) => window.setTimeout(callback, 1));
-    const cancelIdle = window.cancelIdleCallback?.bind(window) ?? window.clearTimeout;
-    const handle = idle(() => {
-      for (const direction of [-1, 1] as const) {
-        const adjacentDate = stepCalendarDate(selectedDate, view, direction);
-        const adjacent = getCalendarVisibleRange(adjacentDate, view);
-        if (cache.current.some((item) => containsRange(item, adjacent.startDateKey, adjacent.endDateKey))) continue;
-        const key = `${adjacent.startDateKey}:${adjacent.endDateKey}:${refreshKey}`;
-        if (inFlight.current.has(key)) continue;
-        const request = loadCalendarRange(adjacent.startDateKey, adjacent.endDateKey);
-        inFlight.current.set(key, request);
-        void request.then((next) => {
-          cache.current = [next, ...cache.current.filter((item) => !(item.startDateKey === next.startDateKey && item.endDateKey === next.endDateKey))];
-        }).catch(() => undefined).finally(() => inFlight.current.delete(key));
-      }
-    });
-    return () => cancelIdle(handle);
-  }, [hasVisibleData, refreshKey, selectedDate, view]);
+  const prefetchRange = (dateKey: string, nextView = view) => {
+    const adjacent = getCalendarVisibleRange(dateKey, nextView);
+    if (cache.current.some((item) => containsRange(item, adjacent.startDateKey, adjacent.endDateKey))) return;
+    const key = `${adjacent.startDateKey}:${adjacent.endDateKey}:${refreshKey}`;
+    if (inFlight.current.has(key)) return;
+    const request = loadCalendarRange(adjacent.startDateKey, adjacent.endDateKey);
+    inFlight.current.set(key, request);
+    void request.then((next) => {
+      cache.current = [next, ...cache.current.filter((item) => !(item.startDateKey === next.startDateKey && item.endDateKey === next.endDateKey))];
+    }).catch(() => undefined).finally(() => inFlight.current.delete(key));
+  };
 
   const completions = useMemo(() => {
     const updates = completionUpdates.filter((completion) => completion.completed_date >= rangeData.startDateKey && completion.completed_date <= rangeData.endDateKey);
@@ -195,9 +186,9 @@ export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, r
           ))}
         </div>
         <div className="flex items-center gap-1" aria-label={`${view} navigation`}>
-          <button type="button" aria-label={`Previous ${view}`} onClick={() => changeState(stepCalendarDate(selectedDate, view, -1))} className="interaction-target h-11 w-11 rounded-xl text-xl">‹</button>
+          <button type="button" aria-label={`Previous ${view}`} onPointerEnter={() => prefetchRange(stepCalendarDate(selectedDate, view, -1))} onFocus={() => prefetchRange(stepCalendarDate(selectedDate, view, -1))} onClick={() => changeState(stepCalendarDate(selectedDate, view, -1))} className="interaction-target h-11 w-11 rounded-xl text-xl">‹</button>
           <Link data-testid="calendar-navigation-label" href={`/day/${selectedDate}`} className="interaction-target inline-flex min-h-11 min-w-32 items-center justify-center rounded-xl px-2 text-center text-sm font-semibold">{navigationLabel}</Link>
-          <button type="button" aria-label={`Next ${view}`} onClick={() => changeState(stepCalendarDate(selectedDate, view, 1))} className="interaction-target h-11 w-11 rounded-xl text-xl">›</button>
+          <button type="button" aria-label={`Next ${view}`} onPointerEnter={() => prefetchRange(stepCalendarDate(selectedDate, view, 1))} onFocus={() => prefetchRange(stepCalendarDate(selectedDate, view, 1))} onClick={() => changeState(stepCalendarDate(selectedDate, view, 1))} className="interaction-target h-11 w-11 rounded-xl text-xl">›</button>
         </div>
       </div>
 

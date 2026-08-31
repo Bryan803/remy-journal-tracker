@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HabitCalendar } from '@/components/calendar/HabitCalendar';
+import { loadCalendarRange } from '@/actions/calendar';
 import type { CalendarRangeData } from '@/lib/calendar-range';
 
 let query = 'view=month&date=2026-08-19';
@@ -23,6 +24,18 @@ describe('HabitCalendar URL interactions', () => {
   beforeEach(() => {
     query = 'view=month&date=2026-08-19';
     window.history.replaceState(null, '', `/?${query}`);
+    vi.mocked(loadCalendarRange).mockReset();
+    vi.mocked(loadCalendarRange).mockResolvedValue(monthRange);
+  });
+
+  it('prefetches an adjacent range only after navigation intent', () => {
+    render(<HabitCalendar initialRangeData={monthRange} todayKey="2026-08-19" completionUpdates={[]} />);
+
+    expect(loadCalendarRange).not.toHaveBeenCalled();
+    fireEvent.pointerEnter(screen.getByRole('button', { name: 'Previous month' }));
+
+    expect(loadCalendarRange).toHaveBeenCalledTimes(1);
+    expect(loadCalendarRange).toHaveBeenCalledWith('2026-06-29', '2026-08-02');
   });
 
   it('writes view and date changes to the URL with keyboard-accessible controls', () => {

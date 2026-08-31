@@ -19,10 +19,28 @@ describe('non-blocking optimistic controls', () => {
     render(<CountHabit habit={base} completion={null} dateKey="2026-08-19" />);
     const button = screen.getByRole('button', { name: 'Increase count (hold for +5)' });
     for (let index = 0; index < 10; index += 1) fireEvent.click(button);
-    expect(within(screen.getByTestId('habit-count-habit')).getByText('10')).toBeVisible();
+    expect(within(screen.getByTestId('habit-count-habit')).getByLabelText('Current Habit value')).toHaveValue(10);
     expect(button).toBeEnabled();
     release({ data: saved(1), error: null });
     await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ value: 10 })));
+  });
+
+  it('accepts a typed count and saves it when the field is committed', async () => {
+    save.mockReset();
+    save.mockResolvedValue({ data: { ...saved(2500), completed: true }, error: null });
+    render(<CountHabit habit={{ ...base, name: 'Water Intake', target_value: 2500, target_unit: 'mL' }} completion={null} dateKey="2026-08-19" />);
+
+    const input = screen.getByRole('spinbutton', { name: 'Current Water Intake value' });
+    fireEvent.change(input, { target: { value: '2500' } });
+    fireEvent.blur(input);
+
+    expect(input).toHaveValue(2500);
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      habitId: 'habit',
+      dateKey: '2026-08-19',
+      completed: true,
+      value: 2500,
+    }));
   });
 
   it('treats the negative tracker response as an explicit logged answer', async () => {
