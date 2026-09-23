@@ -4,7 +4,6 @@ import { createClient } from '@/lib/supabase/server';
 import { getHabitById } from '@/actions/habits';
 import { calculateHabitStats } from '@/lib/stats';
 import { addCalendarDays, dateKeyFromDate } from '@/lib/calendar-date';
-import { isHabitCompletionComplete } from '@/lib/habits/status';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 import { getWeeklyQuotaProgress } from '@/lib/habits/scheduling';
 import { DeleteHabitButton, HabitTodayProgress } from '@/components/habits';
@@ -55,10 +54,6 @@ export default async function HabitDetailPage({ params }: PageProps) {
   const stats = calculateHabitStats(habitData, completions, startDateKey, endDateKey, timeZone);
   const weeklyQuota = getWeeklyQuotaProgress(habitData, completions, endDateKey, timeZone);
 
-  const last30DaysCompletions = completions
-    .filter((completion) => isHabitCompletionComplete(habitData, completion))
-    .sort((a, b) => b.completed_date.localeCompare(a.completed_date))
-    .slice(0, 30);
   const todayCompletion =
     completions.find(
       (completion) => completion.completed_date === endDateKey
@@ -93,22 +88,26 @@ export default async function HabitDetailPage({ params }: PageProps) {
             {getHabitTypeLabel(habitData.type)}
           </span>
         </div>
-        <h1 className="text-3xl font-semibold text-[var(--card-foreground)]">
-          {habitData.name}
-        </h1>
-        {habitData.description && (
-          <p className="mt-2 max-w-2xl leading-6 text-[var(--muted-foreground)]">
-            {habitData.description}
-          </p>
-        )}
-        <div className="mt-5 flex flex-col gap-2 sm:flex-row">
-          <Link
-            href={`/habits/${habitData.id}/edit`}
-            className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[var(--secondary)] px-4 text-sm font-semibold text-[var(--foreground)] transition-colors hover:bg-[#e1dacd] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-          >
-            Edit habit
-          </Link>
-          <DeleteHabitButton habitId={habitData.id} habitName={habitData.name} />
+        <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+          <div className="min-w-0">
+            <h1 className="text-3xl font-semibold text-[var(--card-foreground)]">
+              {habitData.name}
+            </h1>
+            {habitData.description && (
+              <p className="mt-2 max-w-2xl leading-6 text-[var(--muted-foreground)]">
+                {habitData.description}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2 sm:justify-end">
+            <Link
+              href={`/habits/${habitData.id}/edit`}
+              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[var(--secondary)] px-4 text-sm font-semibold text-[var(--foreground)] transition-colors hover:bg-[#e1dacd] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            >
+              Edit habit
+            </Link>
+            <DeleteHabitButton habitId={habitData.id} habitName={habitData.name} />
+          </div>
         </div>
       </section>
 
@@ -188,60 +187,12 @@ export default async function HabitDetailPage({ params }: PageProps) {
 
       <section className="rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
         <p className="text-sm font-medium text-[var(--accent)]">History</p>
-        <h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">
-          Recent Completions
-        </h2>
-        {last30DaysCompletions.length === 0 ? (
-          <p className="py-6 text-center text-sm text-[var(--muted-foreground)]">
-            No completions yet
-          </p>
-        ) : (
-            <div className="mt-4 divide-y divide-[var(--border)]">
-            {last30DaysCompletions.map((completion) => (
-              <div
-                key={completion.id}
-                className="flex min-h-16 items-center justify-between gap-3 py-3"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e5f0e8] text-[#477760] dark:bg-[#335544] dark:text-[#c7e4d1]">
-                    <CheckIcon className="h-4 w-4" />
-                  </div>
-                  <span className="text-sm font-medium text-[var(--card-foreground)]">
-                    {formatDateKey(completion.completed_date)}
-                  </span>
-                </div>
-                {completion.value !== null && (
-                  <span className="shrink-0 font-medium text-[var(--card-foreground)]">
-                    {completion.value} {habitData.target_unit || ''}
-                  </span>
-                )}
-                {completion.completed_time && (
-                  <span className="shrink-0 text-sm font-semibold tabular-nums text-[#477760] dark:text-[#b8d8c1]">
-                    {completion.completed_time.slice(0, 5)}
-                  </span>
-                )}
-                {completion.input_text && (
-                  <span className="max-w-xs truncate text-sm text-[var(--muted-foreground)]">
-                    {completion.input_text}
-                  </span>
-                )}
-                {habitData.type === 'tracker' && completion.tracker_response !== null && completion.tracker_response !== undefined && <span className="shrink-0 rounded-full bg-[var(--secondary)] px-3 py-1 text-sm font-semibold">{completion.tracker_response ? habitData.tracker_positive_label || 'Yes' : habitData.tracker_negative_label || 'No'}</span>}
-              </div>
-            ))}
-          </div>
-        )}
+        <h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">Full statistics and entries</h2>
+        <p className="mt-2 text-sm leading-6 text-[var(--muted-foreground)]">Review this habit&apos;s trends, saved values, completion times, and entry notes in one place.</p>
+        <Link href={`/stats?scope=habit:${habitData.id}`} className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl bg-[var(--primary)] px-4 text-sm font-semibold text-[var(--primary-foreground)] shadow-sm hover:bg-[var(--primary-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">View habit statistics</Link>
       </section>
     </div>
   );
-}
-
-function formatDateKey(dateKey: string): string {
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'UTC',
-    weekday: 'long',
-    month: 'short',
-    day: 'numeric',
-  }).format(new Date(`${dateKey}T00:00:00.000Z`));
 }
 
 function formatTrackedValue(value: number | undefined, unit: string | null): string {
@@ -325,24 +276,6 @@ function ChevronLeftIcon({ className }: { className?: string }) {
         strokeLinejoin="round"
         strokeWidth={2}
         d="M15 19l-7-7 7-7"
-      />
-    </svg>
-  );
-}
-
-function CheckIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-        d="M5 13l4 4L19 7"
       />
     </svg>
   );

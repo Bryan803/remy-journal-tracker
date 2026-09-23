@@ -77,8 +77,14 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
     scope,
     timeZone,
   });
+  const selectedHabit = scope.kind === 'habit' ? habits.find((habit) => habit.id === scope.id) : undefined;
+  const habitEntryLog = selectedHabit ? {
+    habit: selectedHabit,
+    entries: ((await supabase.from('habit_completions').select('*').eq('habit_id', selectedHabit.id).order('completed_date', { ascending: false })).data ?? []) as HabitCompletion[],
+    timeZone,
+  } : null;
 
-  return <StatisticsDashboard model={model} habits={habits} categories={categories} privacyLocked={!includePrivate} />;
+  return <StatisticsDashboard model={model} habits={habits} categories={categories} privacyLocked={!includePrivate} habitEntryLog={habitEntryLog} />;
 }
 
 function uniqueCategories(habits: readonly StatisticsHabit[]) {
