@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DayTaskList } from '@/components/day-tasks';
-import { completeDayTaskAtTime, createDayTask, setDayTaskCompleted, updateDayTask, updateDayTaskProgress } from '@/actions/day-tasks';
+import { completeDayTaskAtTime, createDayTask, setDayTaskCompleted, updateDayTask, updateDayTaskNote, updateDayTaskProgress } from '@/actions/day-tasks';
 import type { DayTask } from '@/types/database';
 
-vi.mock('@/actions/day-tasks', () => ({ createDayTask: vi.fn(), updateDayTask: vi.fn(), updateDayTaskProgress: vi.fn(), completeDayTaskAtTime: vi.fn(), setDayTaskCompleted: vi.fn(), deleteDayTask: vi.fn() }));
+vi.mock('@/actions/day-tasks', () => ({ createDayTask: vi.fn(), updateDayTask: vi.fn(), updateDayTaskProgress: vi.fn(), updateDayTaskNote: vi.fn(), completeDayTaskAtTime: vi.fn(), setDayTaskCompleted: vi.fn(), deleteDayTask: vi.fn() }));
 
 describe('DayTaskList', () => {
   it('creates a date-specific tracking task', async () => {
@@ -92,5 +92,16 @@ describe('DayTaskList', () => {
     fireEvent.change(within(dialog).getByLabelText('Task name'), { target: { value: 'Pack travel bag' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save task' }));
     await waitFor(() => expect(updateDayTask).toHaveBeenCalledWith('future', { name: 'Pack travel bag', taskDate: '2026-08-26' }));
+  });
+
+  it('saves an optional note on the selected task entry', async () => {
+    const task: DayTask = { id: 'noted', user_id: 'user', name: 'Call Mum', task_date: '2026-08-02', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' };
+    vi.mocked(updateDayTaskNote).mockResolvedValue({ data: { ...task, note: 'Discuss travel' }, error: null } as never);
+    render(<DayTaskList initialTasks={[task]} date="2026-08-02" />);
+    fireEvent.click(screen.getByText('Add entry note'));
+    fireEvent.change(screen.getByLabelText('Note for Call Mum'), { target: { value: 'Discuss travel' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save note' }));
+    await waitFor(() => expect(updateDayTaskNote).toHaveBeenCalledWith('noted', '2026-08-02', 'Discuss travel'));
+    expect(await screen.findByText('Edit entry note')).toBeVisible();
   });
 });

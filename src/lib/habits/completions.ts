@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import type { HabitCompletion } from '@/types/database';
 import { assertDateKey, assertResultDateEditable, dateKeyFromDate } from '@/lib/calendar-date';
 import { isHabitAvailableOnDate } from '@/lib/habits/schedule-rules';
+import { normalizeEntryNote } from '@/lib/entry-notes';
 
 interface RecordCompletionParams {
   habitId: string;
@@ -59,6 +60,31 @@ export async function recordCompletion(params: RecordCompletionParams) {
     .single();
 
   return { data, error };
+}
+
+export async function updateHabitCompletionNote(habitId: string, dateKey: string, value: string) {
+  const supabase = await createClient();
+  assertDateKey(dateKey);
+  const { data: claims, error: authError } = await supabase.auth.getClaims();
+  const userId = claims?.claims.sub;
+  if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
+  const [{ data: habit }, { data: profile }] = await Promise.all([
+    (supabase as any).from('habits').select('*').eq('id', habitId).eq('user_id', userId).maybeSingle(),
+    supabase.from('profiles').select('timezone').eq('id', userId).maybeSingle(),
+  ]);
+  const timeZone = (profile as { timezone?: string } | null)?.timezone ?? 'UTC';
+  try {
+    assertResultDateEditable(dateKey, dateKeyFromDate(new Date(), timeZone));
+    if (!habit || !isHabitAvailableOnDate(habit, dateKey, timeZone)) throw new Error('Habit is not applicable on this date');
+    const note = normalizeEntryNote(value);
+    const { data, error } = await (supabase as any).from('habit_completions').upsert(
+      { habit_id: habitId, completed_date: dateKey, note },
+      { onConflict: 'habit_id,completed_date' },
+    ).select().single();
+    return { data: data as HabitCompletion | null, error };
+  } catch (error) {
+    return { data: null, error: error as Error };
+  }
 }
 
 export async function removeCompletion(habitId: string, date: Date) {

@@ -10,6 +10,7 @@ import { CountHabit } from './CountHabit';
 import { TimedHabit } from './TimedHabit';
 import { TimeHabit } from './TimeHabit';
 import { InputHabit } from './InputHabit';
+import { HabitEntryNote } from '@/components/entry-notes/HabitEntryNote';
 
 type HabitWithCategory = Habit & { categories?: Category | null };
 
@@ -45,15 +46,18 @@ export function TodayHabitList({ habits, completions, dateKey, todayKey, timeZon
   const renderHabit = (habit: HabitWithCategory) => {
     const key = `${habit.id}:${dateKey}`;
     if (planningOnly) return <PlannedHabit key={key} habit={habit} />;
-    const props = { habit, completion: completionMap.get(habit.id) ?? null, dateKey, onUpdate: update };
+    const completion = completionMap.get(habit.id) ?? null;
+    const props = { habit, completion, dateKey, onUpdate: update };
+    let control;
     switch (habit.type) {
-      case 'yes_no': return <YesNoHabit key={key} {...props} />;
-      case 'tracker': return <TrackerHabit key={key} {...props} />;
-      case 'count': return <CountHabit key={key} {...props} />;
-      case 'timed': return <TimedHabit key={key} {...props} />;
-      case 'time': return <TimeHabit key={key} {...props} />;
-      case 'input': return <InputHabit key={key} {...props} userId={userId} />;
+      case 'yes_no': control = <YesNoHabit {...props} />; break;
+      case 'tracker': control = <TrackerHabit {...props} />; break;
+      case 'count': control = <CountHabit {...props} />; break;
+      case 'timed': control = <TimedHabit {...props} />; break;
+      case 'time': control = <TimeHabit {...props} />; break;
+      case 'input': control = <InputHabit {...props} userId={userId} />; break;
     }
+    return <div key={key} className="space-y-2">{control}<HabitEntryNote habitId={habit.id} habitName={habit.name} dateKey={dateKey} completion={completion} onUpdate={update} /></div>;
   };
 
   if (groups.length === 0) return <div data-testid="today-habits" className="py-8 text-center text-[var(--muted-foreground)]"><p>No habits scheduled for this day.</p><p className="mt-1 text-sm">Add some habits to get started.</p></div>;

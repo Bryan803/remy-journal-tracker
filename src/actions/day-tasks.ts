@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { assertDateKey, assertResultDateEditable, dateKeyFromDate } from '@/lib/calendar-date';
 import { applyDayTaskStateAsOf } from '@/lib/day-tasks/state';
 import type { DayTask, DayTaskState, DayTaskType, Profile } from '@/types/database';
+import { normalizeEntryNote } from '@/lib/entry-notes';
 
 export interface CreateDayTaskInput {
   name: string;
@@ -68,7 +69,7 @@ async function saveState(
   supabase: Awaited<ReturnType<typeof createClient>>,
   task: DayTask,
   dateKey: string,
-  values: Pick<DayTaskState, 'current_value' | 'completed_time' | 'submitted_at' | 'completed_at'>,
+  values: Pick<DayTaskState, 'current_value' | 'completed_time' | 'submitted_at' | 'completed_at'> & Partial<Pick<DayTaskState, 'note'>>,
 ) {
   const result = await (supabase as any).from('day_task_states').upsert({
     task_id: task.id,
@@ -172,6 +173,27 @@ export async function setDayTaskCompleted(taskId: string, dateKey: string, compl
     submitted_at: submittedAt,
     completed_at: completed ? submittedAt : null,
   });
+}
+
+export async function updateDayTaskNote(taskId: string, dateKey: string, value: string) {
+  const { supabase, userId, error: authError } = await authenticatedClient();
+  if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
+  try { await requireEditableTaskDate(supabase, userId, dateKey); } catch (error) { return { data: null, error: error as Error }; }
+  const result = await getOwnedTask(supabase, userId, taskId);
+  const task = result.data as DayTask | null;
+  if (result.error || !task) return { data: null, error: result.error ?? new Error('Task not found') };
+  const previous = await effectiveState(supabase, userId, taskId, dateKey);
+  try {
+    return saveState(supabase, task, dateKey, {
+      current_value: previous?.current_value ?? (task.type === 'track' ? 0 : null),
+      completed_time: previous?.completed_time ?? null,
+      submitted_at: previous?.submitted_at ?? null,
+      completed_at: previous?.completed_at ?? null,
+      note: normalizeEntryNote(value),
+    });
+  } catch (error) {
+    return { data: null, error: error as Error };
+  }
 }
 
 export async function deleteDayTask(taskId: string) {

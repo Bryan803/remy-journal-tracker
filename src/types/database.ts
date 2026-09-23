@@ -92,6 +92,7 @@ export interface HabitCompletion {
   completed_at?: string | null;
   completed_time?: string | null;
   tracker_response?: boolean | null;
+  note?: string | null;
 }
 
 export interface DayTask {
@@ -110,6 +111,8 @@ export interface DayTask {
   updated_at: string;
   /** Effective state snapshot used by selected-date views; not a day_tasks column. */
   state_date?: string;
+  /** Per-entry note from the effective dated state; not a day_tasks column. */
+  note?: string | null;
 }
 
 export interface DayTaskAssignmentEvent {
@@ -130,6 +133,7 @@ export interface DayTaskState {
   completed_time: string | null;
   submitted_at: string | null;
   completed_at: string | null;
+  note?: string | null;
   created_at: string;
   updated_at: string;
 }

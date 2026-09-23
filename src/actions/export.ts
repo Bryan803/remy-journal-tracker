@@ -187,6 +187,7 @@ export async function exportCompletions(): Promise<ExportResult<string>> {
     'Submitted At',
     'Completed At',
     'Tracker Response',
+    'Note',
   ].join(',');
 
   const csvRows = (completions || []).map((completion: any) => {
@@ -200,6 +201,7 @@ export async function exportCompletions(): Promise<ExportResult<string>> {
       completion.submitted_at || completion.created_at,
       completion.completed_at || '',
       completion.tracker_response === null ? '' : completion.tracker_response,
+      `"${(completion.note || '').replace(/"/g, '""')}"`,
     ].join(',');
   });
 
