@@ -6,9 +6,9 @@ import {
   calculateHabitStats,
   calculateWeekdayStats,
   comparePeriods,
-  getCompletionTimeInsights,
+  getHabitsNeedingAttention,
+  getTopHabits,
   previousPeriodRange,
-  type CompletionTimeInsight,
   type DailyStats,
   type HabitStats,
 } from './calculations';
@@ -40,6 +40,7 @@ export interface HabitTargetComparison {
 export interface AnalyticsHabitRow extends HabitStats {
   category: StatisticsHabit['category'];
   type: Habit['type'];
+  scheduleType: Habit['schedule_type'];
   targetComparison: HabitTargetComparison | null;
 }
 
@@ -58,11 +59,13 @@ export interface StatisticsAnalyticsModel {
   previousRange: { startDateKey: string; endDateKey: string };
   scope: StatisticsScope;
   daily: DailyStats[];
+  rollingAverage: (number | null)[];
   previousDaily: DailyStats[];
   weekday: ReturnType<typeof calculateWeekdayStats>;
   habits: AnalyticsHabitRow[];
+  topHabits: HabitStats[];
+  habitsNeedingAttention: HabitStats[];
   categories: AnalyticsCategoryRow[];
-  completionTimes: CompletionTimeInsight[];
   dayTasks: ReturnType<typeof calculateDayTaskStats>;
   totalScheduled: number;
   totalCompleted: number;
@@ -126,17 +129,26 @@ export function buildStatisticsAnalyticsModel({
     .map((habit) => toHabitRow(habit, currentCompletions, range, timeZone))
     .filter((habit) => habit.totalScheduled > 0 || (habit.loggedDays ?? 0) > 0)
     .sort((a, b) => b.completionRate - a.completionRate || a.habitName.localeCompare(b.habitName));
+  const lookbackDays = previousDaily.slice(-6);
+  const trendDays = [...lookbackDays, ...daily];
 
   return {
     range,
     previousRange,
     scope,
     daily,
+    rollingAverage: daily.map((_, index) => {
+      const end = lookbackDays.length + index;
+      const days = trendDays.slice(Math.max(0, end - 6), end + 1);
+      const scheduled = days.reduce((sum, day) => sum + day.scheduled, 0);
+      return scheduled ? Math.round(days.reduce((sum, day) => sum + day.completed, 0) / scheduled * 100) : null;
+    }),
     previousDaily,
     weekday: calculateWeekdayStats(daily),
     habits: habitRows,
+    topHabits: getTopHabits(scopedHabits, currentCompletions, range.startDateKey, range.endDateKey, timeZone, 3),
+    habitsNeedingAttention: getHabitsNeedingAttention(scopedHabits, currentCompletions, range.startDateKey, range.endDateKey, timeZone, 3).filter((habit) => habit.completionRate < 100),
     categories: aggregateCategories(habitRows),
-    completionTimes: getCompletionTimeInsights(scopedHabits, currentCompletions, 12, timeZone),
     dayTasks: calculateDayTaskStats(dayTasks as DayTask[], range.startDateKey, range.endDateKey, timeZone),
     totalScheduled,
     totalCompleted,
@@ -188,6 +200,7 @@ function toHabitRow(
     ...stats,
     category: habit.category,
     type: habit.type,
+    scheduleType: habit.schedule_type,
     targetComparison: getTargetComparison(habit, completions),
   };
 }

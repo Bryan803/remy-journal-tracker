@@ -33,7 +33,18 @@ describe('statistics analytics model', () => {
     });
     expect(model.habits).toHaveLength(1);
     expect(model.habits[0].habitName).toBe('Plan');
+    expect(model.topHabits.map((row) => row.habitName)).toEqual(['Plan']);
+    expect(model.habitsNeedingAttention.map((row) => row.habitName)).toEqual(['Plan']);
     expect(model.categories).toMatchObject([{ name: 'Work' }]);
+  });
+
+  it('uses the previous period for the first rolling seven-day averages', () => {
+    const model = buildStatisticsAnalyticsModel({
+      habits: [habit()],
+      completions: ['2026-07-26', '2026-07-27', '2026-07-28', '2026-07-29', '2026-07-30', '2026-07-31', '2026-08-01'].map((date) => completion({ id: date, completed_date: date })),
+      dayTasks: [], range: { preset: '7', startDateKey: '2026-08-01', endDateKey: '2026-08-07' }, scope: { kind: 'all' }, timeZone: 'UTC',
+    });
+    expect(model.rollingAverage.slice(0, 3)).toEqual([100, 86, 71]);
   });
 
   it('summarizes signed numeric tracker history and preserves its trend points', () => {
