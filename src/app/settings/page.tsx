@@ -4,6 +4,7 @@ import { SignOutButton } from '@/components/settings/SignOutButton';
 import { PrivacySettings } from '@/components/settings/PrivacySettings';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { CalendarThresholdSetting } from '@/components/settings/CalendarThresholdSetting';
+import { TimezoneSetting } from '@/components/settings/TimezoneSetting';
 import { createClient } from '@/lib/supabase/server';
 import type { PrivacySettings as PrivacySettingsRow, Profile } from '@/types/database';
 
@@ -21,12 +22,12 @@ export default async function SettingsPage() {
       .maybeSingle(),
     supabase
       .from('profiles')
-      .select('calendar_failure_threshold')
+      .select('calendar_failure_threshold, timezone')
       .eq('id', userId)
       .maybeSingle(),
   ]);
   const privacy = privacyResult.data as Pick<PrivacySettingsRow, 'pin_hash' | 'unlock_duration_minutes'> | null;
-  const profile = profileResult.data as Pick<Profile, 'calendar_failure_threshold'> | null;
+  const profile = profileResult.data as Pick<Profile, 'calendar_failure_threshold' | 'timezone'> | null;
 
   return (
     <div className="mx-auto max-w-3xl px-1 py-3 sm:px-2 sm:py-6">
@@ -49,6 +50,7 @@ export default async function SettingsPage() {
           <ThemeToggle />
         </section>
         <CalendarThresholdSetting initialThreshold={profile?.calendar_failure_threshold ?? 65} />
+        <TimezoneSetting initialTimeZone={profile?.timezone ?? 'UTC'} />
         <SettingsLink
           href="/settings/categories"
           title="Categories"
