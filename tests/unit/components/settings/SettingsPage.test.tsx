@@ -13,7 +13,7 @@ vi.mock('@/lib/supabase/server', () => ({
           maybeSingle: async () => ({
             data: table === 'privacy_settings'
               ? { pin_hash: null, unlock_duration_minutes: 15 }
-              : { calendar_failure_threshold: 65 },
+              : { calendar_failure_threshold: 65, timezone: 'Asia/Jakarta' },
           }),
         }),
       }),
@@ -43,5 +43,6 @@ describe('SettingsPage', () => {
       screen.getByRole('slider', { name: /calendar failure threshold/i })
     ).toHaveValue('65');
     expect(screen.getByRole('link', { name: /quote library/i })).toHaveAttribute('href', '/settings/quotes');
+    expect(screen.getByRole('combobox', { name: /time zone/i })).toHaveValue('Asia/Jakarta');
   });
 });

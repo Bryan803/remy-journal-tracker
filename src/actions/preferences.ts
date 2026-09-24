@@ -2,12 +2,13 @@
 
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
+import { isRecognizedTimeZone } from '@/lib/time-zone';
 
 const DEFAULT_CALENDAR_FAILURE_THRESHOLD = 65;
 
 type CalendarThresholdRow = { calendar_failure_threshold: number };
 type ProfileUpdateTable = {
-  update: (values: CalendarThresholdRow) => {
+  update: (values: CalendarThresholdRow | { timezone: string }) => {
     eq: (column: 'id', value: string) => Promise<{ error: unknown }>;
   };
 };
@@ -70,4 +71,29 @@ export async function updateCalendarFailureThreshold(threshold: number) {
   return {
     error: error ? new Error('Unable to update calendar settings.') : null,
   };
+}
+
+export async function updateTimeZone(timeZone: string) {
+  if (!isRecognizedTimeZone(timeZone)) {
+    return { error: new Error('Choose a recognized time zone.') };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return { error: new Error('Unable to update time zone.') };
+  }
+
+  const profiles = supabase.from('profiles') as unknown as ProfileUpdateTable;
+  const { error } = await profiles.update({ timezone: timeZone }).eq('id', user.id);
+
+  if (!error) {
+    revalidatePath('/', 'layout');
+  }
+
+  return { error: error ? new Error('Unable to update time zone.') : null };
 }
