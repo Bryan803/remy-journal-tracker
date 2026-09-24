@@ -1,5 +1,5 @@
 @import 'tailwindcss';
-@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant dark (&:where(.dark, .dark *, .peach-blossom, .peach-blossom *));
 
 :root {
   --background: #f6f3ed;
@@ -49,6 +49,40 @@
   --danger: #e7a4a0;
   --danger-soft: #4b2d2b;
   --ambient-glow: rgb(78 111 91 / 22%);
+}
+
+/*
+ * Peach blossom — a third theme alongside light and dark, adapted from
+ * monkeytype's `peach_blossom` palette (bg #292929, main #99b898, sub #616161,
+ * subAlt #2a363b, text #fecea8, error #ff6961, errorExtra #e84a5f).
+ * Deliberate deviation: monkeytype's `sub` (#616161) on `bg` is ~2.35:1 and
+ * fails WCAG AA, so it is kept only for borders/dividers while muted text uses
+ * a lightened peach-grey (#b9a99a, ~6.4:1). This theme has a dark background,
+ * so it also opts into the `dark` custom-variant above.
+ */
+.peach-blossom {
+  --background: #292929;
+  --foreground: #fecea8;
+  --card: #2a363b;
+  --card-foreground: #fecea8;
+  --primary: #99b898;
+  --primary-foreground: #1f2a22;
+  --primary-hover: #aac6a9;
+  --primary-soft: #33413a;
+  --accent: #99b898;
+  --secondary: #2a363b;
+  --secondary-foreground: #fecea8;
+  --muted: #323232;
+  --muted-foreground: #b9a99a;
+  --border: #616161;
+  --ring: #99b898;
+  --success: #99b898;
+  --success-soft: #33413a;
+  --warning: #e0b080;
+  --warning-soft: #3a3126;
+  --danger: #ff6961;
+  --danger-soft: #4a2b2a;
+  --ambient-glow: rgb(254 206 168 / 12%);
 }
 
 html {
@@ -352,11 +386,13 @@ select option {
   box-shadow: 0 0 0 3px rgb(126 159 172 / 22%) !important;
 }
 
-.dark .cozy-form [class*='dark:bg-green-900'] {
+.dark .cozy-form [class*='dark:bg-green-900'],
+.peach-blossom .cozy-form [class*='dark:bg-green-900'] {
   background-color: #2c4149 !important;
 }
 
-.dark .cozy-form [class*='dark:text-green'] {
+.dark .cozy-form [class*='dark:text-green'],
+.peach-blossom .cozy-form [class*='dark:text-green'] {
   color: #b9d5dd !important;
 }
 

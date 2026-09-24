@@ -315,7 +315,7 @@ export function JournalEditor({
         </div>
       </div>
 
-      <div data-color-mode={resolvedTheme === 'dark' ? 'dark' : 'light'} className="journal-editor min-h-[460px] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-[0_12px_32px_rgb(48_61_52_/_0.06)]">
+      <div data-color-mode={resolvedTheme === 'dark' || resolvedTheme === 'peach-blossom' ? 'dark' : 'light'} className="journal-editor min-h-[460px] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-[0_12px_32px_rgb(48_61_52_/_0.06)]">
         <MDEditor
           value={content}
           onChange={handleContentChange}

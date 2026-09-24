@@ -45,7 +45,7 @@ export default async function SettingsPage() {
         <section className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)]">
           <div className="flex min-w-0 items-center gap-4">
             <IconBubble tone="stone"><ThemeIcon className="h-5 w-5" /></IconBubble>
-            <div><h2 className="font-semibold text-[var(--card-foreground)]">Appearance</h2><p className="mt-1 text-sm text-[var(--muted-foreground)]">Switch between light and dark mode</p></div>
+            <div><h2 className="font-semibold text-[var(--card-foreground)]">Appearance</h2><p className="mt-1 text-sm text-[var(--muted-foreground)]">Choose light, dark, or peach blossom</p></div>
           </div>
           <ThemeToggle />
         </section>
