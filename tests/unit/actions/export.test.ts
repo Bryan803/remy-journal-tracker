@@ -52,6 +52,7 @@ const mockCompletionsData = [
     value: null,
     input_text: null,
     input_image_url: null,
+    note: 'Felt strong',
     created_at: '2024-01-01T12:00:00Z',
     habits: {
       user_id: 'user-1',
@@ -214,7 +215,7 @@ describe('Export Actions', () => {
 
       const lines = result.data?.split('\n') || [];
       expect(lines[0]).toBe(
-        'Habit Name,Date,Completed,Value,Input Text,Input Image URL,Submitted At,Completed At,Tracker Response'
+        'Habit Name,Date,Completed,Value,Input Text,Input Image URL,Submitted At,Completed At,Tracker Response,Note'
       );
     });
 
@@ -226,6 +227,7 @@ describe('Export Actions', () => {
       expect(lines[1]).toContain('Morning Exercise');
       expect(lines[1]).toContain('2024-01-01');
       expect(lines[1]).toContain('true');
+      expect(lines[1]).toContain('Felt strong');
     });
 
     it('should handle completions with values and input text', async () => {

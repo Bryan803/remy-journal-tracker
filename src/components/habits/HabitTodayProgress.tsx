@@ -8,6 +8,7 @@ import { TimedHabit } from './TimedHabit';
 import { InputHabit } from './InputHabit';
 import { TimeHabit } from './TimeHabit';
 import { TrackerHabit } from './TrackerHabit';
+import { HabitEntryNote } from '@/components/entry-notes/HabitEntryNote';
 
 type HabitWithCategory = Habit & { categories?: Category | null };
 
@@ -27,45 +28,46 @@ export function HabitTodayProgress({
   const [localCompletion, setLocalCompletion] = useState(completion);
   const update = (next?: HabitCompletion) => next && setLocalCompletion(next);
 
+  let control;
   switch (habit.type) {
     case 'yes_no':
-      return (
+      control = (
         <YesNoHabit
           habit={habit}
           completion={localCompletion}
           dateKey={dateKey}
           onUpdate={update}
         />
-      );
+      ); break;
     case 'count':
-      return (
+      control = (
         <CountHabit
           habit={habit}
           completion={localCompletion}
           dateKey={dateKey}
           onUpdate={update}
         />
-      );
+      ); break;
     case 'timed':
-      return (
+      control = (
         <TimedHabit
           habit={habit}
           completion={localCompletion}
           dateKey={dateKey}
           onUpdate={update}
         />
-      );
+      ); break;
     case 'time':
-      return (
+      control = (
         <TimeHabit
           habit={habit}
           completion={localCompletion}
           dateKey={dateKey}
           onUpdate={update}
         />
-      );
+      ); break;
     case 'input':
-      return (
+      control = (
         <InputHabit
           habit={habit}
           completion={localCompletion}
@@ -73,8 +75,9 @@ export function HabitTodayProgress({
           userId={userId}
           onUpdate={update}
         />
-      );
+      ); break;
     case 'tracker':
-      return <TrackerHabit habit={habit} completion={localCompletion} dateKey={dateKey} onUpdate={update} />;
+      control = <TrackerHabit habit={habit} completion={localCompletion} dateKey={dateKey} onUpdate={update} />;
   }
+  return <div className="space-y-2">{control}<HabitEntryNote habitId={habit.id} habitName={habit.name} dateKey={dateKey} completion={localCompletion} onUpdate={update} /></div>;
 }

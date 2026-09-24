@@ -27,6 +27,7 @@ export function applyDayTaskStateAsOf(
       submitted_at: null,
       completed_at: null,
       state_date: undefined,
+      note: null,
     };
   }
   return {
@@ -36,6 +37,7 @@ export function applyDayTaskStateAsOf(
     submitted_at: state.submitted_at,
     completed_at: state.completed_at,
     state_date: state.state_date,
+    note: state.note,
   };
 }
 
