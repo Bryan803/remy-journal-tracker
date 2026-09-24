@@ -20,8 +20,8 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   const userId = claimsData?.claims.sub;
   if (!userId) redirect('/login');
 
-  const profileResult = await supabase.from('profiles').select('timezone').eq('id', userId).maybeSingle();
-  const profile = profileResult.data as Pick<Profile, 'timezone'> | null;
+  const profileResult = await supabase.from('profiles').select('timezone, calendar_failure_threshold').eq('id', userId).maybeSingle();
+  const profile = profileResult.data as Pick<Profile, 'timezone' | 'calendar_failure_threshold'> | null;
   const timeZone = profile?.timezone ?? 'UTC';
   const endDateKey = dateKeyFromDate(new Date(), timeZone);
   const [params, includePrivate] = await Promise.all([searchParams, isPrivacyUnlocked()]);
@@ -84,7 +84,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
     timeZone,
   } : null;
 
-  return <StatisticsDashboard model={model} habits={habits} categories={categories} privacyLocked={!includePrivate} habitEntryLog={habitEntryLog} />;
+  return <StatisticsDashboard model={model} habits={habits} categories={categories} privacyLocked={!includePrivate} habitEntryLog={habitEntryLog} todayDateKey={endDateKey} failureThreshold={profile?.calendar_failure_threshold ?? 65} />;
 }
 
 function uniqueCategories(habits: readonly StatisticsHabit[]) {
