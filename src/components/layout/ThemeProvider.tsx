@@ -13,6 +13,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
       attribute="class"
       defaultTheme="system"
       enableSystem
+      themes={['light', 'dark', 'peach-blossom']}
       disableTransitionOnChange={false}
     >
       {children}
