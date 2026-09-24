@@ -148,6 +148,12 @@ describe('Habit CRUD Actions', () => {
   });
 
   describe('updateHabit', () => {
+    it('rejects invalid count button steps at the server boundary', async () => {
+      for (const step of [0, -1, 1.5, 10001, Number.NaN]) {
+        const result = await updateHabit('habit-1', { increment_step: step });
+        expect(result.error?.message).toMatch(/increment step/i);
+      }
+    });
     it('should update habit name and description', async () => {
       const result = await updateHabit('habit-1', {
         name: 'Updated Name',

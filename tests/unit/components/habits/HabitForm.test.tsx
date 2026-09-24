@@ -39,6 +39,16 @@ describe('HabitForm', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it('submits a count button step only for count habits', async () => {
+    vi.mocked(createHabit).mockResolvedValue({ data: { id: 'habit-1' }, error: null } as never);
+    render(<HabitForm categories={[]} />);
+    fireEvent.change(screen.getByPlaceholderText('e.g., Drink water'), { target: { value: 'Drink water' } });
+    fireEvent.click(screen.getByRole('radio', { name: /Count/i }));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Button step' }), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Habit' }));
+    await waitFor(() => expect(createHabit).toHaveBeenCalledWith(expect.objectContaining({ increment_step: 3 })));
+  });
+
   it('ignores rapid duplicate submissions while creation is pending', async () => {
     let resolveCreate: (value: unknown) => void;
     vi.mocked(createHabit).mockReturnValue(
@@ -154,7 +164,8 @@ describe('HabitForm', () => {
         color: '#EF4444',
       })
     );
-    expect(screen.getByLabelText('Category')).toHaveValue('category-1');
-    expect(screen.getByRole('option', { name: 'Wellbeing' })).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'Category' })).toHaveTextContent('Wellbeing');
+    fireEvent.click(screen.getByRole('combobox', { name: 'Category' }));
+    expect(screen.getByRole('option', { name: 'Wellbeing' })).toHaveAttribute('aria-selected', 'true');
   });
 });

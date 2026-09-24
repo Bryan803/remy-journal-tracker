@@ -13,6 +13,7 @@ interface CreateHabitParams {
   type: HabitType;
   target_value?: number | null;
   target_unit?: string | null;
+  increment_step?: number | null;
   target_time?: string | null;
   tracker_positive_label?: string | null;
   tracker_negative_label?: string | null;
@@ -38,6 +39,9 @@ export async function createHabit(params: CreateHabitParams) {
   if (params.type === 'time' && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(params.target_time ?? '')) {
     return { data: null, error: new Error('Target time is required for clock-time habits.') };
   }
+  if (params.increment_step != null && (!Number.isInteger(params.increment_step) || params.increment_step < 1 || params.increment_step > 10000)) {
+    return { data: null, error: new Error('Increment step must be an integer from 1 to 10000.') };
+  }
   const positiveLabel = params.tracker_positive_label?.trim() || 'Yes';
   const negativeLabel = params.tracker_negative_label?.trim() || 'No';
 
@@ -48,6 +52,7 @@ export async function createHabit(params: CreateHabitParams) {
     type: params.type,
     target_value: params.target_value ?? null,
     target_unit: params.target_unit ?? null,
+    increment_step: params.type === 'count' ? params.increment_step ?? 1 : null,
     target_time: params.type === 'time' ? params.target_time : null,
     tracker_positive_label: params.type === 'tracker' ? positiveLabel : 'Yes',
     tracker_negative_label: params.type === 'tracker' ? negativeLabel : 'No',
@@ -87,6 +92,9 @@ export async function updateHabit(
   if (params.type === 'time' && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(params.target_time ?? '')) {
     return { data: null, error: new Error('Target time is required for clock-time habits.') };
   }
+  if (params.increment_step != null && (!Number.isInteger(params.increment_step) || params.increment_step < 1 || params.increment_step > 10000)) {
+    return { data: null, error: new Error('Increment step must be an integer from 1 to 10000.') };
+  }
   const positiveLabel = params.tracker_positive_label?.trim() || 'Yes';
   const negativeLabel = params.tracker_negative_label?.trim() || 'No';
 
@@ -96,6 +104,7 @@ export async function updateHabit(
     type: params.type,
     target_value: params.target_value,
     target_unit: params.target_unit,
+    increment_step: params.type === undefined ? params.increment_step : params.type === 'count' ? params.increment_step ?? 1 : null,
     target_time: params.type === 'time' ? params.target_time : null,
     tracker_positive_label: params.type === 'tracker' ? positiveLabel : undefined,
     tracker_negative_label: params.type === 'tracker' ? negativeLabel : undefined,

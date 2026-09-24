@@ -175,7 +175,8 @@ describe('JournalEditor', () => {
 
   it('copies a selected template into the active draft without mutating the template', () => {
     render(<ToastProvider><JournalEditor userId="user-1" date="2026-07-30" initialEntry={null} templates={[{ id: 'template-1', user_id: 'user-1', name: 'Evening reflection', description: null, content: 'What felt meaningful today?', is_favorite: false, is_default: false, created_at: '', updated_at: '' }]} /></ToastProvider>);
-    fireEvent.change(screen.getByLabelText('Choose a template'), { target: { value: 'template-1' } });
+    fireEvent.click(screen.getByRole('combobox', { name: 'Choose a template' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Evening reflection' }));
     fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
     expect(screen.getByPlaceholderText('Write your thoughts for today...')).toHaveValue('What felt meaningful today?');
   });

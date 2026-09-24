@@ -1,5 +1,7 @@
 'use client';
 
+import { Select } from '@/components/ui/Select';
+
 import { format } from 'date-fns';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
@@ -158,7 +160,7 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
             className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]"
           />
           <label className="sr-only" htmlFor="note-type">Note type</label>
-          <select
+          <Select
             id="note-type"
             value={type}
             onChange={(event) => setType(event.target.value as NoteType)}
@@ -166,7 +168,7 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
           >
             <option value="regular">Regular note</option>
             <option value="reminder">Reminder</option>
-          </select>
+          </Select>
           <label className="sr-only" htmlFor="note-body">Note body</label>
           <textarea
             id="note-body"
