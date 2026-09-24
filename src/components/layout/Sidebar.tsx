@@ -9,6 +9,7 @@ const navItems = [
   { href: '/', label: 'Home', icon: HomeIcon },
   { href: '/planner', label: 'Planner', icon: PlannerIcon },
   { href: '/habits', label: 'Habits', icon: CheckCircleIcon },
+  { href: '/tasks', label: 'Tasks', icon: TaskListIcon },
   { href: '/notes', label: 'Notes', icon: NoteIcon },
   { href: '/journal', label: 'Journal', icon: BookOpenIcon },
   { href: '/private', label: 'Private', icon: UnlockKeyIcon },
@@ -135,6 +136,10 @@ function CheckCircleIcon({ className }: { className?: string }) {
       />
     </svg>
   );
+}
+
+function TaskListIcon({ className }: { className?: string }) {
+  return <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /></svg>;
 }
 
 function BookOpenIcon({ className }: { className?: string }) {
