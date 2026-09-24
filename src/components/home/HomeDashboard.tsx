@@ -11,7 +11,7 @@ import { getHabitsDueOnDate } from '@/lib/habits/scheduling';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
 import { formatCalendarDateKey } from '@/lib/calendar-date';
 import type { CalendarRangeData } from '@/lib/calendar-range';
-import type { Category, DayTask, Habit, HabitCompletion, Note, Quote } from '@/types/database';
+import type { Category, DayTask, Habit, HabitCompletion, Note, Quote, Task } from '@/types/database';
 import type { PlannerReminderCue } from '@/types/planner';
 
 type HabitWithCategory = Habit & { categories?: Category | null };
@@ -29,6 +29,7 @@ interface HomeDashboardProps {
   timeZone: string;
   quote?: Pick<Quote, 'excerpt' | 'author' | 'source'> | null;
   plannerCues?: PlannerReminderCue[];
+  backlogTasks?: Task[];
 }
 
 export function HomeDashboard({
@@ -43,6 +44,7 @@ export function HomeDashboard({
   timeZone,
   quote,
   plannerCues = [],
+  backlogTasks = [],
 }: HomeDashboardProps) {
   const [completions, setCompletions] = useState(initialCompletions);
   const [homeDayTasks, setHomeDayTasks] = useState(dayTasks);
@@ -137,6 +139,7 @@ export function HomeDashboard({
 
         <div className="space-y-6">
           {reminders.length > 0 && <Card padding="lg"><p className="text-sm font-medium text-[#806d49] dark:text-[#d9c48b]">Reminders</p><h2 className="mt-1 text-xl font-semibold">Keep in mind</h2><div className="mt-4 space-y-3">{reminders.slice(0, 5).map((reminder) => <Link key={reminder.id} href="/notes" className="block rounded-xl bg-[var(--secondary)] p-3"><p className="font-medium">{reminder.title}</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">{reminder.reminder_at && format(new Date(reminder.reminder_at), 'd MMMM yyyy, HH:mm')}</p></Link>)}</div></Card>}
+          <Card padding="lg"><div className="flex items-start justify-between gap-3"><div><p className="text-sm font-medium text-[#6c8777]">Backlog</p><h2 className="mt-1 text-xl font-semibold">Next loose tasks</h2></div><Link href="/tasks" className="interaction-target inline-flex min-h-11 items-center text-sm font-semibold text-[var(--primary)]">Open tasks <span aria-hidden="true">→</span></Link></div>{backlogTasks.length > 0 ? <ol className="mt-4 space-y-2">{backlogTasks.map((task, index) => <li key={task.id} className="flex min-w-0 items-center gap-3 rounded-xl bg-[var(--secondary)] px-3 py-2.5"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--background)] text-xs font-semibold text-[var(--muted-foreground)]">{index + 1}</span><span className="min-w-0 flex-1 truncate text-sm font-medium">{task.name}</span>{task.effort && <span className="shrink-0 text-xs text-[var(--muted-foreground)]">{task.effort}/5</span>}</li>)}</ol> : <p className="mt-4 text-sm text-[var(--muted-foreground)]">No undated tasks yet.</p>}</Card>
           <Card padding="lg" className="relative overflow-hidden">
             <div className="relative">
               <div className="mb-5 flex items-start justify-between gap-3">

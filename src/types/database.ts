@@ -138,6 +138,17 @@ export interface DayTaskState {
   updated_at: string;
 }
 
+export interface Task {
+  id: string;
+  user_id: string;
+  name: string;
+  effort: number | null;
+  rank: number;
+  is_manually_ranked: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Quote {
   id: string;
   user_id: string;
@@ -277,6 +288,12 @@ export interface Database {
         Row: DayTaskState;
         Insert: Omit<DayTaskState, 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
         Update: Partial<Omit<DayTaskState, 'id' | 'task_id' | 'user_id' | 'created_at'>>;
+      };
+      tasks: {
+        Row: Task;
+        Insert: Omit<Task, 'id' | 'created_at' | 'updated_at' | 'rank' | 'is_manually_ranked'> & { id?: string; rank?: number; is_manually_ranked?: boolean; created_at?: string; updated_at?: string };
+        Update: Partial<Omit<Task, 'id' | 'user_id' | 'created_at'>>;
+        Relationships: [];
       };
       quotes: {
         Row: Quote;

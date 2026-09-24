@@ -12,6 +12,7 @@ const navItems = [
 ];
 
 const moreItems = [
+  { href: '/tasks', label: 'Tasks', icon: TaskListIcon },
   { href: '/notes', label: 'Notes', icon: NoteIcon },
   { href: '/private', label: 'Private', icon: KeyIcon },
   { href: '/stats', label: 'Statistics', icon: ChartBarIcon },
@@ -60,6 +61,8 @@ export function BottomNav() {
 }
 
 function MoreIcon({ className }: { className?: string }) { return <svg className={className} fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>; }
+
+function TaskListIcon({ className }: { className?: string }) { return <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /></svg>; }
 
 function KeyIcon({ className }: { className?: string }) { return <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><circle cx="8" cy="12" r="4" strokeWidth="2"/><path strokeLinecap="round" strokeWidth="2" d="M12 12h8m-3 0v3m-3-3v2"/></svg>; }
 

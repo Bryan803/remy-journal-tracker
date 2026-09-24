@@ -6,7 +6,7 @@ import { dateKeyFromDate } from '@/lib/calendar-date';
 import { loadCalendarRangeForUser } from '@/lib/calendar-loader';
 import { getCalendarVisibleRange, parseCalendarUrlState } from '@/lib/calendar-view';
 import { pickRandomItem } from '@/lib/quotes';
-import type { Note, Profile, Quote } from '@/types/database';
+import type { Note, Profile, Quote, Task } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,7 +37,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ v
 
   const remindersQuery = supabase.from('notes').select('*').eq('user_id', userId).eq('type', 'reminder').eq('is_completed', false).eq('is_private', false);
 
-  const [initialCalendarRange, notesResult, quotesResult, plannerCues] = await Promise.all([
+  const [initialCalendarRange, notesResult, quotesResult, plannerCues, tasksResult] = await Promise.all([
     loadCalendarRangeForUser({
       supabase,
       userId,
@@ -51,6 +51,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ v
     remindersQuery.order('reminder_at'),
     supabase.from('quotes').select('*').eq('user_id', userId).eq('is_enabled', true),
     loadUpcomingPlannerReminderCues(),
+    supabase.from('tasks').select('*').eq('user_id', userId).order('rank').order('created_at').limit(3),
   ]);
 
   const selectedDayTasks = initialCalendarRange.signalsByDate[selectedDateKey]?.assignedTasks ?? [];
@@ -72,6 +73,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ v
       timeZone={initialCalendarRange.timeZone}
       quote={selectedQuote}
       plannerCues={plannerCues}
+      backlogTasks={(tasksResult.data ?? []) as Task[]}
     />
   );
 }
