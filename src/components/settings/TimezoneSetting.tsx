@@ -1,5 +1,7 @@
 'use client';
 
+import { Select } from '@/components/ui/Select';
+
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { updateTimeZone } from '@/actions/preferences';
@@ -42,7 +44,7 @@ export function TimezoneSetting({ initialTimeZone }: { initialTimeZone: string }
           <p className="text-sm font-medium text-[var(--accent)]">Calendar</p>
           <label htmlFor="profile-timezone" className="mt-1 block font-semibold text-[var(--card-foreground)]">Time zone</label>
           <p id="profile-timezone-help" className="mt-2 text-sm leading-6 text-[var(--muted-foreground)]">Sets when a new day begins for habits, tasks, Planner, and statistics.</p>
-          <select
+          <Select
             id="profile-timezone"
             value={timeZone}
             onChange={(event) => { setSelectedTimeZone(event.target.value); setMessage(''); }}
@@ -50,7 +52,7 @@ export function TimezoneSetting({ initialTimeZone }: { initialTimeZone: string }
             className="mt-4 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-sm text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:max-w-md"
           >
             {options.map((zone) => <option key={zone} value={zone}>{zone.replaceAll('_', ' ')}</option>)}
-          </select>
+          </Select>
           {needsBackfill && (
             <p className="mt-3 text-sm text-[var(--muted-foreground)]">Your profile still uses UTC. We detected {detectedTimeZone}; save it to align your day boundary.</p>
           )}

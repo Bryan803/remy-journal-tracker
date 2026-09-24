@@ -67,6 +67,7 @@ export interface Habit {
   type: HabitType;
   target_value: number | null;
   target_unit: string | null;
+  increment_step?: number | null;
   target_time?: string | null;
   tracker_positive_label?: string;
   tracker_negative_label?: string;

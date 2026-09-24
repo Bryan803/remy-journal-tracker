@@ -51,6 +51,9 @@ function DayTaskForm({ open, date, pending, onClose, onCreate }: { open: boolean
 function TrackTask({ task, date, onChange, onDelete, onEdit }: TaskProps) {
   const initialValue = task.current_value ?? 0;
   const [optimisticValue, setOptimisticValue] = useState(initialValue);
+  const [currentDraft, setCurrentDraft] = useState(String(initialValue));
+  const [delta, setDelta] = useState('');
+  const deltaRef = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [deletePending, startDelete] = useTransition();
@@ -65,6 +68,7 @@ function TrackTask({ task, date, onChange, onDelete, onEdit }: TaskProps) {
     confirmed.current = next;
     desired.current = next;
     setOptimisticValue(next);
+    setCurrentDraft(String(next));
   }, [task.current_value]);
 
   const flush = async () => {
@@ -78,6 +82,7 @@ function TrackTask({ task, date, onChange, onDelete, onEdit }: TaskProps) {
         failed.current = valueToSave;
         desired.current = confirmed.current;
         setOptimisticValue(confirmed.current);
+        setCurrentDraft(String(confirmed.current));
         setSaveError(true);
         break;
       }
@@ -93,16 +98,33 @@ function TrackTask({ task, date, onChange, onDelete, onEdit }: TaskProps) {
     const next = Math.max(0, value);
     desired.current = next;
     setOptimisticValue(next);
+    setCurrentDraft(String(next));
     setSaveError(false);
     void flush();
   };
   const target = task.target_value ?? 1;
+  const applyValue = (raw: string, isDelta: boolean) => {
+    if (!/^[+-]?\d+$/.test(raw)) { if (!isDelta) setCurrentDraft(String(desired.current)); return; }
+    const value = Number(raw);
+    if (!Number.isSafeInteger(value)) { if (!isDelta) setCurrentDraft(String(desired.current)); return; }
+    update(isDelta ? desired.current + value : value);
+    if (isDelta) setDelta('');
+    if (isDelta) deltaRef.current?.focus();
+  };
 
   return <TaskShell task={{ ...task, current_value: optimisticValue }} date={date} pending={pending || deletePending} onChange={onChange} onEdit={onEdit} onDelete={() => startDelete(async () => { const result = await deleteDayTask(task.id); if (!result.error) onDelete(); })}>
-    <div className="grid grid-cols-[2.75rem_minmax(5rem,1fr)_2.75rem] items-center gap-2">
+    <div className="grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2">
       <button type="button" aria-label="Decrease task progress" disabled={optimisticValue <= 0} onClick={() => update(desired.current - 1)} className="interaction-target inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--secondary)] disabled:opacity-40"><ProgressMinusIcon /></button>
       <span className="min-w-0 text-center font-semibold tabular-nums">{optimisticValue} / {target} {task.target_unit}</span>
       <button type="button" aria-label="Increase task progress" onClick={() => update(desired.current + 1)} className="interaction-target inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#e3eee5] text-[#477760] dark:bg-[#314a3a] dark:text-[#b8d8c1]"><ProgressPlusIcon /></button>
+      <label className="col-span-3 grid gap-1 text-xs font-medium text-[var(--muted-foreground)]">Current
+        <input type="number" min="0" step="1" value={currentDraft} onChange={(event) => setCurrentDraft(event.target.value)} onBlur={() => applyValue(currentDraft, false)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} aria-label={`Current ${task.name} value`} className="h-11 min-w-0 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-base" />
+      </label>
+      <form className="col-span-3 flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); applyValue(delta, true); }}>
+        <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium text-[var(--muted-foreground)]">Add/Subtract
+          <input ref={deltaRef} type="text" inputMode="numeric" value={delta} onChange={(event) => { if (/^[+-]?\d*$/.test(event.target.value)) setDelta(event.target.value); }} aria-label={`Add/Subtract ${task.name}`} className="h-11 min-w-0 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-base" />
+        </label><button type="submit" className="h-11 rounded-xl bg-[var(--secondary)] px-4 text-sm font-semibold">Apply</button>
+      </form>
       {pending && <span className="sr-only" role="status">Saving task progress</span>}
       {saveError && <span role="alert" className="col-span-3 text-right text-xs text-[#a33f3f] dark:text-[#f0aaaa]">Could not save. <button type="button" className="min-h-11 font-semibold underline" onClick={() => failed.current !== null && update(failed.current)}>Retry</button></span>}
     </div>
@@ -116,7 +138,7 @@ function TimeTask({ task, date, onChange, onDelete, onEdit }: TaskProps) { const
 
 function YesNoTask({ task, date, onChange, onDelete, onEdit }: TaskProps) { const [pending, startTransition] = useTransition(); const completed = Boolean(task.completed_at); const toggle = () => startTransition(async () => { const result = await setDayTaskCompleted(task.id, date, !completed); if (result.data) onChange(result.data as DayTask); }); return <TaskShell task={task} date={date} pending={pending} onChange={onChange} onEdit={onEdit} onDelete={() => startTransition(async () => { const result = await deleteDayTask(task.id); if (!result.error) onDelete(); })}><Button size="sm" variant={completed ? 'secondary' : 'primary'} onClick={toggle} isLoading={pending} fullWidth className="whitespace-nowrap">{completed ? 'Completed' : 'Mark complete'}</Button></TaskShell>; }
 
-function TaskShell({ task, date, pending, onChange, onEdit, onDelete, children }: { task: DayTask; date?: string; pending: boolean; onChange?: (task: DayTask) => void; onEdit: () => void; onDelete: () => void; children: React.ReactNode }) { const complete = isDayTaskComplete(task); return <article aria-busy={pending || undefined} className={`rounded-2xl border p-4 transition-colors ${complete ? 'border-[#a8cbb3] bg-[#edf6ee] dark:border-[#4d765c] dark:bg-[#263d2d]' : 'border-[var(--border)] bg-[var(--card)]'}`}><div className="min-w-0"><p className={`font-medium ${complete ? 'text-[var(--success)]' : 'text-[var(--card-foreground)]'}`}>{task.name}</p><p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{task.type === 'time' ? (complete ? `Recorded at ${task.completed_time?.slice(0, 5)}` : 'Record a clock time') : task.type === 'yes_no' ? (complete ? 'Completed' : 'Simple completion check') : `Track progress${complete ? ' · completed' : ''}`}</p></div><div className="mt-3 grid grid-cols-[minmax(0,1fr)_2.75rem] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_2.75rem]"><div className="col-span-2 min-w-0 sm:col-span-1">{children}</div><button onClick={onEdit} disabled={pending} aria-label={`Edit ${task.name}`} className="interaction-target min-h-11 min-w-[4.5rem] justify-self-end rounded-xl px-3 text-sm font-semibold text-[var(--muted-foreground)] hover:bg-[var(--secondary)]">Edit</button><button onClick={onDelete} disabled={pending} aria-label={`Delete ${task.name}`} className="interaction-target inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[var(--muted-foreground)] transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] dark:hover:bg-red-950/30"><span aria-hidden="true" className="text-xl leading-none">×</span></button></div>{date && onChange && <div className="mt-2"><EntryNoteEditor label={task.name} initialNote={task.note} onSave={async (note) => { const result = await updateDayTaskNote(task.id, date, note); if (result.error || !result.data) throw result.error ?? new Error('Could not save note.'); onChange(result.data as DayTask); return (result.data as DayTask).note ?? null; }} /></div>}</article>; }
+function TaskShell({ task, date, pending, onChange, onEdit, onDelete, children }: { task: DayTask; date?: string; pending: boolean; onChange?: (task: DayTask) => void; onEdit: () => void; onDelete: () => void; children: React.ReactNode }) { const complete = isDayTaskComplete(task); return <article aria-busy={pending || undefined} className={`rounded-2xl border p-4 transition-colors ${complete ? 'border-[#a8cbb3] bg-[#edf6ee] dark:border-[#4d765c] dark:bg-[#263d2d]' : 'border-[var(--border)] bg-[var(--card)]'}`}><div className="min-w-0"><p className={`font-medium ${complete ? 'text-[var(--success)]' : 'text-[var(--card-foreground)]'}`}>{task.name}</p><p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{task.type === 'time' ? (complete ? `Recorded at ${task.completed_time?.slice(0, 5)}` : 'Record a clock time') : task.type === 'yes_no' ? (complete ? 'Completed' : 'Simple completion check') : `Track progress${complete ? ' · completed' : ''}`}</p></div><div className="mt-3 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2"><div className="col-span-2 min-w-0">{children}</div><button onClick={onEdit} disabled={pending} aria-label={`Edit ${task.name}`} className="interaction-target min-h-11 rounded-xl px-3 text-sm font-semibold text-[var(--muted-foreground)] hover:bg-[var(--secondary)]">Edit</button><button onClick={onDelete} disabled={pending} aria-label={`Delete ${task.name}`} className="interaction-target inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[var(--muted-foreground)] transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] dark:hover:bg-red-950/30"><span aria-hidden="true" className="text-xl leading-none">×</span></button></div>{date && onChange && <div className="mt-2"><EntryNoteEditor label={task.name} initialNote={task.note} onSave={async (note) => { const result = await updateDayTaskNote(task.id, date, note); if (result.error || !result.data) throw result.error ?? new Error('Could not save note.'); onChange(result.data as DayTask); return (result.data as DayTask).note ?? null; }} /></div>}</article>; }
 
 function PlanningTask(props: TaskProps) { const [pending, startTransition] = useTransition(); return <TaskShell task={props.task} pending={pending} onEdit={props.onEdit} onDelete={() => startTransition(async () => { const result = await deleteDayTask(props.task.id); if (!result.error) props.onDelete(); })}><span className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-[var(--border)] px-3 text-xs font-semibold text-[var(--muted-foreground)]">Planned</span></TaskShell>; }
 

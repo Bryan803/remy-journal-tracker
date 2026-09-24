@@ -16,7 +16,8 @@ describe('TaskBacklog', () => {
     vi.mocked(createTask).mockResolvedValue({ data: created, error: null } as never);
     render(<TaskBacklog initialTasks={[]} todayKey="2026-09-24" />);
     fireEvent.change(screen.getByLabelText('Task name'), { target: { value: 'Wash car' } });
-    fireEvent.change(screen.getByLabelText('Effort (optional)'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('combobox', { name: 'Effort (optional)' }));
+    fireEvent.click(screen.getByRole('option', { name: '2 / 5' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add task' }));
     await waitFor(() => expect(createTask).toHaveBeenCalledWith({ name: 'Wash car', effort: 2 }));
     expect(await screen.findByText('Wash car')).toBeVisible();

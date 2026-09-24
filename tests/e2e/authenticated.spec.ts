@@ -43,7 +43,7 @@ test.describe('Authenticated journeys', () => {
     await createHabit(page, countName, 'Count', { target: '2', unit: 'cups' });
     const countCard = page.locator('[data-testid^="habit-count-"]');
     const increaseCount = countCard.getByRole('button', {
-      name: 'Increase count (hold for +5)',
+      name: 'Increase count by 1',
     });
     await performServerAction(page, () => increaseCount.click());
     await page.reload();
@@ -325,7 +325,7 @@ async function createHabit(
     await page.getByRole('button', { name: 'Create a category' }).click();
     await page.getByPlaceholder('Category name').fill(options.categoryName);
     await page.getByRole('button', { name: 'Add category' }).click();
-    await expect(page.getByRole('option', { name: options.categoryName })).toHaveCount(1);
+    await expect(page.getByRole('combobox', { name: 'Category' })).toContainText(options.categoryName);
   }
 
   await page.getByRole('button', { name: 'Create Habit' }).click();

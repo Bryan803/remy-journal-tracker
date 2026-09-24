@@ -17,7 +17,7 @@ describe('non-blocking optimistic controls', () => {
     save.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
     save.mockResolvedValue({ data: saved(10), error: null });
     render(<CountHabit habit={base} completion={null} dateKey="2026-08-19" />);
-    const button = screen.getByRole('button', { name: 'Increase count (hold for +5)' });
+    const button = screen.getByRole('button', { name: 'Increase count by 1' });
     for (let index = 0; index < 10; index += 1) fireEvent.click(button);
     expect(within(screen.getByTestId('habit-count-habit')).getByLabelText('Current Habit value')).toHaveValue(10);
     expect(button).toBeEnabled();
@@ -41,6 +41,25 @@ describe('non-blocking optimistic controls', () => {
       completed: true,
       value: 2500,
     }));
+  });
+
+  it('applies signed count adjustments and a configured button step', async () => {
+    save.mockReset();
+    save.mockImplementation(async ({ value }) => ({ data: saved(value ?? 0), error: null }));
+    render(<CountHabit habit={{ ...base, increment_step: 3 }} completion={saved(4)} dateKey="2026-08-19" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Increase count by 3' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ value: 7 })));
+    const delta = screen.getByRole('textbox', { name: 'Add/Subtract Habit' });
+    fireEvent.change(delta, { target: { value: '1.5' } });
+    expect(delta).toHaveValue('');
+    fireEvent.change(delta, { target: { value: '-' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(save).toHaveBeenCalledTimes(1);
+    fireEvent.change(delta, { target: { value: '-20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ value: 0 })));
+    expect(delta).toHaveValue('');
+    expect(delta).toHaveFocus();
   });
 
   it('treats the negative tracker response as an explicit logged answer', async () => {

@@ -1,5 +1,7 @@
 'use client';
 
+import { Select } from '@/components/ui/Select';
+
 import { useState, useTransition } from 'react';
 import {
   disconnectCalendarConnection,
@@ -163,7 +165,7 @@ function Connection({ connection, calendars, pending, pendingId, onSync, onDisco
         <div className="mt-2 grid gap-2 sm:grid-cols-3">
           <label className="flex min-h-11 items-center gap-2 text-xs font-medium"><input type="checkbox" checked={calendar.is_visible} disabled={pendingId === calendar.id} onChange={(event) => onChangeCalendar(calendar, { is_visible: event.target.checked })} /> Show</label>
           <label className="flex min-h-11 items-center gap-2 text-xs font-medium"><input type="checkbox" checked={calendar.is_private} disabled={pendingId === calendar.id} onChange={(event) => onChangeCalendar(calendar, { is_private: event.target.checked })} /> Private</label>
-          <label className="text-xs font-medium">Color<select aria-label={`${calendar.name} color`} className="planner-input mt-1" value={calendar.color_token} disabled={pendingId === calendar.id} onChange={(event) => onChangeCalendar(calendar, { color_token: event.target.value as PlannerColorToken })}>{colors.map((color) => <option key={color.value} value={color.value}>{color.label}</option>)}</select></label>
+          <label className="text-xs font-medium">Color<Select aria-label={`${calendar.name} color`} className="planner-input mt-1" value={calendar.color_token} disabled={pendingId === calendar.id} onChange={(event) => onChangeCalendar(calendar, { color_token: event.target.value as PlannerColorToken })}>{colors.map((color) => <option key={color.value} value={color.value}>{color.label}</option>)}</Select></label>
         </div>
       </div>) : <p className="text-xs text-[var(--muted-foreground)]">Refresh this account to discover calendars.</p>}</div>
     </div>

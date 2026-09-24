@@ -80,6 +80,34 @@ describe('DayTaskList', () => {
     expect(screen.getByText('10 / 20 times')).toBeVisible();
   });
 
+  it('saves absolute and signed task progress', async () => {
+    const task: DayTask = { id: 'track-entry', user_id: 'user-1', name: 'Read pages', task_date: '2026-08-19', type: 'track', target_value: 20, target_unit: 'pages', current_value: 2, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' };
+    vi.mocked(updateDayTaskProgress).mockReset().mockImplementation(async (_id, _date, value) => ({ data: { ...task, current_value: value }, error: null } as never));
+    render(<DayTaskList initialTasks={[task]} date="2026-08-19" />);
+    const current = screen.getByRole('spinbutton', { name: 'Current Read pages value' });
+    fireEvent.change(current, { target: { value: '8' } });
+    fireEvent.blur(current);
+    await waitFor(() => expect(updateDayTaskProgress).toHaveBeenCalledWith('track-entry', '2026-08-19', 8));
+    const delta = screen.getByRole('textbox', { name: 'Add/Subtract Read pages' });
+    fireEvent.change(delta, { target: { value: '-10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(updateDayTaskProgress).toHaveBeenLastCalledWith('track-entry', '2026-08-19', 0));
+    expect(delta).toHaveValue('');
+  });
+
+  it('restores failed typed task progress and retries the same value', async () => {
+    const task: DayTask = { id: 'track-retry', user_id: 'user-1', name: 'Read pages', task_date: '2026-08-19', type: 'track', target_value: 20, target_unit: 'pages', current_value: 2, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' };
+    vi.mocked(updateDayTaskProgress).mockReset().mockResolvedValueOnce({ data: null, error: new Error('Offline') } as never).mockResolvedValueOnce({ data: { ...task, current_value: 5 }, error: null } as never);
+    render(<DayTaskList initialTasks={[task]} date="2026-08-19" />);
+    const delta = screen.getByRole('textbox', { name: 'Add/Subtract Read pages' });
+    fireEvent.change(delta, { target: { value: '+3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
+    expect(screen.getByText('2 / 20 pages')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(updateDayTaskProgress).toHaveBeenLastCalledWith('track-retry', '2026-08-19', 5));
+  });
+
   it('keeps future dates planning-only while allowing definition edits with an immutable type', async () => {
     const task: DayTask = { id: 'future', user_id: 'user', name: 'Pack bag', task_date: '2026-08-26', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' };
     vi.mocked(updateDayTask).mockResolvedValue({ data: { ...task, name: 'Pack travel bag' }, error: null } as never);

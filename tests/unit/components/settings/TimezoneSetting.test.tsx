@@ -19,15 +19,16 @@ describe('TimezoneSetting', () => {
   it('detects a browser time zone for legacy UTC profiles and prompts for backfill', async () => {
     render(<TimezoneSetting initialTimeZone="UTC" />);
 
-    expect(await screen.findByRole('combobox', { name: /time zone/i })).toHaveValue('Asia/Jakarta');
+    expect(await screen.findByRole('combobox', { name: /time zone/i })).toHaveTextContent('Asia/Jakarta');
     expect(screen.getByText(/profile still uses UTC/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /save time zone/i })).toBeEnabled();
   });
 
   it('saves the selected time zone and refreshes server-rendered dates', async () => {
     render(<TimezoneSetting initialTimeZone="Europe/London" />);
-    expect(screen.getByRole('combobox', { name: /time zone/i })).toHaveValue('Europe/London');
-    fireEvent.change(screen.getByRole('combobox', { name: /time zone/i }), { target: { value: 'Asia/Jakarta' } });
+    expect(screen.getByRole('combobox', { name: /time zone/i })).toHaveTextContent('Europe/London');
+    fireEvent.click(screen.getByRole('combobox', { name: /time zone/i }));
+    fireEvent.click(screen.getByRole('option', { name: 'Asia/Jakarta' }));
     fireEvent.click(screen.getByRole('button', { name: /save time zone/i }));
 
     await waitFor(() => expect(updateTimeZone).toHaveBeenCalledWith('Asia/Jakarta'));

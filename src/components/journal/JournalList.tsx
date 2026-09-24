@@ -1,5 +1,7 @@
 'use client';
 
+import { Select } from '@/components/ui/Select';
+
 import { useCallback, useState } from 'react';
 import Link from 'next/link';
 import { format, parseISO } from 'date-fns';
@@ -45,8 +47,8 @@ export function JournalList({ userId, initialEntries = [] }: JournalListProps) {
   return <div className="space-y-5">
     <form className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 sm:flex-row" onSubmit={(event) => { event.preventDefault(); void loadPage(0); }}>
       <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search your journal" aria-label="Search your journal" className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--ring)]" />
-      <select value={sort} onChange={(event) => { const next = event.target.value as JournalSort; setSort(next); void loadPage(0, search, next); }} aria-label="Sort journal entries" className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="recently_edited">Recently edited</option></select>
-      <select value={grouping} onChange={(event) => setGrouping(event.target.value as JournalGrouping)} aria-label="Group journal entries" className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"><option value="none">No grouping</option><option value="month">Group by month</option><option value="year">Group by year</option></select>
+      <Select value={sort} onChange={(event) => { const next = event.target.value as JournalSort; setSort(next); void loadPage(0, search, next); }} aria-label="Sort journal entries" className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="recently_edited">Recently edited</option></Select>
+      <Select value={grouping} onChange={(event) => setGrouping(event.target.value as JournalGrouping)} aria-label="Group journal entries" className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"><option value="none">No grouping</option><option value="month">Group by month</option><option value="year">Group by year</option></Select>
       <div className="flex rounded-xl border border-[var(--border)] p-1"><button type="button" onClick={() => updateView('grid')} aria-pressed={view === 'grid'} className={`rounded-lg px-3 py-1.5 text-sm ${view === 'grid' ? 'bg-[var(--secondary)] font-medium' : ''}`}>Grid</button><button type="button" onClick={() => updateView('list')} aria-pressed={view === 'list'} className={`rounded-lg px-3 py-1.5 text-sm ${view === 'list' ? 'bg-[var(--secondary)] font-medium' : ''}`}>List</button></div>
     </form>
     {error ? <Card className="py-8 text-center text-red-600 dark:text-red-400">{error}</Card> : visibleEntries.length === 0 ? <EmptyState search={search} /> : Object.entries(groups).map(([label, group]) => <section key={label || 'all'}><h2 className={label ? 'mb-3 text-sm font-semibold text-[var(--muted-foreground)]' : 'sr-only'}>{label || 'Entries'}</h2><div className={view === 'grid' ? 'grid gap-4 md:grid-cols-2' : 'space-y-3'}>{group.map((entry) => <EntryCard key={entry.id} entry={entry} view={view} />)}</div></section>)}

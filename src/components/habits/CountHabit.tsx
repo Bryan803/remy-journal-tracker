@@ -22,16 +22,18 @@ export function CountHabit({
     completion?.value ?? 0
   );
   const [draftValue, setDraftValue] = useState(String(completion?.value ?? 0));
+  const [delta, setDelta] = useState('');
   const [isPending, setIsPending] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const confirmedValue = useRef(completion?.value ?? 0);
   const desiredValue = useRef(completion?.value ?? 0);
   const saving = useRef(false);
   const failedValue = useRef<number | null>(null);
-  const longPressTimer = useRef<NodeJS.Timeout | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const deltaRef = useRef<HTMLInputElement | null>(null);
   const currentValue = optimisticValue;
   const targetValue = habit.target_value ?? 1;
+  const step = habit.increment_step ?? 1;
   const isCompleted = currentValue >= targetValue;
   const percentage = Math.min((currentValue / targetValue) * 100, 100);
 
@@ -102,21 +104,18 @@ export function CountHabit({
     updateValue(nextValue);
   };
 
-  const handleIncrement = () => updateValue(desiredValue.current + 1);
-  const handleDecrement = () => updateValue(desiredValue.current - 1);
-
-  const handleLongPressStart = () => {
-    longPressTimer.current = setTimeout(() => {
-      updateValue(desiredValue.current + 5);
-    }, 500);
+  const applyDelta = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!/^[+-]?\d+$/.test(delta)) return;
+    const amount = Number(delta);
+    if (!Number.isSafeInteger(amount)) return;
+    updateValue(desiredValue.current + amount);
+    setDelta('');
+    deltaRef.current?.focus();
   };
 
-  const handleLongPressEnd = () => {
-    if (longPressTimer.current) {
-      clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
-    }
-  };
+  const handleIncrement = () => updateValue(desiredValue.current + step);
+  const handleDecrement = () => updateValue(desiredValue.current - step);
 
   return (
     <div
@@ -128,7 +127,7 @@ export function CountHabit({
       }`}
       aria-busy={isPending || undefined}
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-col gap-3">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
             {habit.categories && (
@@ -181,7 +180,7 @@ export function CountHabit({
           </div>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 self-end">
           <button
             onClick={handleDecrement}
             disabled={currentValue <= 0}
@@ -192,18 +191,19 @@ export function CountHabit({
           </button>
           <button
             onClick={handleIncrement}
-            onMouseDown={handleLongPressStart}
-            onMouseUp={handleLongPressEnd}
-            onMouseLeave={handleLongPressEnd}
-            onTouchStart={handleLongPressStart}
-            onTouchEnd={handleLongPressEnd}
             className="interaction-target h-11 w-11 rounded-full bg-[#e3eee5] p-2 transition-colors hover:bg-[#d4e7d8] dark:bg-[#314a3a] dark:hover:bg-[#3c5c48]"
-            aria-label="Increase count (hold for +5)"
+            aria-label={`Increase count by ${step}`}
           >
             <PlusIcon className="h-5 w-5 text-[#477760] dark:text-[#b8d8c1]" />
           </button>
         </div>
       </div>
+      <form onSubmit={applyDelta} className="mt-3 flex flex-wrap items-end gap-2">
+        <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium text-[var(--muted-foreground)]">Add/Subtract
+          <input ref={deltaRef} type="text" inputMode="numeric" value={delta} onChange={(event) => { if (/^[+-]?\d*$/.test(event.target.value)) setDelta(event.target.value); }} aria-label={`Add/Subtract ${habit.name}`} className="h-11 w-full min-w-0 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-base text-[var(--card-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]" />
+        </label>
+        <button type="submit" className="h-11 rounded-xl bg-[var(--secondary)] px-4 text-sm font-semibold">Apply</button>
+      </form>
       {saveError && (
         <p role="alert" className="mt-2 text-sm text-[#a33f3f] dark:text-[#f0aaaa]">
           Count was restored because it could not be saved.{' '}

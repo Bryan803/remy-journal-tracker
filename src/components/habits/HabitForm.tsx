@@ -1,5 +1,7 @@
 'use client';
 
+import { Select } from '@/components/ui/Select';
+
 import { useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import type {
@@ -22,6 +24,7 @@ interface HabitFormProps {
     type: HabitType;
     target_value: number | null;
     target_unit: string | null;
+    increment_step?: number | null;
     target_time?: string | null;
     tracker_positive_label?: string;
     tracker_negative_label?: string;
@@ -103,6 +106,7 @@ export function HabitForm({
   const [type, setType] = useState<HabitType>(habit?.type ?? 'yes_no');
   const [targetValue, setTargetValue] = useState(habit?.target_value ?? 1);
   const [targetUnit, setTargetUnit] = useState(habit?.target_unit ?? '');
+  const [incrementStep, setIncrementStep] = useState(habit?.increment_step ?? 1);
   const [targetTime, setTargetTime] = useState(
     habit?.target_time?.slice(0, 5) ?? ''
   );
@@ -186,6 +190,7 @@ export function HabitForm({
           target_value:
             type === 'count' || type === 'timed' ? targetValue : null,
           target_unit: type === 'count' ? targetUnit || null : type === 'tracker' && trackerMode === 'number' ? trackerUnit.trim() || null : null,
+          increment_step: type === 'count' ? incrementStep : null,
           target_time: type === 'time' ? targetTime : null,
           tracker_positive_label: type === 'tracker' ? trackerPositiveLabel.trim() : null,
           tracker_negative_label: type === 'tracker' ? trackerNegativeLabel.trim() : null,
@@ -320,7 +325,7 @@ export function HabitForm({
             </button>
           )}
         </div>
-        <select
+        <Select
           id="habit-category"
           value={categoryId}
           onChange={(e) => setCategoryId(e.target.value)}
@@ -332,7 +337,7 @@ export function HabitForm({
               {cat.name}
             </option>
           ))}
-        </select>
+        </Select>
 
         {isAddingCategory && (
           <div className="mt-3 rounded-lg border border-gray-200 dark:border-gray-700 p-4 space-y-3">
@@ -473,7 +478,7 @@ export function HabitForm({
       </fieldset>
 
       {type === 'count' && (
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
               Target
@@ -498,6 +503,9 @@ export function HabitForm({
               placeholder="e.g., glasses"
             />
           </div>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Button step
+            <input type="number" min="1" max="10000" step="1" value={incrementStep} onChange={(event) => setIncrementStep(Number(event.target.value))} className="mt-1 min-h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3" />
+          </label>
         </div>
       )}
 
@@ -522,7 +530,7 @@ export function HabitForm({
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
           Schedule
         </label>
-        <select
+        <Select
           value={scheduleType}
           onChange={(e) => setScheduleType(e.target.value as ScheduleType)}
           className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
@@ -532,7 +540,7 @@ export function HabitForm({
               {s.label}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
 
       {scheduleType === 'specific_days' && (
