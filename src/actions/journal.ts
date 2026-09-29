@@ -159,7 +159,8 @@ export async function addAttachment(
   entryId: string,
   type: AttachmentType,
   url: string,
-  caption?: string
+  caption?: string,
+  metadata?: { original_filename: string; mime_type: string; file_size_bytes: number; entry_date: string }
 ): Promise<AttachmentResult> {
   const supabase = await createClient();
 
@@ -171,6 +172,10 @@ export async function addAttachment(
   if (authError || !user) {
     return { data: null, error: new Error('Unauthorized') };
   }
+
+  if (metadata && (typeof metadata.original_filename !== 'string' || metadata.original_filename.length > 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(metadata.mime_type) || !Number.isInteger(metadata.file_size_bytes) || metadata.file_size_bytes < 0 || metadata.file_size_bytes > 5 * 1024 * 1024 || !url.startsWith(`${user.id}/`))) return { data: null, error: new Error('Invalid attachment metadata') };
+  const parent = await (supabase as any).from('journal_entries').select('entry_date').eq('id', entryId).eq('user_id', user.id).single();
+  if (parent.error || !parent.data) return { data: null, error: parent.error ?? new Error('Entry not found') };
 
   const { data: existingAttachments } = await (supabase as any)
     .from('journal_attachments')
@@ -185,6 +190,8 @@ export async function addAttachment(
       : 0;
 
   const attachmentData: JournalAttachmentInsert = {
+    ...(metadata ?? {}),
+    entry_date: (parent.data as { entry_date: string }).entry_date,
     entry_id: entryId,
     type,
     url,

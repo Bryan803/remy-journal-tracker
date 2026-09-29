@@ -48,7 +48,7 @@ export default function LoginPage() {
     <main className="grid min-h-dvh place-items-center bg-[radial-gradient(circle_at_top_right,var(--ambient-glow),transparent_30rem),var(--background)] p-5">
       <section className="w-full max-w-md rounded-3xl border border-[var(--border)] bg-[var(--card)] p-7 shadow-[0_24px_65px_rgb(45_72_59_/_0.16)] sm:p-9">
         <p className="text-sm font-medium text-[var(--accent)]">Welcome to</p>
-        <h1 className="mt-1 text-4xl font-semibold tracking-tight">re;My</h1>
+        <h1 className="mt-1 text-4xl font-semibold tracking-tight">re;my</h1>
         <p className="mt-3 text-sm leading-6 text-[var(--muted-foreground)]">A gentle home for habits, notes, and the moments you want to keep.</p>
         <form onSubmit={submit} className="mt-7 space-y-4">
           <label className="block text-sm font-medium">Email<input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" className="mt-1.5 min-h-12 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]" /></label>

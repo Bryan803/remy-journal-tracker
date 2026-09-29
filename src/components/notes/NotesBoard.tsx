@@ -22,6 +22,9 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
   const [message, setMessage] = useState('');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [quickTitle, setQuickTitle] = useState('');
+  const [quickType, setQuickType] = useState<NoteType>('regular');
+  const [quickReminderAt, setQuickReminderAt] = useState('');
   const noteBodyRef = useRef<HTMLTextAreaElement>(null);
   const manualBodyHeight = useRef(0);
   const autosizeBody = useCallback(() => {
@@ -102,6 +105,16 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
       router.refresh();
     });
 
+  const quickAdd = () => startTransition(async () => {
+    setMessage('');
+    const result = await saveNote({ title: quickTitle.trim(), body: '', type: quickType, reminder_at: quickType === 'reminder' ? new Date(quickReminderAt).toISOString() : null, is_private: false });
+    if (result.error || !result.data) { setMessage('The note could not be saved. Please try again.'); return; }
+    setNotes((current) => [result.data!, ...current]);
+    setQuickTitle('');
+    setMessage(quickType === 'reminder' ? 'Reminder added.' : 'Note added.');
+    router.refresh();
+  });
+
   const changeStatus = (id: string, status: NoteStatus) =>
     startTransition(async () => {
       setUpdatingId(id);
@@ -140,12 +153,23 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
 
   return (
     <div className="mx-auto max-w-5xl px-1 py-3 sm:px-2 sm:py-6">
-      <h1 className="text-3xl font-semibold">Notes</h1>
-      <p className="mt-2 text-sm text-[var(--muted-foreground)]">
-        Keep ideas nearby, with reminders when timing matters.
-      </p>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div><p className="mb-2 text-sm font-medium text-[var(--muted-foreground)]">A place to come back to</p><h1 className="text-4xl font-semibold tracking-tight [text-wrap:balance]">Notes</h1><p className="mt-3 max-w-prose text-sm leading-6 text-[var(--muted-foreground)]">Keep ideas nearby, with reminders when timing matters.</p></div>
+        <p className="text-sm text-[var(--muted-foreground)] tabular-nums">{sections.notes.length} notes · {sections.activeReminders.length} active reminders</p>
+      </header>
 
-      <section id="note-editor" className="mt-6 scroll-mt-6 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_34px_rgb(48_61_52_/_0.06)]">
+      <form aria-label="Quick add" onSubmit={(event) => { event.preventDefault(); if (quickTitle.trim() && !pending && (quickType !== 'reminder' || quickReminderAt)) quickAdd(); }} className="mt-6 rounded-3xl bg-[var(--secondary)] p-2 ring-1 ring-[var(--border)]">
+        <div className="flex flex-wrap items-center gap-2 rounded-[1.25rem] bg-[var(--card)] p-3 sm:p-4">
+          <div className="flex gap-1" aria-label="Quick add type">{(['regular', 'reminder'] as const).map((value) => <button key={value} type="button" aria-pressed={quickType === value} onClick={() => setQuickType(value)} className={`min-h-11 rounded-xl px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${quickType === value ? 'bg-[var(--primary-soft)] text-[var(--foreground)]' : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)]'}`}>{value === 'regular' ? 'Note' : 'Reminder'}</button>)}</div>
+          <label className="min-w-0 flex-1 basis-48"><span className="sr-only">Quick note title</span><input maxLength={200} required value={quickTitle} onChange={(event) => setQuickTitle(event.target.value)} placeholder="Capture an idea…" className="min-h-11 w-full rounded-xl bg-[var(--background)] px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]" /></label>
+          {quickType === 'reminder' && <label className="basis-full sm:basis-auto"><span className="sr-only">Quick reminder date and time</span><input required type="datetime-local" value={quickReminderAt} onChange={(event) => setQuickReminderAt(event.target.value)} className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-sm" /></label>}
+          <button disabled={pending || !quickTitle.trim() || (quickType === 'reminder' && !quickReminderAt)} className="min-h-11 rounded-xl bg-[var(--primary)] px-4 text-sm font-semibold text-[var(--primary-foreground)] focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:opacity-50">{pending ? 'Adding…' : 'Add'}</button>
+        </div>
+      </form>
+      {message && <p role="status" className="mt-3 text-sm text-[var(--muted-foreground)]">{message}</p>}
+
+      <details open={editingId ? true : undefined} id="note-editor" className="mt-4 scroll-mt-6 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_34px_rgb(48_61_52_/_0.06)]">
+        <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-[var(--ring)]">{editingId ? 'Edit note details' : 'Write a longer note or keep it private'}</summary>
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{editingId ? 'Edit note' : 'New note'}</h2>
           {editingId && <button type="button" onClick={resetForm} className="min-h-11 rounded-xl px-3 text-sm font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Cancel edit</button>}
@@ -214,17 +238,12 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
           >
             {editingId ? 'Save changes' : 'Add note'}
           </button>
-          {message && (
-            <p role="status" className="text-sm text-[var(--muted-foreground)]">
-              {message}
-            </p>
-          )}
         </div>
-      </section>
+      </details>
 
       <NoteSection
         title="Notes"
-        emptyMessage="No notes yet."
+        emptyMessage="No notes yet. Capture a title above, then add details whenever you need them."
         notes={sections.notes}
         updatingId={updatingId}
         onStatus={changeStatus}
@@ -233,22 +252,25 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
       />
       <NoteSection
         title="Active reminders"
-        emptyMessage="No active reminders."
+        emptyMessage="Nothing waiting on a date. Choose Reminder above to set your next nudge."
         notes={sections.activeReminders}
         updatingId={updatingId}
         onStatus={changeStatus}
         onEdit={beginEdit}
         onDelete={remove}
       />
-      <NoteSection
-        title="Completed reminders"
-        emptyMessage="Completed reminders will rest here."
+      <details className="mt-8 rounded-2xl bg-[var(--secondary)] p-4">
+        <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold tabular-nums focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Completed reminders · {sections.completedReminders.length}</summary>
+        <NoteSection
+        title="Completed"
+        emptyMessage="Completed reminders will rest here. Finish an active reminder to make room for the next one."
         notes={sections.completedReminders}
         updatingId={updatingId}
         onStatus={changeStatus}
         onEdit={beginEdit}
         onDelete={remove}
       />
+      </details>
     </div>
   );
 }
@@ -283,7 +305,7 @@ function NoteSection({
           {emptyMessage}
         </p>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="columns-1 gap-4 md:columns-2">
           {notes.map((note) => (
             <NoteCard
               key={note.id}
@@ -317,19 +339,22 @@ function NoteCard({
   const [expanded, setExpanded] = useState(false);
   const isLong = Boolean(note.body && (note.body.length > 240 || note.body.split('\n').length > 4));
   const bodyId = `note-body-${note.id}`;
+  const [now] = useState(() => Date.now());
+  const overdue = note.type === 'reminder' && !note.is_completed && Boolean(note.reminder_at && new Date(note.reminder_at).getTime() < now);
 
   return (
     <article
-      className={`rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)] transition-all duration-200 ${
+      aria-label={`${note.title}${overdue ? ' — overdue' : ''}`}
+      className={`mb-4 break-inside-avoid rounded-2xl border-t-4 ${overdue ? 'border-[var(--danger)] bg-[var(--danger-soft)]' : note.type === 'reminder' ? 'border-[var(--warning)] bg-[var(--card)]' : 'border-[var(--primary)] bg-[var(--card)]'} p-5 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)] transition-opacity duration-200 motion-reduce:transition-none ${
         updating ? 'scale-[0.985] opacity-60' : 'scale-100 opacity-100'
       }`}
     >
       <div className="flex justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <h3 className="break-words font-semibold">{note.title}</h3>
+          <h3 className="break-words font-semibold [text-wrap:balance]">{note.title}</h3>
           {note.type === 'reminder' && note.reminder_at && (
-            <p className="mt-1 text-xs text-[#806d49] dark:text-[#d9c48b]">
-              Reminder: {format(new Date(note.reminder_at), 'd MMMM yyyy, HH:mm')}
+            <p className={`mt-2 inline-block rounded-lg px-2 py-1 text-xs tabular-nums ${overdue ? 'bg-[var(--card)] text-[var(--danger)]' : 'bg-[var(--warning-soft)] text-[var(--warning)]'}`}>
+              {overdue ? 'Overdue · ' : 'Due · '}{format(new Date(note.reminder_at), 'd MMM yyyy, HH:mm')}
             </p>
           )}
         </div>
@@ -377,7 +402,7 @@ function NoteAction({
   return (
     <button
       onClick={onClick}
-      className="rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-3 py-1.5 text-sm font-medium text-[var(--secondary-foreground)] shadow-sm transition-all hover:-translate-y-0.5 hover:border-[#9ab1a3] hover:shadow-md active:translate-y-0 active:scale-95"
+      className="min-h-11 rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-3 py-1.5 text-sm font-medium text-[var(--secondary-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
     >
       {children}
     </button>

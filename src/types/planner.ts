@@ -266,6 +266,8 @@ export interface PlannerWeekData {
   occurrences: PlannerOccurrence[];
   openTasks: DayTask[];
   dueHabits: Habit[];
+  /** Habits referenced by habit blocks, so blocks can be completed from the timeline (Task 22). */
+  blockHabits: Habit[];
   noteReminders: Note[];
   journalExists: boolean;
   dayLog: PlannerDayLog | null;

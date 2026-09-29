@@ -18,14 +18,14 @@ vi.mock('next/dynamic', () => ({
     ({
       value,
       onChange,
-      textareaProps,
+      placeholder,
     }: {
       value?: string;
       onChange?: (value: string) => void;
-      textareaProps?: { placeholder?: string };
+      placeholder?: string;
     }) => (
       <textarea
-        placeholder={textareaProps?.placeholder}
+        placeholder={placeholder}
         value={value}
         onChange={(event) => onChange?.(event.target.value)}
       />

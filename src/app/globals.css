@@ -283,38 +283,6 @@ h3 {
   background: var(--foreground);
 }
 
-.journal-editor .w-md-editor,
-.journal-editor .w-md-editor-toolbar,
-.journal-editor .w-md-editor-text-pre,
-.journal-editor .w-md-editor-text-input,
-.journal-editor .wmde-markdown {
-  background-color: var(--card) !important;
-  color: var(--foreground) !important;
-}
-
-.journal-editor .w-md-editor {
-  border: 0 !important;
-  box-shadow: none !important;
-}
-
-.journal-editor .w-md-editor-toolbar {
-  border-bottom-color: var(--border) !important;
-}
-
-.journal-editor .w-md-editor-toolbar button {
-  color: var(--muted-foreground) !important;
-}
-
-.journal-editor .w-md-editor-text-input {
-  caret-color: var(--foreground) !important;
-  color: var(--foreground) !important;
-  -webkit-text-fill-color: var(--foreground) !important;
-}
-
-.journal-editor .w-md-editor-text-pre {
-  opacity: 0 !important;
-}
-
 .cozy-form input:not([type='checkbox']):not([type='radio']),
 select,
 .cozy-form textarea {
@@ -420,4 +388,21 @@ select option {
 
 @media (prefers-reduced-motion: reduce) {
   .navigation-progress { animation: none; width: 100%; }
+}
+
+/* StatusMark — completion indicator (empty ring / Sign of Mammon sigil). */
+.status-mark { color: var(--muted-foreground); }
+.status-mark--done { color: var(--primary); }
+.dark .status-mark--done,
+.peach-blossom .status-mark--done { color: var(--accent); }
+.status-mark__sigil { transform-origin: center; }
+
+@keyframes status-mark-draw {
+  from { opacity: 0; transform: scale(0.6); }
+  to { opacity: 1; transform: scale(1); }
+}
+.status-mark--done .status-mark__sigil { animation: status-mark-draw 260ms ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .status-mark--done .status-mark__sigil { animation: none; }
 }

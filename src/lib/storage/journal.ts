@@ -1,5 +1,6 @@
 import imageCompression from 'browser-image-compression';
 import { createClient } from '@/lib/supabase/client';
+import { assertDateKey } from '@/lib/calendar-date';
 
 const BUCKET_NAME = 'journal-images';
 export const MAX_SOURCE_FILE_SIZE_BYTES = 25 * 1024 * 1024;
@@ -41,6 +42,7 @@ export interface SignedJournalImage {
 }
 
 export interface JournalImageUploadData extends SignedJournalImage {
+  originalFilename: string;
   originalSize: number;
   storedSize: number;
   mimeType: string;
@@ -56,11 +58,11 @@ interface DeleteResult {
   error: Error | null;
 }
 
-function isStoragePath(value: string): boolean {
-  return /^[^/]+\/[A-Za-z0-9._-]+$/.test(value);
+export function isStoragePath(value: string): boolean {
+  return /^[A-Za-z0-9_-]+\/(?:\d{4}-\d{2}-\d{2}\/)?[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(value);
 }
 
-function toStoragePath(value: string): string | null {
+export function toStoragePath(value: string): string | null {
   if (isStoragePath(value)) return value;
   const match = value.match(
     new RegExp(`storage/v1/object/public/${BUCKET_NAME}/([^?]+)$`)
@@ -135,15 +137,17 @@ function supportsWebPEncoding(): boolean {
   }
 }
 
-function filenameForMimeType(originalFilename: string, mimeType: string): string {
-  const sanitizedName = sanitizeFilename(originalFilename) || 'image';
+export function buildJournalImagePath(userId: string, entryDate: string, originalFilename: string, mimeType: string): string {
+  assertDateKey(entryDate);
+  if (!/^[A-Za-z0-9_-]+$/.test(userId)) throw new Error('Invalid user id');
+  const sanitizedName = sanitizeFilename(originalFilename.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')) || 'image';
   const extension = getFileExtension(sanitizedName);
   const baseFilename = extension
     ? sanitizedName.slice(0, -extension.length)
     : sanitizedName;
   const outputExtension = EXTENSIONS_BY_MIME_TYPE[mimeType] ?? '.jpg';
 
-  return `${Date.now()}_${baseFilename || 'image'}${outputExtension}`;
+  return `${userId}/${entryDate}/${entryDate}_${baseFilename || 'image'}_${crypto.randomUUID().slice(0, 8)}${outputExtension}`;
 }
 
 async function convertHeicToJpeg(file: File): Promise<File> {
@@ -168,7 +172,8 @@ async function convertHeicToJpeg(file: File): Promise<File> {
 export async function uploadJournalImage(
   file: File,
   userId: string,
-  onProgress?: (stage: JournalImageUploadStage) => void
+  onProgress?: (stage: JournalImageUploadStage) => void,
+  entryDate?: string
 ): Promise<UploadResult> {
   try {
     const inputMimeType = getImageMimeType(file);
@@ -220,8 +225,9 @@ export async function uploadJournalImage(
       EXTENSIONS_BY_MIME_TYPE[compressedFile.type] && compressedFile.type
         ? compressedFile.type
         : requestedMimeType;
-    const filename = filenameForMimeType(file.name, outputMimeType);
-    const filePath = `${userId}/${filename}`;
+    const filePath = entryDate
+      ? buildJournalImagePath(userId, entryDate, file.name, outputMimeType)
+      : `${userId}/${Date.now()}_${crypto.randomUUID().slice(0, 8)}${EXTENSIONS_BY_MIME_TYPE[outputMimeType] ?? '.jpg'}`;
 
     const supabase = createClient();
     onProgress?.('uploading');
@@ -249,6 +255,7 @@ export async function uploadJournalImage(
       data: {
         ...signed,
         originalSize: file.size,
+        originalFilename: file.name,
         storedSize: compressedFile.size,
         mimeType: outputMimeType,
         storagePath: data.path,

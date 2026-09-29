@@ -2,7 +2,7 @@
 
 ## Overview
 
-re;My uses PostgreSQL via Supabase. All user-data tables use UUID primary keys and Row Level Security (RLS) for user data isolation.
+re;my uses PostgreSQL via Supabase. All user-data tables use UUID primary keys and Row Level Security (RLS) for user data isolation.
 
 ## Tables
 

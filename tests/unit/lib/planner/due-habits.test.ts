@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { selectUnplannedDueHabits } from '@/lib/planner/due-habits';
+import { buildPlannerOccurrences } from '@/lib/planner/occurrences';
+import type { Habit } from '@/types/database';
+import type { PlannerBlock, PlannerBlockException } from '@/types/planner';
+
+const habit = (id: string, name: string, extra: Partial<Habit> = {}): Habit => ({
+  id, user_id: 'user', category_id: null, name, description: null, type: 'yes_no',
+  target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {},
+  is_active: true, created_at: '2026-08-01T00:00:00Z', updated_at: '', ...extra,
+});
+
+const habitBlock = (id: string, habitId: string, startDate = '2026-08-24'): PlannerBlock => ({
+  id, user_id: 'user', source_type: 'habit', task_id: null, habit_id: habitId,
+  start_date: startDate, start_time: '08:00', duration_minutes: 30, reminder_offsets: [],
+  quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '',
+});
+
+const range = { rangeStart: '2026-08-24', rangeEnd: '2026-08-30', timeZone: 'UTC' } as const;
+const selectedDateKey = '2026-08-24'; // Monday
+const weekday = new Date(`${selectedDateKey}T00:00:00.000Z`).getUTCDay();
+
+function occurrencesFor(habits: Habit[], blocks: PlannerBlock[], blockExceptions: PlannerBlockException[] = []) {
+  return buildPlannerOccurrences({ calendars: [], events: [], eventExceptions: [], blocks, blockExceptions, tasks: [], habits, notes: [], ...range });
+}
+
+describe('selectUnplannedDueHabits', () => {
+  it('excludes a habit that is planned as a block on the selected date', () => {
+    const clockIn = habit('h1', 'Clock-In Kerja');
+    const habits = [clockIn];
+    const blocks = [habitBlock('b1', 'h1')];
+    const occurrences = occurrencesFor(habits, blocks);
+    const result = selectUnplannedDueHabits({ habits, dueHabits: [clockIn], blocks, occurrences, selectedDateKey, weekday });
+    expect(result).toEqual([]);
+  });
+
+  it('keeps a habit due when its block occurrence on that date is skipped', () => {
+    const clockIn = habit('h1', 'Clock-In Kerja');
+    const habits = [clockIn];
+    const blocks = [habitBlock('b1', 'h1')];
+    const blockExceptions: PlannerBlockException[] = [
+      { id: 'x1', user_id: 'user', block_id: 'b1', original_date: selectedDateKey, is_skipped: true, moved_date: null, start_time: null, duration_minutes: null, created_at: '', updated_at: '' },
+    ];
+    const occurrences = occurrencesFor(habits, blocks, blockExceptions);
+    const result = selectUnplannedDueHabits({ habits, dueHabits: [clockIn], blocks, occurrences, selectedDateKey, weekday });
+    expect(result.map((h) => h.id)).toEqual(['h1']);
+  });
+
+  it('deduplicates a habit that appears twice in dueHabits (e.g. times-per-week)', () => {
+    const swim = habit('h2', 'Swim', { schedule_type: 'times_per_week', schedule_config: { times: 2 } });
+    const result = selectUnplannedDueHabits({ habits: [swim], dueHabits: [swim, swim], blocks: [], occurrences: [], selectedDateKey, weekday });
+    expect(result.map((h) => h.id)).toEqual(['h2']);
+  });
+
+  it('keeps a habit due when it is only planned on another day', () => {
+    const clockIn = habit('h1', 'Clock-In Kerja');
+    const habits = [clockIn];
+    // Block starts on Tuesday; on the focused Monday it does not occur.
+    const blocks = [habitBlock('b1', 'h1', '2026-08-25')];
+    const occurrences = occurrencesFor(habits, blocks);
+    const result = selectUnplannedDueHabits({ habits, dueHabits: [clockIn], blocks, occurrences, selectedDateKey, weekday });
+    expect(result.map((h) => h.id)).toEqual(['h1']);
+  });
+});

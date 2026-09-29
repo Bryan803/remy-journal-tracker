@@ -1,0 +1,23 @@
+.live-markdown-editor .cm-editor { background: var(--card); color: var(--foreground); }
+.live-markdown-editor .cm-editor.cm-focused { outline: 2px solid var(--ring); outline-offset: -2px; }
+.live-markdown-editor .cm-content { min-height: 400px; padding: 1.5rem; font-family: inherit; line-height: 1.8; caret-color: var(--foreground); }
+.live-markdown-editor .cm-scroller { font-family: inherit; overflow-x: auto; }
+.live-markdown-editor .cm-placeholder { color: var(--muted-foreground); }
+.live-markdown-editor .cm-cursor { border-left-color: var(--foreground); }
+.live-markdown-editor .cm-selectionBackground { background: var(--primary-soft) !important; }
+.cm-live-heading-1 { font-size: 2rem; font-weight: 700; letter-spacing: -.03em; }
+.cm-live-heading-2 { font-size: 1.65rem; font-weight: 600; letter-spacing: -.02em; }
+.cm-live-heading-3 { font-size: 1.35rem; font-weight: 600; }
+.cm-live-heading-4, .cm-live-heading-5, .cm-live-heading-6 { font-size: 1.1rem; font-weight: 600; }
+.cm-live-bold { font-weight: 700; }
+.cm-live-italic { font-style: italic; }
+.cm-live-code { font-family: monospace; background: var(--secondary); border-radius: .3rem; }
+.cm-live-link { text-decoration: underline; text-underline-offset: .2em; }
+.cm-live-task { width: 1.25rem; height: 1.25rem; vertical-align: middle; accent-color: var(--primary); cursor: pointer; }
+.cm-live-task:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.cm-live-table { margin: 1rem 1.5rem; overflow-x: auto; cursor: text; }
+.cm-live-table table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.cm-live-table th, .cm-live-table td { padding: .6rem .8rem; border: 1px solid var(--border); text-align: left; }
+.cm-live-table th { background: var(--secondary); font-weight: 600; }
+.cm-live-table:focus-visible { outline: 2px solid var(--ring); }
+@media (max-width: 640px) { .live-markdown-editor .cm-content { padding: 1rem; } .cm-live-table { margin: 1rem; } }

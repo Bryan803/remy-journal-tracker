@@ -1,5 +1,6 @@
 import DataManagement from '@/components/settings/DataManagement';
+import { isPrivacyUnlocked } from '@/lib/privacy';
 
-export default function DataManagementPage() {
-  return <DataManagement />;
+export default async function DataManagementPage() {
+  return <DataManagement privateUnlocked={await isPrivacyUnlocked()} />;
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { Children, isValidElement, useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { FloatingLayer } from '@/components/ui/FloatingLayer';
 
 type Props = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'children'> & { children: ReactNode };
 type Choice = { value: string; label: string; disabled: boolean; group?: string };
@@ -33,13 +34,6 @@ export function Select({ children, value, defaultValue, onChange, name, id, clas
   const listId = useId();
 
   useEffect(() => {
-    if (!open) return;
-    const close = (event: PointerEvent) => { if (!rootRef.current?.contains(event.target as Node)) setOpen(false); };
-    document.addEventListener('pointerdown', close);
-    return () => document.removeEventListener('pointerdown', close);
-  }, [open]);
-
-  useEffect(() => {
     if (open) document.getElementById(`${listId}-${active}`)?.scrollIntoView?.({ block: 'nearest' });
   }, [open, active, listId]);
 
@@ -69,8 +63,10 @@ export function Select({ children, value, defaultValue, onChange, name, id, clas
       else if (event.key === 'Escape' && open) { event.preventDefault(); setOpen(false); }
       else if (event.key.length === 1 && /\S/.test(event.key)) { const now = Date.now(); search.current.text = `${now - search.current.time < 700 ? search.current.text : ''}${event.key.toLowerCase()}`; search.current.time = now; const index = options.findIndex((option) => !option.disabled && option.label.toLowerCase().startsWith(search.current.text)); if (index >= 0) { setActive(index); setOpen(true); } }
     }}><span className="truncate">{options[selectedIndex]?.label ?? ''}</span><span aria-hidden="true">⌄</span></button>
-    {open && <div id={listId} role="listbox" className="absolute left-0 top-full z-[60] mt-1 max-h-64 min-w-full overflow-auto rounded-xl border border-[var(--border)] bg-[var(--card)] p-1 shadow-lg">
-      {options.map((option, index) => <div key={`${option.value}-${index}`} id={`${listId}-${index}`} role="option" aria-label={option.label} aria-selected={option.value === selected} aria-disabled={option.disabled || undefined} onMouseEnter={() => setActive(index)} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(index)} className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-sm ${active === index ? 'bg-[var(--secondary)]' : ''} ${option.disabled ? 'opacity-50' : ''}`}>{option.group && (index === 0 || options[index - 1].group !== option.group) && <span className="block text-xs font-semibold text-[var(--muted-foreground)]">{option.group}</span>}{option.label}</div>)}
-    </div>}
+    <FloatingLayer anchorRef={buttonRef} open={open} onDismiss={() => setOpen(false)} align="stretch" gap={4} className="z-[60] rounded-xl border border-[var(--border)] bg-[var(--card)] p-1 shadow-lg">
+      <div id={listId} role="listbox">
+        {options.map((option, index) => <div key={`${option.value}-${index}`} id={`${listId}-${index}`} role="option" aria-label={option.label} aria-selected={option.value === selected} aria-disabled={option.disabled || undefined} onMouseEnter={() => setActive(index)} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(index)} className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-sm ${active === index ? 'bg-[var(--secondary)]' : ''} ${option.disabled ? 'opacity-50' : ''}`}>{option.group && (index === 0 || options[index - 1].group !== option.group) && <span className="block text-xs font-semibold text-[var(--muted-foreground)]">{option.group}</span>}{option.label}</div>)}
+      </div>
+    </FloatingLayer>
   </div>;
 }

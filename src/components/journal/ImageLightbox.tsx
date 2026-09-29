@@ -273,6 +273,7 @@ export function ImageLightbox({
         <ChevronRightIcon className="h-6 w-6" />
       </button>
 
+      <p className="absolute bottom-24 max-w-[80vw] break-words rounded-xl bg-black/60 px-3 py-2 text-center text-sm text-white">{image.alt}</p>
       <div className="absolute bottom-4 flex items-center gap-2 rounded-xl bg-black/60 p-2">
         <button
           type="button"

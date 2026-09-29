@@ -25,7 +25,12 @@ import {
   type PlannerSeriesScope,
 } from '@/actions/planner';
 import { addCalendarDays, formatCalendarDateKey } from '@/lib/calendar-date';
+import { recordCompletion } from '@/lib/habits/completions';
 import { Button, Modal, ModalFooter } from '@/components/ui';
+import { DateChips } from '@/components/ui/DateChips';
+import { StatusMark } from '@/components/ui/StatusMark';
+import { NumberStepper } from '@/components/ui/NumberStepper';
+import { FloatingLayer } from '@/components/ui/FloatingLayer';
 import type {
   PlannerCalendar,
   PlannerDayLog,
@@ -36,9 +41,11 @@ import type {
   PlannerReminderCue,
   PlannerWeekData,
 } from '@/types/planner';
+import type { Habit } from '@/types/database';
 import { PlannerSchedule } from './PlannerSchedule';
 
 type Orientation = 'vertical' | 'horizontal';
+type PlannerView = 'day' | 'week';
 type ToolPanel = 'calendars' | 'tasks' | 'habits' | 'log' | null;
 
 interface PlannerWorkspaceProps {
@@ -46,6 +53,7 @@ interface PlannerWorkspaceProps {
   reminderCues: PlannerReminderCue[];
   todayKey: string;
   initialOrientation: Orientation;
+  initialView: PlannerView;
 }
 
 const weekdayCodes = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const;
@@ -56,38 +64,94 @@ const colorOptions: Array<{ token: PlannerCalendar['color_token']; label: string
   { token: 'amber', label: 'Amber' }, { token: 'clay', label: 'Clay' },
 ];
 
-function dateUrl(pathname: string, dateKey: string, orientation: Orientation) {
-  return `${pathname}?date=${dateKey}&orientation=${orientation}`;
+function dateUrl(pathname: string, dateKey: string, orientation: Orientation, view: PlannerView) {
+  return `${pathname}?date=${dateKey}&orientation=${orientation}&view=${view}`;
 }
 
-export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialOrientation }: PlannerWorkspaceProps) {
+export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialOrientation, initialView }: PlannerWorkspaceProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const orientation = initialOrientation;
+  const view = initialView;
   const [eventEditor, setEventEditor] = useState<{ occurrence?: PlannerOccurrence; dateKey: string; startTime: string; duration: number } | null>(null);
-  const [blockEditor, setBlockEditor] = useState<{ sourceType: 'task' | 'habit'; sourceId: string; title: string; weeklyQuota?: number } | null>(null);
+  const [blockEditor, setBlockEditor] = useState<{ sourceType: 'task' | 'habit'; sourceId: string; title: string; weeklyQuota?: number; initialDate?: string; initialTime?: string } | null>(null);
   const [blockOccurrence, setBlockOccurrence] = useState<PlannerOccurrence | null>(null);
   const [calendarManager, setCalendarManager] = useState(false);
   const [toolPanel, setToolPanel] = useState<ToolPanel>(null);
   const [pending, startTransition] = useTransition();
-  const dates = useMemo(() => Array.from({ length: 7 }, (_, index) => addCalendarDays(initialData.startDateKey, index)), [initialData.startDateKey]);
+  // Tracks the tray item currently being dragged onto the timeline (Task 20).
+  const draggedItem = useRef<{ sourceType: 'task' | 'habit'; sourceId: string; title: string; weeklyQuota?: number } | null>(null);
+  const handleTimelineDrop = (dateKey: string, startTime: string) => {
+    const item = draggedItem.current;
+    draggedItem.current = null;
+    if (!item) return;
+    setBlockEditor({ ...item, initialDate: dateKey, initialTime: startTime });
+  };
+  // Drag-to-reschedule (Task 21): shift a block/event's start time on its own day and save via the existing actions.
+  const handleReschedule = (occurrence: PlannerOccurrence, newStartTime: string) => {
+    const originalDate = occurrence.occurrenceKey.split(':').at(-1) ?? occurrence.dateKey;
+    if (occurrence.kind === 'task' || occurrence.kind === 'habit') {
+      startTransition(async () => {
+        const result = await setPlannerBlockException(occurrence.sourceId, originalDate, { startTime: newStartTime, durationMinutes: occurrence.durationMinutes ?? 30 });
+        if (!result.error) router.refresh();
+      });
+    } else if (occurrence.kind === 'event') {
+      const event = initialData.events.find((item) => item.id === occurrence.sourceId);
+      if (event?.recurrence) {
+        // Recurring events must let the user choose this-occurrence / following / series, so open the editor prefilled.
+        setEventEditor({ occurrence: { ...occurrence, startTime: newStartTime }, dateKey: occurrence.dateKey, startTime: newStartTime, duration: occurrence.durationMinutes ?? 60 });
+        return;
+      }
+      if (!event) return;
+      startTransition(async () => {
+        const result = await updatePlannerEvent(event.id, {
+          title: event.title, calendarId: event.calendar_id, isAllDay: event.is_all_day,
+          startDate: occurrence.dateKey, startTime: newStartTime, durationMinutes: occurrence.durationMinutes ?? event.duration_minutes ?? 60,
+          allDayDurationDays: event.all_day_duration_days, location: event.location ?? '', notes: event.notes ?? '',
+          recurrence: null, reminderOffsets: event.reminder_offsets,
+        }, 'series', originalDate);
+        if (!result.error) router.refresh();
+      });
+    }
+  };
   const selectedDate = initialData.selectedDateKey;
+  // Week view spans the loaded Monday–Sunday; day view shows only the selected day (reusing the same week data).
+  const dates = useMemo(
+    () => view === 'day' ? [selectedDate] : Array.from({ length: 7 }, (_, index) => addCalendarDays(initialData.startDateKey, index)),
+    [view, selectedDate, initialData.startDateKey]
+  );
+  // The mobile day strip always offers the whole loaded week for quick day switching, even in day view.
+  const weekDates = useMemo(() => Array.from({ length: 7 }, (_, index) => addCalendarDays(initialData.startDateKey, index)), [initialData.startDateKey]);
+  // Map a habit-block occurrence (sourceId = block id) to its habit, for completing it from the timeline (Task 22).
+  const habitForBlock = useMemo(() => {
+    const habitsById = new Map(initialData.blockHabits.map((habit) => [habit.id, habit]));
+    const blockToHabit = new Map(initialData.blocks.filter((block) => block.habit_id).map((block) => [block.id, block.habit_id as string]));
+    return (occurrence: PlannerOccurrence) => {
+      const habitId = blockToHabit.get(occurrence.sourceId);
+      return habitId ? habitsById.get(habitId) : undefined;
+    };
+  }, [initialData.blockHabits, initialData.blocks]);
 
   useEffect(() => {
-    if (searchParams.get('orientation')) return;
-    const remembered = window.localStorage.getItem('remy-planner-orientation');
-    if (remembered === 'horizontal') {
-      router.replace(dateUrl(pathname, selectedDate, 'horizontal'), { scroll: false });
+    if (searchParams.get('orientation') && searchParams.get('view')) return;
+    const rememberedOrientation = (window.localStorage.getItem('remy-planner-orientation') as Orientation | null) ?? orientation;
+    const rememberedView = (window.localStorage.getItem('remy-planner-view') as PlannerView | null) ?? view;
+    if (rememberedOrientation !== orientation || rememberedView !== view) {
+      router.replace(dateUrl(pathname, selectedDate, rememberedOrientation, rememberedView), { scroll: false });
     }
-  }, [pathname, router, searchParams, selectedDate]);
+  }, [orientation, pathname, router, searchParams, selectedDate, view]);
 
-  const navigate = (dateKey: string, nextOrientation = orientation) => startTransition(() => {
-    router.push(dateUrl(pathname, dateKey, nextOrientation), { scroll: false });
+  const navigate = (dateKey: string, nextOrientation = orientation, nextView = view) => startTransition(() => {
+    router.push(dateUrl(pathname, dateKey, nextOrientation, nextView), { scroll: false });
   });
   const changeOrientation = (value: Orientation) => {
     window.localStorage.setItem('remy-planner-orientation', value);
-    startTransition(() => router.replace(dateUrl(pathname, selectedDate, value), { scroll: false }));
+    startTransition(() => router.replace(dateUrl(pathname, selectedDate, value, view), { scroll: false }));
+  };
+  const changeView = (value: PlannerView) => {
+    window.localStorage.setItem('remy-planner-view', value);
+    startTransition(() => router.replace(dateUrl(pathname, selectedDate, orientation, value), { scroll: false }));
   };
   const openOccurrence = (occurrence: PlannerOccurrence) => {
     if (occurrence.kind === 'external') {
@@ -107,12 +171,15 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
       <div>
         <p className="text-sm font-semibold text-[var(--accent)]">Weekly planner</p>
         <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">Make space for the whole day</h1>
-        <p className="mt-1 text-sm text-[var(--muted-foreground)]">{formatCalendarDateKey(initialData.startDateKey, { month: 'long', day: 'numeric' })} – {formatCalendarDateKey(initialData.endDateKey, { month: 'long', day: 'numeric', year: 'numeric' })}</p>
+        <p className="mt-1 text-sm text-[var(--muted-foreground)]">{view === 'day' ? formatCalendarDateKey(selectedDate, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : <>{formatCalendarDateKey(initialData.startDateKey, { month: 'long', day: 'numeric' })} – {formatCalendarDateKey(initialData.endDateKey, { month: 'long', day: 'numeric', year: 'numeric' })}</>}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="secondary" aria-label="Previous week" onClick={() => navigate(addCalendarDays(initialData.startDateKey, -7))}><ChevronLeftIcon /> <span className="hidden sm:inline">Previous</span></Button>
+        <Button variant="secondary" aria-label={view === 'day' ? 'Previous day' : 'Previous week'} onClick={() => navigate(view === 'day' ? addCalendarDays(selectedDate, -1) : addCalendarDays(initialData.startDateKey, -7))}><ChevronLeftIcon /> <span className="hidden sm:inline">Previous</span></Button>
         <Button variant="secondary" onClick={() => navigate(todayKey)}>Today</Button>
-        <Button variant="secondary" aria-label="Next week" onClick={() => navigate(addCalendarDays(initialData.startDateKey, 7))}><span className="hidden sm:inline">Next</span> <ChevronRightIcon /></Button>
+        <Button variant="secondary" aria-label={view === 'day' ? 'Next day' : 'Next week'} onClick={() => navigate(view === 'day' ? addCalendarDays(selectedDate, 1) : addCalendarDays(initialData.startDateKey, 7))}><span className="hidden sm:inline">Next</span> <ChevronRightIcon /></Button>
+        <div className="flex rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-1" aria-label="Planner range">
+          {(['day', 'week'] as const).map((value) => <button key={value} type="button" onClick={() => changeView(value)} aria-pressed={view === value} className={`min-h-11 rounded-lg px-3 text-sm font-semibold capitalize ${view === value ? 'bg-[var(--card)] text-[var(--primary)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{value}</button>)}
+        </div>
         <div className="flex rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-1" aria-label="Time axis orientation">
           {(['vertical', 'horizontal'] as const).map((value) => <button key={value} type="button" onClick={() => changeOrientation(value)} aria-pressed={orientation === value} className={`min-h-11 rounded-lg px-3 text-sm font-semibold capitalize ${orientation === value ? 'bg-[var(--card)] text-[var(--primary)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{value}</button>)}
         </div>
@@ -126,7 +193,15 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
     </section>}
 
     <nav className="mb-3 grid grid-cols-7 gap-1 xl:hidden" aria-label="Select day">
-      {dates.map((dateKey) => <button key={dateKey} type="button" onClick={() => navigate(dateKey)} aria-current={dateKey === selectedDate ? 'date' : undefined} className={`min-h-14 rounded-xl border px-1 py-2 text-center ${dateKey === selectedDate ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]' : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]'}`}><span className="block text-[10px] font-semibold uppercase">{formatCalendarDateKey(dateKey, { weekday: 'narrow' })}</span><strong className="text-sm">{Number(dateKey.slice(-2))}</strong></button>)}
+      {weekDates.map((dateKey) => {
+        const isSelected = dateKey === selectedDate;
+        const isToday = dateKey === todayKey;
+        return <button key={dateKey} type="button" onClick={() => navigate(dateKey)} aria-current={isSelected ? 'date' : undefined} className={`min-h-14 rounded-xl border px-1 py-2 text-center ${isSelected ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]' : isToday ? 'border-[var(--border)] bg-[var(--card)] text-[var(--primary)]' : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]'}`}>
+          <span className="block text-[10px] font-semibold uppercase">{formatCalendarDateKey(dateKey, { weekday: 'narrow' })}</span>
+          <strong className="text-sm">{Number(dateKey.slice(-2))}</strong>
+          {isToday && <span aria-hidden="true" className="mx-auto mt-0.5 block h-1 w-1 rounded-full bg-[var(--primary)]" />}
+        </button>;
+      })}
     </nav>
 
     <div className="mb-3 grid grid-cols-4 gap-2 xl:hidden">
@@ -137,17 +212,17 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
     </div>
 
     <div className="grid min-w-0 gap-4 xl:grid-cols-[17rem_minmax(0,1fr)]">
-      <aside className="hidden space-y-3 xl:block" aria-label="Planner tools">
-        <UtilityRail data={initialData} selectedDate={selectedDate} onDateChange={navigate} onManageCalendars={() => setCalendarManager(true)} onSchedule={(sourceType, sourceId, title, weeklyQuota) => setBlockEditor({ sourceType, sourceId, title, weeklyQuota })} onOpenLog={() => setToolPanel('log')} />
+      <aside className="hidden space-y-3 xl:block xl:sticky xl:top-3 xl:max-h-[calc(100dvh-1.5rem)] xl:overflow-y-auto" aria-label="Planner tools">
+        <UtilityRail data={initialData} selectedDate={selectedDate} onDateChange={navigate} onManageCalendars={() => setCalendarManager(true)} onSchedule={(sourceType, sourceId, title, weeklyQuota) => setBlockEditor({ sourceType, sourceId, title, weeklyQuota })} onDragItem={(item) => { draggedItem.current = item; }} onOpenLog={() => setToolPanel('log')} />
       </aside>
       <div className={`min-w-0 ${pending ? 'opacity-65' : ''}`} aria-busy={pending}>
-        <PlannerSchedule dates={dates} selectedDate={selectedDate} todayKey={todayKey} orientation={orientation} occurrences={initialData.occurrences} onSelectDate={navigate} onCreate={(dateKey, startTime, duration) => setEventEditor({ dateKey, startTime, duration })} onOpen={openOccurrence} />
-        <p className="mt-2 text-xs text-[var(--muted-foreground)]">Click or drag an empty time slot to create an event. All actions are also available through the keyboard-friendly event form.</p>
+        <PlannerSchedule dates={dates} selectedDate={selectedDate} todayKey={todayKey} orientation={orientation} occurrences={initialData.occurrences} onSelectDate={navigate} onCreate={(dateKey, startTime, duration) => setEventEditor({ dateKey, startTime, duration })} onOpen={openOccurrence} onDropItem={handleTimelineDrop} onReschedule={handleReschedule} renderHabitControl={(occurrence) => { const habit = habitForBlock(occurrence); return habit ? <HabitBlockControl key={occurrence.occurrenceKey} habit={habit} dateKey={occurrence.dateKey} todayKey={todayKey} onDone={() => router.refresh()} /> : null; }} />
+        <p className="mt-2 text-xs text-[var(--muted-foreground)]">Click or drag an empty time slot to create an event, or drag a task/habit from the tray onto the timeline to schedule it. All actions are also available through the keyboard-friendly event form.</p>
       </div>
     </div>
 
     {eventEditor && <EventEditor key={eventEditor.occurrence?.occurrenceKey ?? `${eventEditor.dateKey}:${eventEditor.startTime}`} openState={eventEditor} data={initialData} onClose={() => setEventEditor(null)} onSaved={() => { setEventEditor(null); router.refresh(); }} />}
-    {blockEditor && <BlockEditor key={`${blockEditor.sourceType}:${blockEditor.sourceId}:${selectedDate}`} state={blockEditor} selectedDate={selectedDate} onClose={() => setBlockEditor(null)} onSaved={() => { setBlockEditor(null); router.refresh(); }} />}
+    {blockEditor && <BlockEditor key={`${blockEditor.sourceType}:${blockEditor.sourceId}:${blockEditor.initialDate ?? selectedDate}:${blockEditor.initialTime ?? ''}`} state={blockEditor} selectedDate={selectedDate} todayKey={todayKey} onClose={() => setBlockEditor(null)} onSaved={() => { setBlockEditor(null); router.refresh(); }} />}
     {blockOccurrence && <BlockOccurrenceEditor key={blockOccurrence.occurrenceKey} occurrence={blockOccurrence} onClose={() => setBlockOccurrence(null)} onSaved={() => { setBlockOccurrence(null); router.refresh(); }} />}
     <CalendarManager isOpen={calendarManager || toolPanel === 'calendars'} calendars={initialData.calendars} onClose={() => { setCalendarManager(false); setToolPanel(null); }} onChanged={() => router.refresh()} />
     <Modal isOpen={toolPanel === 'tasks'} onClose={() => setToolPanel(null)} title="Tasks"><TaskTray data={initialData} selectedDate={selectedDate} onSchedule={(id, title) => { setToolPanel(null); setBlockEditor({ sourceType: 'task', sourceId: id, title }); }} /></Modal>
@@ -155,20 +230,69 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
     <Modal isOpen={toolPanel === 'log'} onClose={() => setToolPanel(null)} title="Daily log" size="lg"><DailyLogPanel key={`${selectedDate}:${initialData.dayLog?.updated_at ?? 'new'}`} data={initialData} onChanged={() => router.refresh()} /></Modal>
   </div>;
 }
+function HabitBlockControl({ habit, dateKey, todayKey, onDone }: { habit: Habit; dateKey: string; todayKey: string; onDone: () => void }) {
+  const [pending, startTransition] = useTransition();
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const [value, setValue] = useState(habit.target_value ?? 1);
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  // Future days are read-only for results (mirrors assertResultDateEditable on the server).
+  const isFuture = dateKey > todayKey;
+  const numericTracker = habit.type === 'tracker' && habit.tracker_mode === 'number';
+  const usesStepper = habit.type === 'count' || numericTracker;
+
+  const record = (payload: { completed?: boolean; value?: number; trackerValue?: number }) => startTransition(async () => {
+    setError(null);
+    const result = await recordCompletion({ habitId: habit.id, dateKey, completed: payload.completed ?? true, value: payload.value, trackerValue: payload.trackerValue });
+    if (result.error) { setError(result.error.message); return; }
+    setDone(true);
+    setPopoverOpen(false);
+    onDone();
+  });
+
+  if (isFuture) return <span className="planner-occurrence-future" title="Future days are read-only">Planned</span>;
+
+  if (usesStepper) {
+    return <>
+      <button ref={anchorRef} type="button" disabled={pending} aria-label={`Log ${habit.name}`} aria-expanded={popoverOpen} onClick={(event) => { event.stopPropagation(); setPopoverOpen((open) => !open); }} className="planner-occurrence-log">
+        <StatusMark done={done} size={20} />
+      </button>
+      <FloatingLayer anchorRef={anchorRef} open={popoverOpen} onDismiss={() => setPopoverOpen(false)} align="start" className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-lg">
+        <div onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
+          <NumberStepper value={value} step={habit.increment_step ?? 1} label={`${habit.name}${habit.target_value ? ` / ${habit.target_value}` : ''}${habit.target_unit ? ` ${habit.target_unit}` : ''}`} ariaLabel={`${habit.name} value`} onCommit={setValue} />
+          <div className="mt-2 flex justify-end"><Button type="button" isLoading={pending} onClick={() => record(numericTracker ? { trackerValue: value } : { completed: true, value })}>Log</Button></div>
+          {error && <p role="alert" className="mt-1 text-xs text-[var(--danger)]">{error}</p>}
+        </div>
+      </FloatingLayer>
+    </>;
+  }
+
+  // yes/no, timed, and other simple habits complete with a single StatusMark tap.
+  return <>
+    <button type="button" disabled={pending} aria-pressed={done} aria-label={`Mark ${habit.name} ${done ? 'incomplete' : 'complete'}`} onClick={(event) => { event.stopPropagation(); record({ completed: !done }); }} className="planner-occurrence-log">
+      <StatusMark done={done} size={20} />
+    </button>
+    {error && <span role="alert" className="sr-only">{error}</span>}
+  </>;
+}
+
 
 function ToolButton({ label, icon, onClick }: { label: string; icon: React.ReactNode; onClick: () => void }) {
   return <button type="button" onClick={onClick} className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-1 text-xs font-semibold text-[var(--foreground)]">{icon}{label}</button>;
 }
 
-function UtilityRail({ data, selectedDate, onDateChange, onManageCalendars, onSchedule, onOpenLog }: { data: PlannerWeekData; selectedDate: string; onDateChange: (date: string) => void; onManageCalendars: () => void; onSchedule: (type: 'task' | 'habit', id: string, title: string, weeklyQuota?: number) => void; onOpenLog: () => void }) {
+type DragItem = { sourceType: 'task' | 'habit'; sourceId: string; title: string; weeklyQuota?: number };
+
+function UtilityRail({ data, selectedDate, onDateChange, onManageCalendars, onSchedule, onDragItem, onOpenLog }: { data: PlannerWeekData; selectedDate: string; onDateChange: (date: string) => void; onManageCalendars: () => void; onSchedule: (type: 'task' | 'habit', id: string, title: string, weeklyQuota?: number) => void; onDragItem?: (item: DragItem) => void; onOpenLog: () => void }) {
   return <>
     <RailCard title="Jump to a day"><input type="date" value={selectedDate} onChange={(event) => onDateChange(event.target.value)} className="mt-3 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-sm" /></RailCard>
     <RailCard title="Calendars" action={<button type="button" onClick={onManageCalendars} className="min-h-11 text-sm font-semibold text-[var(--primary)]">Manage</button>}>
       <div className="mt-2 space-y-1">{data.calendars.map((calendar) => <CalendarVisibility key={calendar.id} calendar={calendar} />)}</div>
       {data.externalCalendars.length > 0 && <div className="mt-2 border-t border-[var(--border)] pt-2"><p className="px-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Read-only connections</p>{data.externalCalendars.map((calendar) => { const provider = data.externalConnections.find((item) => item.id === calendar.connection_id)?.provider; return <div key={calendar.id} className="flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm"><span aria-hidden="true" className="h-3 w-3 rounded-full" data-color={calendar.color_token} style={{ background: 'var(--planner-color)' }} /><span className="min-w-0 flex-1 truncate">{calendar.name}</span><span className="text-[10px] font-semibold text-[var(--muted-foreground)]">{provider === 'microsoft' ? 'Outlook' : 'Google'}</span>{calendar.is_private && <LockIcon />}</div>; })}<Link href="/settings/planner" className="mt-1 inline-flex min-h-11 items-center text-xs font-semibold text-[var(--primary)]">Connection settings <ChevronRightIcon /></Link></div>}
     </RailCard>
-    <RailCard title="Task tray"><TaskTray data={data} selectedDate={selectedDate} onSchedule={(id, title) => onSchedule('task', id, title)} /></RailCard>
-    <RailCard title="Due habits"><HabitTray data={data} onSchedule={(id, title, weeklyQuota) => onSchedule('habit', id, title, weeklyQuota)} /></RailCard>
+    <RailCard title="Task tray"><TaskTray data={data} selectedDate={selectedDate} onSchedule={(id, title) => onSchedule('task', id, title)} onDragItem={onDragItem} /></RailCard>
+    <RailCard title="Due habits"><HabitTray data={data} onSchedule={(id, title, weeklyQuota) => onSchedule('habit', id, title, weeklyQuota)} onDragItem={onDragItem} /></RailCard>
     <RailCard title="Daily reflection"><p className="mt-2 text-xs text-[var(--muted-foreground)]">{data.dayLog ? `${data.dayLog.template_name} started` : `${data.dayLogTemplate?.name ?? 'Daily log'} is ready`}</p>{data.privateLogNotice && <p className="mt-2 flex gap-1 text-xs text-[var(--muted-foreground)]"><LockIcon /> Private log details stay hidden while Private is locked.</p>}<button type="button" onClick={onOpenLog} className="mt-2 min-h-11 text-sm font-semibold text-[var(--primary)]">{data.dayLog ? 'Open daily log' : 'Start daily log'}</button></RailCard>
     <RailCard title="Journal"><p className="mt-2 text-sm text-[var(--muted-foreground)]">{data.journalExists ? 'An entry exists for this day.' : 'No journal entry yet.'}</p><Link href={`/journal/${selectedDate}${data.journalExists ? '' : '/edit'}`} className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-[var(--primary)]">{data.journalExists ? 'Open entry' : 'Write entry'} <ChevronRightIcon /></Link></RailCard>
   </>;
@@ -184,16 +308,16 @@ function CalendarVisibility({ calendar }: { calendar: PlannerCalendar }) {
   return <label className="flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm"><input type="checkbox" checked={calendar.is_visible} disabled={pending} onChange={(event) => startTransition(async () => { await setPlannerCalendarVisibility(calendar.id, event.target.checked); router.refresh(); })} /><span className="h-3 w-3 rounded-full" data-color={calendar.color_token} style={{ background: 'var(--planner-color)' }} /><span className="min-w-0 flex-1 truncate">{calendar.name}</span>{calendar.is_private && <LockIcon />}</label>;
 }
 
-function TaskTray({ data, selectedDate, onSchedule }: { data: PlannerWeekData; selectedDate: string; onSchedule: (id: string, title: string) => void }) {
+function TaskTray({ data, selectedDate, onSchedule, onDragItem }: { data: PlannerWeekData; selectedDate: string; onSchedule: (id: string, title: string) => void; onDragItem?: (item: DragItem) => void }) {
   const [tab, setTab] = useState<'due' | 'all'>('due');
   const tasks = tab === 'due' ? data.openTasks.filter((task) => task.task_date <= selectedDate) : data.openTasks;
-  return <div className="mt-2"><div className="flex rounded-lg bg-[var(--secondary)] p-1">{([['due', 'Due & carryover'], ['all', 'All open']] as const).map(([value, label]) => <button key={value} type="button" onClick={() => setTab(value)} className={`min-h-11 flex-1 rounded-md px-1 text-[11px] font-semibold ${tab === value ? 'bg-[var(--card)] text-[var(--primary)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{label}</button>)}</div><div className="mt-2 space-y-2">{tasks.length ? tasks.slice(0, 8).map((task) => <div key={task.id} className="flex items-center gap-2 rounded-lg bg-[var(--secondary)] p-2"><span className="min-w-0 flex-1 truncate text-xs font-medium">{task.name}</span><button type="button" onClick={() => onSchedule(task.id, task.name)} className="min-h-11 rounded-lg px-2 text-xs font-semibold text-[var(--primary)]">Schedule</button></div>) : <p className="py-2 text-xs text-[var(--muted-foreground)]">No open tasks here.</p>}</div></div>;
+  return <div className="mt-2"><div className="flex rounded-lg bg-[var(--secondary)] p-1">{([['due', 'Due & carryover'], ['all', 'All open']] as const).map(([value, label]) => <button key={value} type="button" onClick={() => setTab(value)} className={`min-h-11 flex-1 rounded-md px-1 text-[11px] font-semibold ${tab === value ? 'bg-[var(--card)] text-[var(--primary)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{label}</button>)}</div><div className="mt-2 max-h-72 space-y-2 overflow-y-auto">{tasks.length ? tasks.map((task) => <div key={task.id} draggable={Boolean(onDragItem)} onDragStart={onDragItem ? (event) => { onDragItem({ sourceType: 'task', sourceId: task.id, title: task.name }); if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'copy'; event.dataTransfer.setData('text/plain', task.name); } } : undefined} className={`flex items-center gap-2 rounded-lg bg-[var(--secondary)] p-2 ${onDragItem ? 'cursor-grab active:cursor-grabbing' : ''}`}><span className="min-w-0 flex-1 truncate text-xs font-medium">{task.name}</span><button type="button" onClick={() => onSchedule(task.id, task.name)} className="planner-rail-action min-h-11 rounded-lg px-2 text-xs font-semibold text-[var(--primary)]">Schedule</button></div>) : <p className="py-2 text-xs text-[var(--muted-foreground)]">No open tasks here.</p>}</div></div>;
 }
 
-function HabitTray({ data, onSchedule }: { data: PlannerWeekData; onSchedule: (id: string, title: string, weeklyQuota?: number) => void }) {
-  return <div className="mt-2 space-y-2">{data.dueHabits.length ? data.dueHabits.map((habit) => {
+function HabitTray({ data, onSchedule, onDragItem }: { data: PlannerWeekData; onSchedule: (id: string, title: string, weeklyQuota?: number) => void; onDragItem?: (item: DragItem) => void }) {
+  return <div className="mt-2 max-h-72 space-y-2 overflow-y-auto">{data.dueHabits.length ? data.dueHabits.map((habit) => {
     const weeklyQuota = habit.schedule_type === 'times_per_week' ? Math.max(1, Math.floor((habit.schedule_config as { times?: number }).times ?? 1)) : undefined;
-    return <div key={habit.id} className="flex items-center gap-2 rounded-lg bg-[var(--secondary)] p-2"><span className="min-w-0 flex-1 truncate text-xs font-medium">{habit.name}</span><button type="button" onClick={() => onSchedule(habit.id, habit.name, weeklyQuota)} className="min-h-11 rounded-lg px-2 text-xs font-semibold text-[var(--primary)]">Plan</button></div>;
+    return <div key={habit.id} draggable={Boolean(onDragItem)} onDragStart={onDragItem ? (event) => { onDragItem({ sourceType: 'habit', sourceId: habit.id, title: habit.name, weeklyQuota }); if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'copy'; event.dataTransfer.setData('text/plain', habit.name); } } : undefined} className={`flex items-center gap-2 rounded-lg bg-[var(--secondary)] p-2 ${onDragItem ? 'cursor-grab active:cursor-grabbing' : ''}`}><span className="min-w-0 flex-1 truncate text-xs font-medium">{habit.name}</span><button type="button" onClick={() => onSchedule(habit.id, habit.name, weeklyQuota)} className="planner-rail-action min-h-11 rounded-lg px-2 text-xs font-semibold text-[var(--primary)]">Plan</button></div>;
   }) : <p className="py-2 text-xs text-[var(--muted-foreground)]">No habits due.</p>}</div>;
 }
 
@@ -278,9 +402,9 @@ function EventEditor({ openState, data, onClose, onSaved }: { openState: { occur
   </Modal>;
 }
 
-function BlockEditor({ state, selectedDate, onClose, onSaved }: { state: { sourceType: 'task' | 'habit'; sourceId: string; title: string; weeklyQuota?: number }; selectedDate: string; onClose: () => void; onSaved: () => void }) {
-  const [date, setDate] = useState(selectedDate); const [time, setTime] = useState('09:00'); const [duration, setDuration] = useState(30); const [reminders, setReminders] = useState<number[]>([]); const [weekdays, setWeekdays] = useState<number[]>([]); const [error, setError] = useState<string | null>(null); const [pending, startTransition] = useTransition();
-  return <Modal isOpen onClose={onClose} title={state.sourceType === 'habit' ? 'Plan habit time' : 'Schedule work session'}><div className="space-y-4"><p className="font-semibold">{state.title}</p><div className="grid gap-3 sm:grid-cols-2"><Field label="Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="planner-input" /></Field><Field label="Start time"><input type="time" step={900} value={time} onChange={(e) => setTime(e.target.value)} className="planner-input" /></Field></div><Field label="Duration (minutes)"><input type="number" min={15} max={1440} step={15} value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="planner-input" /></Field>{state.weeklyQuota && <fieldset><legend className="text-sm font-semibold">Choose {state.weeklyQuota} preferred weekday{state.weeklyQuota === 1 ? '' : 's'}</legend><div className="mt-2 grid grid-cols-7 gap-1">{['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((label, index) => <label key={index} className={`flex min-h-11 items-center justify-center rounded-lg border text-xs font-semibold ${weekdays.includes(index) ? 'border-[var(--primary)] bg-[var(--primary-soft)]' : 'border-[var(--border)]'}`}><input type="checkbox" className="sr-only" checked={weekdays.includes(index)} onChange={() => setWeekdays((items) => items.includes(index) ? items.filter((item) => item !== index) : [...items, index])} />{label}</label>)}</div><p className="mt-2 text-xs text-[var(--muted-foreground)]">The number of selected days must match this habit’s weekly quota.</p></fieldset>}<fieldset><legend className="text-sm font-semibold">Reminders</legend><div className="mt-2 flex flex-wrap gap-2">{[[0, 'At start'], [10, '10 min'], [30, '30 min'], [60, '1 hour'], [1440, '1 day']].map(([offset, label]) => <label key={offset} className="flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-xs"><input type="checkbox" checked={reminders.includes(Number(offset))} onChange={() => setReminders((items) => items.includes(Number(offset)) ? items.filter((item) => item !== Number(offset)) : [...items, Number(offset)])} />{label}</label>)}</div></fieldset>{error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}</div><ModalFooter><Button variant="secondary" onClick={onClose}>Cancel</Button><Button isLoading={pending} onClick={() => startTransition(async () => { const input: PlannerBlockInput = { sourceType: state.sourceType, sourceId: state.sourceId, startDate: date, startTime: time, durationMinutes: duration, reminderOffsets: reminders, quotaWeekdays: weekdays }; const result = await createPlannerBlock(input); if (result.error) setError(result.error); else onSaved(); })}>Add to planner</Button></ModalFooter></Modal>;
+function BlockEditor({ state, selectedDate, todayKey, onClose, onSaved }: { state: { sourceType: 'task' | 'habit'; sourceId: string; title: string; weeklyQuota?: number; initialDate?: string; initialTime?: string }; selectedDate: string; todayKey: string; onClose: () => void; onSaved: () => void }) {
+  const [date, setDate] = useState(state.initialDate ?? selectedDate); const [time, setTime] = useState(state.initialTime ?? '09:00'); const [duration, setDuration] = useState(30); const [reminders, setReminders] = useState<number[]>([]); const [weekdays, setWeekdays] = useState<number[]>([]); const [error, setError] = useState<string | null>(null); const [pending, startTransition] = useTransition();
+  return <Modal isOpen onClose={onClose} title={state.sourceType === 'habit' ? 'Plan habit time' : 'Schedule work session'}><div className="space-y-4"><p className="font-semibold">{state.title}</p><div className="grid gap-3 sm:grid-cols-2"><Field label="Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="planner-input" /><div className="mt-2"><DateChips todayKey={todayKey} value={date} onSelect={setDate} /></div></Field><Field label="Start time"><input type="time" step={900} value={time} onChange={(e) => setTime(e.target.value)} className="planner-input" /></Field></div><Field label="Duration (minutes)"><input type="number" min={15} max={1440} step={15} value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="planner-input" /></Field>{state.weeklyQuota && <fieldset><legend className="text-sm font-semibold">Choose {state.weeklyQuota} preferred weekday{state.weeklyQuota === 1 ? '' : 's'}</legend><div className="mt-2 grid grid-cols-7 gap-1">{['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((label, index) => <label key={index} className={`flex min-h-11 items-center justify-center rounded-lg border text-xs font-semibold ${weekdays.includes(index) ? 'border-[var(--primary)] bg-[var(--primary-soft)]' : 'border-[var(--border)]'}`}><input type="checkbox" className="sr-only" checked={weekdays.includes(index)} onChange={() => setWeekdays((items) => items.includes(index) ? items.filter((item) => item !== index) : [...items, index])} />{label}</label>)}</div><p className="mt-2 text-xs text-[var(--muted-foreground)]">The number of selected days must match this habit’s weekly quota.</p></fieldset>}<fieldset><legend className="text-sm font-semibold">Reminders</legend><div className="mt-2 flex flex-wrap gap-2">{[[0, 'At start'], [10, '10 min'], [30, '30 min'], [60, '1 hour'], [1440, '1 day']].map(([offset, label]) => <label key={offset} className="flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-xs"><input type="checkbox" checked={reminders.includes(Number(offset))} onChange={() => setReminders((items) => items.includes(Number(offset)) ? items.filter((item) => item !== Number(offset)) : [...items, Number(offset)])} />{label}</label>)}</div></fieldset>{error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}</div><ModalFooter><Button variant="secondary" onClick={onClose}>Cancel</Button><Button isLoading={pending} onClick={() => startTransition(async () => { const input: PlannerBlockInput = { sourceType: state.sourceType, sourceId: state.sourceId, startDate: date, startTime: time, durationMinutes: duration, reminderOffsets: reminders, quotaWeekdays: weekdays }; const result = await createPlannerBlock(input); if (result.error) setError(result.error); else onSaved(); })}>Add to planner</Button></ModalFooter></Modal>;
 }
 
 function BlockOccurrenceEditor({ occurrence, onClose, onSaved }: { occurrence: PlannerOccurrence; onClose: () => void; onSaved: () => void }) {
