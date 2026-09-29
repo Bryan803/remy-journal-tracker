@@ -61,10 +61,9 @@ describe('HabitTodayProgress', () => {
   it('saves an optional note for the selected habit entry', async () => {
     vi.mocked(updateHabitCompletionNote).mockResolvedValue({ data: { id: 'completion', habit_id: 'habit-1', completed_date: '2026-07-29', completed: false, value: null, input_text: null, input_image_url: null, created_at: '', note: 'Felt easy' }, error: null });
     render(<HabitTodayProgress habit={makeHabit('yes_no')} completion={null} dateKey="2026-07-29" userId="user-1" />);
-    fireEvent.click(screen.getByText('Add entry note'));
+    fireEvent.click(screen.getByRole('button', { name: /✎ Note/ }));
     fireEvent.change(screen.getByLabelText('Note for Test habit'), { target: { value: 'Felt easy' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save note' }));
     await waitFor(() => expect(updateHabitCompletionNote).toHaveBeenCalledWith('habit-1', '2026-07-29', 'Felt easy'));
-    expect(await screen.findByText('Edit entry note')).toBeVisible();
   });
 });

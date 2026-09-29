@@ -6,6 +6,9 @@ import {
   TARGET_STORED_FILE_SIZE_MB,
   deleteJournalImage,
   uploadJournalImage,
+  buildJournalImagePath,
+  isStoragePath,
+  toStoragePath,
 } from '@/lib/storage/journal';
 
 const { mockImageCompression, mockHeic2any } = vi.hoisted(() => ({
@@ -77,6 +80,17 @@ vi.mock('@/lib/supabase/client', () => ({
 }));
 
 describe('Journal Storage Functions', () => {
+  it('builds dated paths for Unicode filenames and accepts legacy paths', () => {
+    for (const name of ['写真.jpg', '🌷.jpg', 'café.jpg']) {
+      const path = buildJournalImagePath('user-123', '2026-09-30', name, 'image/webp');
+      expect(path).toMatch(/^user-123\/2026-09-30\/2026-09-30_[A-Za-z0-9._-]+_[a-f0-9]{8}\.webp$/);
+      expect(isStoragePath(path)).toBe(true);
+      expect(toStoragePath(path)).toBe(path);
+    }
+    expect(isStoragePath('user-123/123_image.jpg')).toBe(true);
+    expect(isStoragePath('user-123/../../secret')).toBe(false);
+    expect(buildJournalImagePath('user-123', '2026-09-30', 'café.jpg', 'image/jpeg')).toContain('_cafe_');
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(

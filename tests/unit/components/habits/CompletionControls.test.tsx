@@ -80,16 +80,16 @@ describe('habit completion controls', () => {
 
     const card = screen.getByTestId('habit-count-habit-count');
     fireEvent.click(
-      screen.getByRole('button', { name: 'Increase count by 1' })
+      screen.getByRole('button', { name: 'Increase count habit count' })
     );
 
     await waitFor(() =>
       expect(
-        within(card).getByRole('spinbutton', { name: 'Current count habit value' })
-      ).toHaveValue(0)
+        within(card).getByRole('textbox', { name: 'count habit count' })
+      ).toHaveValue('0')
     );
     expect(
-      screen.getByRole('button', { name: 'Increase count by 1' })
+      screen.getByRole('button', { name: 'Increase count habit count' })
     ).toBeEnabled();
   });
 

@@ -17,9 +17,9 @@ describe('non-blocking optimistic controls', () => {
     save.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
     save.mockResolvedValue({ data: saved(10), error: null });
     render(<CountHabit habit={base} completion={null} dateKey="2026-08-19" />);
-    const button = screen.getByRole('button', { name: 'Increase count by 1' });
+    const button = screen.getByRole('button', { name: 'Increase Habit count' });
     for (let index = 0; index < 10; index += 1) fireEvent.click(button);
-    expect(within(screen.getByTestId('habit-count-habit')).getByLabelText('Current Habit value')).toHaveValue(10);
+    expect(within(screen.getByTestId('habit-count-habit')).getByLabelText('Habit count')).toHaveValue('10');
     expect(button).toBeEnabled();
     release({ data: saved(1), error: null });
     await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ value: 10 })));
@@ -30,11 +30,11 @@ describe('non-blocking optimistic controls', () => {
     save.mockResolvedValue({ data: { ...saved(2500), completed: true }, error: null });
     render(<CountHabit habit={{ ...base, name: 'Water Intake', target_value: 2500, target_unit: 'mL' }} completion={null} dateKey="2026-08-19" />);
 
-    const input = screen.getByRole('spinbutton', { name: 'Current Water Intake value' });
+    const input = screen.getByRole('textbox', { name: 'Water Intake count' });
     fireEvent.change(input, { target: { value: '2500' } });
     fireEvent.blur(input);
 
-    expect(input).toHaveValue(2500);
+    expect(input).toHaveValue('2500');
     await waitFor(() => expect(save).toHaveBeenCalledWith({
       habitId: 'habit',
       dateKey: '2026-08-19',
@@ -43,23 +43,16 @@ describe('non-blocking optimistic controls', () => {
     }));
   });
 
-  it('applies signed count adjustments and a configured button step', async () => {
+  it('increments by the configured button step and clamps at zero', async () => {
     save.mockReset();
     save.mockImplementation(async ({ value }) => ({ data: saved(value ?? 0), error: null }));
     render(<CountHabit habit={{ ...base, increment_step: 3 }} completion={saved(4)} dateKey="2026-08-19" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Increase count by 3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Habit count' }));
     await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ value: 7 })));
-    const delta = screen.getByRole('textbox', { name: 'Add/Subtract Habit' });
-    fireEvent.change(delta, { target: { value: '1.5' } });
-    expect(delta).toHaveValue('');
-    fireEvent.change(delta, { target: { value: '-' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-    expect(save).toHaveBeenCalledTimes(1);
-    fireEvent.change(delta, { target: { value: '-20' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    // Decrementing by the step from a low value clamps at the floor of 0.
+    render(<CountHabit habit={{ ...base, increment_step: 3, id: 'low' }} completion={saved(1)} dateKey="2026-08-19" />);
+    fireEvent.click(within(screen.getByTestId('habit-count-low')).getByRole('button', { name: 'Decrease Habit count' }));
     await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ value: 0 })));
-    expect(delta).toHaveValue('');
-    expect(delta).toHaveFocus();
   });
 
   it('treats the negative tracker response as an explicit logged answer', async () => {

@@ -27,6 +27,50 @@ describe('PlannerSchedule', () => {
     expect(within(phoneLane).getByRole('button', { name: /Conference/ })).toBeInTheDocument();
   });
 
+  it('lays out today like every other day heading, marked only with is-today', () => {
+    render(<PlannerSchedule dates={dates} selectedDate={dates[0]} todayKey={dates[1]} orientation="vertical" occurrences={[]} onSelectDate={vi.fn()} onCreate={vi.fn()} onOpen={vi.fn()} />);
+    const headings = screen.getAllByRole('button', { name: /Mon|Tue|Wed|Thu|Fri|Sat|Sun/ });
+    const today = headings.find((heading) => heading.className.includes('is-today'))!;
+    const other = headings.find((heading) => !heading.className.includes('is-today'))!;
+    expect(today).toBeTruthy();
+    // Same internal structure as a non-today heading: a weekday <span> and a day-number <strong>.
+    expect(today.querySelector('span')?.tagName).toBe(other.querySelector('span')?.tagName);
+    expect(today.querySelector('strong')?.tagName).toBe('STRONG');
+    expect(today.querySelector('strong')).toHaveTextContent('25');
+  });
+
+  it('hides the meta line on short (< 30 min) blocks, keeping the time in the label', () => {
+    const short: PlannerOccurrence = { ...occurrence, id: 'event:short', occurrenceKey: 'event:short:2026-08-25', title: 'Clock-In Kerja', durationMinutes: 15, hasConflict: false, provider: undefined, providerLabel: undefined };
+    render(<PlannerSchedule dates={dates} selectedDate={dates[1]} todayKey={dates[1]} orientation="vertical" occurrences={[short]} onSelectDate={vi.fn()} onCreate={vi.fn()} onOpen={vi.fn()} />);
+    const block = screen.getByRole('button', { name: /Clock-In Kerja, 2026-08-25 at 08:00/ });
+    expect(block).toHaveTextContent('Clock-In Kerja');
+    // No visible meta text such as the raw start time in a separate line.
+    expect(block.querySelector('.planner-occurrence-meta')).toBeNull();
+  });
+
+  it('renders a single day column in day view and clamps all-day items to that day', () => {
+    const dayOnly = [dates[1]];
+    const allDay: PlannerOccurrence = { ...occurrence, id: 'event:3', occurrenceKey: 'event:3:2026-08-25', sourceId: '3', title: 'All-hands', dateKey: dates[1], endDateKey: dates[3], isAllDay: true, startTime: null, durationMinutes: null, hasConflict: false, laneCount: 1 };
+    const { container } = render(<PlannerSchedule dates={dayOnly} selectedDate={dates[1]} todayKey={dates[1]} orientation="vertical" occurrences={[allDay]} onSelectDate={vi.fn()} onCreate={vi.fn()} onOpen={vi.fn()} />);
+    // Exactly one day heading in day view.
+    expect(screen.getAllByRole('button', { name: /Mon|Tue|Wed|Thu|Fri|Sat|Sun/ })).toHaveLength(1);
+    // The schedule root advertises a single day and sets --planner-days to 1.
+    const root = container.querySelector('.planner-schedule') as HTMLElement;
+    expect(root.getAttribute('aria-label')).toMatch(/Day schedule/);
+    expect(root.style.getPropertyValue('--planner-days')).toBe('1');
+    // A multi-day all-day item still resolves onto the single visible day (spanning column 1).
+    expect(screen.getAllByRole('button', { name: /All-hands/ }).length).toBeGreaterThan(0);
+  });
+
+  it('marks editable blocks as draggable to reschedule but excludes read-only items', () => {
+    const habitBlock: PlannerOccurrence = { ...occurrence, id: 'habit:1', occurrenceKey: 'habit:1:2026-08-25', kind: 'habit', sourceId: '1', title: 'Clock-In Kerja', hasConflict: false };
+    const external: PlannerOccurrence = { ...occurrence, id: 'external:9', occurrenceKey: 'external:9', kind: 'external', sourceId: 'ext', title: 'Outlook block', isReadOnly: true, provider: 'microsoft', providerLabel: 'Microsoft Outlook', hasConflict: false, href: 'https://outlook.office.com/x' };
+    render(<PlannerSchedule dates={dates} selectedDate={dates[1]} todayKey={dates[1]} orientation="vertical" occurrences={[habitBlock, external]} onSelectDate={vi.fn()} onCreate={vi.fn()} onOpen={vi.fn()} onReschedule={vi.fn()} />);
+    // The editable habit block advertises drag-to-reschedule; the read-only external block does not.
+    expect(screen.getByRole('button', { name: /Clock-In Kerja.*drag to reschedule/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Outlook block.*drag to reschedule/ })).toBeNull();
+  });
+
   it('announces external items as read only without relying on dashed styling', () => {
     const external: PlannerOccurrence = { ...occurrence, id: 'external:1', occurrenceKey: 'external:1', sourceId: 'external', title: 'Outlook review', kind: 'external', provider: 'microsoft', providerLabel: 'Microsoft Outlook', isReadOnly: true, href: 'https://outlook.office.com/calendar/item' };
     render(<PlannerSchedule dates={dates} selectedDate={dates[1]} todayKey={dates[1]} orientation="vertical" occurrences={[external]} onSelectDate={vi.fn()} onCreate={vi.fn()} onOpen={vi.fn()} />);

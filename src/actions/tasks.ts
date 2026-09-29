@@ -2,9 +2,10 @@
 
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
-import { createDayTask, type CreateDayTaskInput } from '@/actions/day-tasks';
+import type { CreateDayTaskInput } from '@/actions/day-tasks';
+import { assertDateKey } from '@/lib/calendar-date';
 import { suggestTaskOrder } from '@/lib/tasks';
-import type { Task } from '@/types/database';
+import type { DayTask, Task } from '@/types/database';
 
 export interface TaskInput { name: string; effort?: number | null }
 
@@ -25,6 +26,7 @@ function validateTask(input: TaskInput) {
 function refreshTasks() {
   revalidatePath('/');
   revalidatePath('/tasks');
+  revalidatePath('/tasks/history');
 }
 
 export async function createTask(input: TaskInput) {
@@ -88,12 +90,57 @@ export async function suggestTasks() {
 export async function promoteTask(taskId: string, input: Omit<CreateDayTaskInput, 'name'>) {
   const { supabase, userId, error: authError } = await authenticatedClient();
   if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
-  const taskResult = await (supabase as any).from('tasks').select('*').eq('id', taskId).eq('user_id', userId).single();
-  if (taskResult.error || !taskResult.data) return { data: null, error: taskResult.error ?? new Error('Task not found') };
-  const created = await createDayTask({ ...input, name: taskResult.data.name });
-  if (created.error || !created.data) return created;
-  const removed = await (supabase as any).from('tasks').delete().eq('id', taskId).eq('user_id', userId);
-  if (removed.error) return { data: created.data, error: new Error('The day task was created, but the backlog item could not be removed.') };
-  refreshTasks();
-  return created;
+  try {
+    assertDateKey(input.taskDate);
+    if (!['yes_no', 'track', 'time'].includes(input.type) || (input.type === 'track' && (!Number.isFinite(input.targetValue) || Number(input.targetValue) <= 0))) throw new Error('Enter a valid task type and positive target.');
+  } catch (error) { return { data: null, error: error as Error }; }
+  const result = await (supabase as any).rpc('promote_backlog_task', {
+    p_task_id: taskId, p_task_date: input.taskDate, p_type: input.type,
+    p_target_value: input.type === 'track' ? input.targetValue : null,
+    p_target_unit: input.type === 'track' ? input.targetUnit?.trim() || 'times' : null,
+  });
+  if (!result.error) refreshTasks();
+  return { data: result.data as DayTask | null, error: result.error };
+}
+
+export interface ImportTaskItem { name: string; effort: number | null }
+export interface ImportTasksResult { inserted: number; skipped: number; invalid: number; tasks: Task[] }
+
+/**
+ * Bulk-import backlog tasks (Task 24). Authenticated, capped at 500 items per call. Server-side
+ * validation and case-insensitive de-duplication against both the payload and the existing backlog;
+ * new rows are inserted in one batch with ranks continuing after the current max.
+ */
+export async function importTasks(items: ImportTaskItem[]): Promise<{ data: ImportTasksResult | null; error: Error | null }> {
+  const { supabase, userId, error: authError } = await authenticatedClient();
+  if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
+  if (!Array.isArray(items)) return { data: null, error: new Error('Invalid import payload.') };
+  if (items.length > 500) return { data: null, error: new Error('Import is limited to 500 tasks at a time.') };
+
+  const existing = await (supabase as any).from('tasks').select('name, rank').eq('user_id', userId);
+  if (existing.error) return { data: null, error: existing.error };
+  const seen = new Set<string>(((existing.data ?? []) as Array<{ name: string }>).map((task) => task.name.trim().toLowerCase()));
+  let maxRank = ((existing.data ?? []) as Array<{ rank: number }>).reduce((max, task) => Math.max(max, task.rank), -1);
+
+  let invalid = 0;
+  let skipped = 0;
+  const rows: Array<{ user_id: string; name: string; effort: number | null; rank: number }> = [];
+  for (const item of items) {
+    let values;
+    try { values = validateTask(item); } catch { invalid += 1; continue; }
+    const key = values.name.toLowerCase();
+    if (seen.has(key)) { skipped += 1; continue; }
+    seen.add(key);
+    maxRank += 1;
+    rows.push({ user_id: userId, name: values.name, effort: values.effort, rank: maxRank });
+  }
+
+  let inserted: Task[] = [];
+  if (rows.length) {
+    const insert = await (supabase as any).from('tasks').insert(rows).select();
+    if (insert.error) return { data: null, error: insert.error };
+    inserted = (insert.data ?? []) as Task[];
+    refreshTasks();
+  }
+  return { data: { inserted: inserted.length, skipped, invalid, tasks: inserted }, error: null };
 }

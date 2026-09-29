@@ -1,6 +1,7 @@
 'use client';
 
 import { Select } from '@/components/ui/Select';
+import { parseDecimalInput } from '@/lib/numbers';
 
 import { useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
@@ -105,6 +106,7 @@ export function HabitForm({
   const [description, setDescription] = useState(habit?.description ?? '');
   const [type, setType] = useState<HabitType>(habit?.type ?? 'yes_no');
   const [targetValue, setTargetValue] = useState(habit?.target_value ?? 1);
+  const [targetDraft, setTargetDraft] = useState(String(habit?.target_value ?? 1));
   const [targetUnit, setTargetUnit] = useState(habit?.target_unit ?? '');
   const [incrementStep, setIncrementStep] = useState(habit?.increment_step ?? 1);
   const [targetTime, setTargetTime] = useState(
@@ -237,6 +239,7 @@ export function HabitForm({
 
     if (nextType === 'timed' && targetValue < 60) {
       setTargetValue(60);
+      setTargetDraft('60');
     }
   };
 
@@ -480,14 +483,16 @@ export function HabitForm({
       {type === 'count' && (
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label htmlFor="habit-count-target" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
               Target
             </label>
             <input
-              type="number"
-              min="1"
-              value={targetValue}
-              onChange={(e) => setTargetValue(parseInt(e.target.value) || 1)}
+              id="habit-count-target"
+              type="text"
+              inputMode="decimal"
+              value={targetDraft}
+              onChange={(e) => { setTargetDraft(e.target.value); const parsed = parseDecimalInput(e.target.value); if (parsed !== null) setTargetValue(parsed); }}
+              onBlur={() => setTargetDraft(String(targetValue))}
               className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
             />
           </div>
@@ -511,10 +516,11 @@ export function HabitForm({
 
       {type === 'timed' && (
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+          <label htmlFor="habit-timed-target" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
             Target (minutes)
           </label>
           <input
+            id="habit-timed-target"
             type="number"
             min="1"
             value={Math.max(1, Math.floor(targetValue / 60))}

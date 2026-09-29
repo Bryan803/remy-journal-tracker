@@ -44,9 +44,10 @@ describe('HabitForm', () => {
     render(<HabitForm categories={[]} />);
     fireEvent.change(screen.getByPlaceholderText('e.g., Drink water'), { target: { value: 'Drink water' } });
     fireEvent.click(screen.getByRole('radio', { name: /Count/i }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Target' }), { target: { value: '2,5' } });
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Button step' }), { target: { value: '3' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create Habit' }));
-    await waitFor(() => expect(createHabit).toHaveBeenCalledWith(expect.objectContaining({ increment_step: 3 })));
+    await waitFor(() => expect(createHabit).toHaveBeenCalledWith(expect.objectContaining({ increment_step: 3, target_value: 2.5 })));
   });
 
   it('ignores rapid duplicate submissions while creation is pending', async () => {
@@ -108,7 +109,7 @@ describe('HabitForm', () => {
       })
     );
 
-    expect(screen.getByRole('spinbutton')).toHaveValue(1);
+    expect(screen.getByRole('spinbutton', { name: 'Target (minutes)' })).toHaveValue(1);
   });
 
   it('shows all six types and creates a clock-time habit', async () => {

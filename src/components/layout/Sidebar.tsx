@@ -61,7 +61,7 @@ export function Sidebar() {
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--primary)] shadow-sm">
             <span className="text-lg font-bold tracking-[-0.04em] text-white">re;</span>
           </div>
-          {!collapsed && <span className="text-xl font-bold tracking-tight text-[var(--foreground)]">re;</span>}
+          {!collapsed && <span className="text-xl font-bold tracking-tight text-[var(--foreground)]">re;my</span>}
         </button>
       </div>
 
@@ -90,7 +90,7 @@ export function Sidebar() {
           <ThemeToggle />
           {!collapsed && <Link href="/settings" className="rounded-lg p-2 text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]" aria-label="Account and settings"><AccountIcon /></Link>}
         </div>
-        {!collapsed && <p className="mt-3 text-center text-xs text-[var(--muted-foreground)]">re;My v0.1.0</p>}
+        {!collapsed && <p className="mt-3 text-center text-xs text-[var(--muted-foreground)]">re;my v0.1.0</p>}
       </div>
     </aside>
   );

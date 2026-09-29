@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { addCalendarDays, assertDateKey, calendarDaysBetween, localDayIntervalUtc, localDayStartUtc } from '@/lib/calendar-date';
 import { applyDayTaskStatesAsOf } from '@/lib/day-tasks/state';
 import { getHabitsDueOnDate } from '@/lib/habits/schedule-rules';
+import { selectUnplannedDueHabits } from '@/lib/planner/due-habits';
 import { buildPlannerOccurrences } from '@/lib/planner/occurrences';
 import { buildPlannerReminderCues } from '@/lib/planner/reminders';
 import { expandPlannerRecurrence } from '@/lib/planner/recurrence';
@@ -155,10 +156,13 @@ export async function loadPlannerWeek(startDateKey: string, selectedDateKey: str
     if (!weekdayBlocks.length || weekdayBlocks.some((block) => block.quota_weekdays.includes(weekday))) dueHabits.push(habit);
   }
   const occurrences = buildPlannerOccurrences({ calendars, events, eventExceptions, blocks, blockExceptions, tasks, habits, notes: noteReminders, externalConnections, externalCalendars, externalEvents, rangeStart: startDateKey, rangeEnd: endDateKey, timeZone });
+  const unplannedDueHabits = selectUnplannedDueHabits({ habits, dueHabits, blocks, occurrences, selectedDateKey, weekday });
+  const blockHabitIds = new Set(blocks.filter((block) => block.habit_id).map((block) => block.habit_id));
+  const blockHabits = habits.filter((habit) => blockHabitIds.has(habit.id));
 
   return {
     startDateKey, endDateKey, selectedDateKey, timeZone, calendars, externalConnections, externalCalendars, events, eventExceptions,
-    blocks, blockExceptions, occurrences, openTasks, dueHabits, noteReminders,
+    blocks, blockExceptions, occurrences, openTasks, dueHabits: unplannedDueHabits, blockHabits, noteReminders,
     journalExists: Boolean(journalResult.data), dayLog, dayLogTemplate, logTemplates: templates,
     privateLogNotice: !includePrivate,
   };

@@ -23,6 +23,17 @@ describe('AttachmentGrid', () => {
     vi.clearAllMocks();
   });
 
+  it('retains every file and its metadata in a multi-select batch before saving the entry', async () => {
+    const changed = vi.fn();
+    mockUploadJournalImage.mockImplementation(async (file: File) => ({ data: { path: `user-123/2026-09-30/${file.name}`, signedUrl: 'https://example.com/image', originalSize: 20, storedSize: 10, mimeType: 'image/webp' }, error: null }));
+    const { container } = render(<ToastProvider><AttachmentGrid entryId={null} userId="user-123" entryDate="2026-09-30" attachments={[]} onAttachmentsChange={vi.fn()} onPendingUploadsChange={changed} /></ToastProvider>);
+    fireEvent.change(container.querySelector('input[type=file]')!, { target: { files: [new File(['a'], 'one.jpg'), new File(['b'], 'two.jpg')] } });
+    await waitFor(() => expect(changed).toHaveBeenLastCalledWith([
+      { path: 'user-123/2026-09-30/one.jpg', original_filename: 'one.jpg', entry_date: '2026-09-30', mime_type: 'image/webp', file_size_bytes: 10 },
+      { path: 'user-123/2026-09-30/two.jpg', original_filename: 'two.jpg', entry_date: '2026-09-30', mime_type: 'image/webp', file_size_bytes: 10 },
+    ]));
+  });
+
   it('shows compression and upload progress, then reports both file sizes', async () => {
     let beginUpload: (() => void) | undefined;
     let finishUpload: (() => void) | undefined;

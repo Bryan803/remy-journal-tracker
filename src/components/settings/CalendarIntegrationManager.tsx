@@ -113,7 +113,7 @@ export function CalendarIntegrationManager({
     <div>
       <p className="text-sm font-semibold text-[var(--accent)]">External calendars</p>
       <h2 id="calendar-connections-heading" className="mt-1 text-2xl font-semibold">Connected accounts</h2>
-      <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted-foreground)]">External events are pulled into Planner as read-only items. re;My never changes or deletes events in Google or Microsoft.</p>
+      <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted-foreground)]">External events are pulled into Planner as read-only items. re;my never changes or deletes events in Google or Microsoft.</p>
     </div>
     {message && <div role={message.kind === 'error' ? 'alert' : 'status'} className={`rounded-xl border p-3 text-sm ${message.kind === 'error' ? 'border-[var(--danger)] text-[var(--danger)]' : 'border-[var(--success)] text-[var(--success)]'}`}>{message.text}</div>}
     <div className="grid gap-4 lg:grid-cols-2">

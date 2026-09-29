@@ -5,7 +5,6 @@ import { Select } from '@/components/ui/Select';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { useTheme } from 'next-themes';
 import { format, parseISO } from 'date-fns';
 import type { JournalEntry, JournalAttachment } from '@/types/database';
 import type { JournalTemplate } from '@/types/database';
@@ -15,14 +14,12 @@ import {
   addAttachment as addJournalAttachment,
 } from '@/actions/journal';
 import { createJournalTemplate } from '@/actions/journal-templates';
-import { AttachmentGrid } from './AttachmentGrid';
+import { AttachmentGrid, type PendingJournalImage } from './AttachmentGrid';
 import { Spinner } from '@/components/ui/Spinner';
 import { useToast } from '@/components/ui/Toast';
-import '@uiw/react-md-editor/markdown-editor.css';
-import '@uiw/react-markdown-preview/markdown.css';
 
-const MDEditor = dynamic(
-  () => import('@uiw/react-md-editor').then((mod) => mod.default),
+const MarkdownEditor = dynamic(
+  () => import('./editor/LiveMarkdownEditor'),
   { ssr: false, loading: () => <EditorSkeleton /> }
 );
 
@@ -50,7 +47,7 @@ export function JournalEditor({
   );
   const [attachments, setAttachments] =
     useState<JournalAttachment[]>(initialAttachments);
-  const [pendingUploads, setPendingUploads] = useState<string[]>([]);
+  const [pendingUploads, setPendingUploads] = useState<PendingJournalImage[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
@@ -59,7 +56,6 @@ export function JournalEditor({
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
   const { addToast } = useToast();
   const router = useRouter();
-  const { resolvedTheme } = useTheme();
 
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const lastSavedContentRef = useRef(initialEntry?.content_markdown ?? '');
@@ -106,19 +102,21 @@ export function JournalEditor({
           setEntry(savedEntry);
 
           const savedAttachments: JournalAttachment[] = [];
-          const failedUploads: string[] = [];
+          const failedUploads: PendingJournalImage[] = [];
           if (pendingUploads.length > 0) {
-            for (const url of pendingUploads) {
+            for (const image of pendingUploads) {
               const attachmentResult = await addJournalAttachment(
                 savedEntry.id,
                 'image',
-                url
+                image.path,
+                undefined,
+                image
               );
               const attachment = attachmentResult.data;
               if (attachment) {
                 savedAttachments.push(attachment);
               } else {
-                failedUploads.push(url);
+                failedUploads.push(image);
               }
             }
 
@@ -315,18 +313,11 @@ export function JournalEditor({
         </div>
       </div>
 
-      <div data-color-mode={resolvedTheme === 'dark' || resolvedTheme === 'peach-blossom' ? 'dark' : 'light'} className="journal-editor min-h-[460px] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-[0_12px_32px_rgb(48_61_52_/_0.06)]">
-        <MDEditor
+      <div className="journal-editor min-h-[460px] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-[0_12px_32px_rgb(48_61_52_/_0.06)]">
+        <MarkdownEditor
           value={content}
           onChange={handleContentChange}
-          preview="live"
-          height={460}
-          visibleDragbar={false}
-          hideToolbar={false}
-          enableScroll={true}
-          textareaProps={{
-            placeholder: 'Write your thoughts for today...',
-          }}
+          placeholder="Write your thoughts for today..."
         />
       </div>
 
@@ -344,6 +335,7 @@ export function JournalEditor({
       <AttachmentGrid
         entryId={entry?.id ?? null}
         userId={userId}
+        entryDate={date}
         attachments={attachments}
         onAttachmentsChange={setAttachments}
         pendingUploads={pendingUploads}

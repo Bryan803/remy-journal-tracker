@@ -1,28 +1,37 @@
-.planner-schedule { min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 1rem; background: var(--card); }
+.planner-schedule { --planner-days: 7; min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 1rem; background: var(--card); }
 .planner-input { min-height: 2.75rem; width: 100%; border: 1px solid var(--border); border-radius: .75rem; background: var(--background); padding: .6rem .75rem; color: var(--foreground); font-size: .875rem; }
 .planner-input:focus-visible { border-color: var(--ring); }
-.planner-day-headings { display: grid; grid-template-columns: 3.5rem repeat(7, minmax(5.5rem, 1fr)); min-width: 42rem; border-bottom: 1px solid var(--border); background: var(--card); position: sticky; top: 0; z-index: 20; }
+.planner-day-headings { display: grid; grid-template-columns: 3.5rem repeat(var(--planner-days), minmax(5.5rem, 1fr)); min-width: calc(3.5rem + var(--planner-days) * 5.5rem); border-bottom: 1px solid var(--border); background: var(--card); position: sticky; top: 0; z-index: 20; }
 .planner-time-corner { border-right: 1px solid var(--border); }
 .planner-day-heading { min-height: 3.5rem; padding: .4rem; border-right: 1px solid var(--border); color: var(--muted-foreground); }
 .planner-day-heading strong { display: block; margin-top: .1rem; color: var(--foreground); font-size: 1rem; }
 .planner-day-heading.is-selected { background: var(--primary-soft); color: var(--primary); }
-.planner-day-heading.is-today strong { display: inline-flex; align-items: center; justify-content: center; width: 1.8rem; height: 1.8rem; border-radius: 999px; background: var(--primary); color: var(--primary-foreground); }
-.planner-all-day { display: grid; grid-template-columns: 3.5rem minmax(38.5rem, 1fr); min-width: 42rem; min-height: 2.5rem; border-bottom: 1px solid var(--border); }
+/* Today reads like any other day, just in the accent colour with a small dot marker under the number. */
+.planner-day-heading.is-today { color: var(--primary); }
+.planner-day-heading.is-today strong { color: var(--primary); }
+.planner-day-heading.is-today strong::after { content: ""; display: block; width: .34rem; height: .34rem; margin: .18rem auto 0; border-radius: 999px; background: var(--primary); }
+.planner-all-day { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); min-width: calc(3.5rem + var(--planner-days) * 5.5rem); min-height: 2.5rem; border-bottom: 1px solid var(--border); }
 .planner-mobile-all-day { display: none; }
 .planner-all-day-label { display: flex; align-items: center; justify-content: center; border-right: 1px solid var(--border); color: var(--muted-foreground); font-size: .68rem; }
-.planner-all-day-grid { display: grid; grid-template-columns: repeat(7, minmax(5.5rem, 1fr)); grid-auto-rows: minmax(1.8rem, auto); gap: 2px; padding: 3px; }
+.planner-all-day-grid { display: grid; grid-template-columns: repeat(var(--planner-days), minmax(5.5rem, 1fr)); grid-auto-rows: minmax(1.8rem, auto); gap: 2px; padding: 3px; }
 .planner-all-day-item { overflow: hidden; border: 1px solid color-mix(in srgb, var(--planner-color) 45%, var(--border)); border-radius: .45rem; background: color-mix(in srgb, var(--planner-color) 18%, var(--card)); padding: .22rem .45rem; color: var(--foreground); font-size: .72rem; font-weight: 650; text-align: left; white-space: nowrap; text-overflow: ellipsis; }
 .planner-scroll { max-height: min(68vh, 50rem); overflow: auto; overscroll-behavior: contain; }
-.planner-vertical-canvas { display: grid; grid-template-columns: 3.5rem repeat(7, minmax(5.5rem, 1fr)); min-width: 42rem; height: 1536px; }
+.planner-vertical-canvas { display: grid; grid-template-columns: 3.5rem repeat(var(--planner-days), minmax(5.5rem, 1fr)); min-width: calc(3.5rem + var(--planner-days) * 5.5rem); height: 1536px; }
 .planner-time-gutter { position: relative; border-right: 1px solid var(--border); }
 .planner-hour-label { position: absolute; right: .4rem; translate: 0 -.5em; color: var(--muted-foreground); font-size: .65rem; font-variant-numeric: tabular-nums; }
 .planner-date-column { min-width: 0; border-right: 1px solid var(--border); }
 .planner-date-column.is-selected { background: color-mix(in srgb, var(--primary-soft) 35%, transparent); }
 .planner-time-column { position: relative; height: 1536px; cursor: crosshair; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 15px, color-mix(in srgb, var(--border) 45%, transparent) 16px), repeating-linear-gradient(to bottom, transparent 0, transparent 63px, var(--border) 64px); }
-.planner-occurrence { position: absolute; z-index: 5; overflow: hidden; border: 1px solid color-mix(in srgb, var(--planner-color) 50%, var(--border)); border-left: 3px solid var(--planner-color); border-radius: .45rem; background: color-mix(in srgb, var(--planner-color) 20%, var(--card)); padding: .2rem .3rem; color: var(--foreground); text-align: left; }
+.planner-occurrence { position: absolute; z-index: 5; overflow: hidden; min-height: 28px; border: 1px solid color-mix(in srgb, var(--planner-color) 50%, var(--border)); border-left: 3px solid var(--planner-color); border-radius: .45rem; background: color-mix(in srgb, var(--planner-color) 20%, var(--card)); padding: .2rem .3rem; color: var(--foreground); text-align: left; }
 .planner-occurrence:hover { z-index: 8; filter: brightness(.98); }
+.planner-occurrence.is-dragging { z-index: 20; cursor: grabbing; opacity: .85; box-shadow: 0 8px 20px rgb(48 61 52 / 0.25); touch-action: none; }
 .planner-occurrence-title { display: block; overflow: hidden; font-size: .72rem; font-weight: 700; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
 .planner-occurrence-meta { display: block; margin-top: .12rem; overflow: hidden; color: var(--muted-foreground); font-size: .61rem; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
+.planner-occurrence-control { position: absolute; top: 2px; right: 2px; z-index: 6; display: inline-flex; }
+.planner-occurrence-log { display: inline-flex; align-items: center; justify-content: center; min-height: 24px; min-width: 24px; border-radius: 999px; color: var(--primary); background: color-mix(in srgb, var(--card) 80%, transparent); }
+.planner-occurrence-log:disabled { opacity: .5; }
+.dark .planner-occurrence-log, .peach-blossom .planner-occurrence-log { color: var(--accent); }
+.planner-occurrence-future { position: absolute; top: 2px; right: 2px; z-index: 6; border-radius: 999px; background: color-mix(in srgb, var(--muted-foreground) 15%, transparent); padding: 0 .3rem; color: var(--muted-foreground); font-size: .55rem; font-weight: 700; }
 .planner-note { border-style: dashed; }
 .planner-external { border-style: dashed; background-image: repeating-linear-gradient(135deg, transparent 0, transparent 5px, color-mix(in srgb, var(--planner-color) 8%, transparent) 5px, color-mix(in srgb, var(--planner-color) 8%, transparent) 9px); }
 .planner-task { border-left-style: double; }
@@ -55,3 +64,6 @@
   .planner-horizontal-day.is-selected { display: grid; }
 }
 @media (prefers-reduced-motion: reduce) { .planner-scroll { scroll-behavior: auto; } }
+/* On the dark-background themes, the green --primary fails WCAG AA on the tray surfaces,
+ * so rail action text ("Plan"/"Schedule") uses the lighter --accent token (~6:1). */
+.dark .planner-rail-action, .peach-blossom .planner-rail-action { color: var(--accent); }

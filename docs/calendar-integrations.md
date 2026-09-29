@@ -50,6 +50,6 @@ MICROSOFT_CALENDAR_TENANT=common
 - Connecting an account discovers its calendars and refreshes visible calendars.
 - **Refresh now** pulls a bounded ten-week window around the current week.
 - Google `events.list` uses `singleEvents=true`; Microsoft uses `calendarView`. Both return expanded occurrences for the requested window.
-- Visibility, color, and Private settings are local to re;My.
+- Visibility, color, and Private settings are local to re;my.
 - External events open in the provider and remain read-only in Planner.
 - OAuth ciphertext is excluded from Planner JSON exports; safe account metadata and the bounded event cache are included.

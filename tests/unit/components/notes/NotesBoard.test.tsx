@@ -47,6 +47,7 @@ describe('NotesBoard', () => {
     await waitFor(() =>
       expect(setNoteStatus).toHaveBeenCalledWith('note-1', 'completed')
     );
+    fireEvent.click(screen.getByText('Completed reminders · 1'));
     expect(
       await screen.findByRole('button', { name: 'Restore to active' })
     ).toBeInTheDocument();
@@ -66,6 +67,7 @@ describe('NotesBoard', () => {
     });
 
     render(<NotesBoard initialNotes={[]} />);
+    fireEvent.click(screen.getByText('Write a longer note or keep it private'));
     fireEvent.change(screen.getByPlaceholderText('Note title'), {
       target: { value: 'For me' },
     });
@@ -101,5 +103,16 @@ describe('NotesBoard', () => {
     fireEvent.click(toggle);
     expect(body).not.toHaveClass('line-clamp-4');
     expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('quick-adds a title with Enter and marks overdue reminders', async () => {
+    vi.mocked(saveNote).mockResolvedValue({ data: { ...activeNote, id: 'quick', title: 'Quick idea', type: 'regular' }, error: null });
+    render(<NotesBoard initialNotes={[activeNote]} />);
+    expect(screen.getByRole('article', { name: 'Read slowly — overdue' })).toBeInTheDocument();
+    expect(screen.getByText(/Overdue ·/)).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Quick note title' }), { target: { value: 'Quick idea' } });
+    fireEvent.submit(screen.getByRole('form', { name: 'Quick add' }));
+    await waitFor(() => expect(saveNote).toHaveBeenCalledWith({ title: 'Quick idea', body: '', type: 'regular', reminder_at: null, is_private: false }));
+    expect(await screen.findByRole('heading', { name: 'Quick idea' })).toBeInTheDocument();
   });
 });

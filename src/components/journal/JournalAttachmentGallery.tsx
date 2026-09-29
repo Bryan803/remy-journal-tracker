@@ -64,7 +64,7 @@ export function JournalAttachmentGallery({
             id: attachment.id,
             path: attachment.url,
             src,
-            alt: attachment.caption ?? 'Journal attachment',
+            alt: [attachment.original_filename, attachment.entry_date, attachment.caption].filter(Boolean).join(' · ') || 'Journal attachment',
           },
         ]
       : [];
@@ -101,7 +101,7 @@ export function JournalAttachmentGallery({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={signedUrls[attachment.url]}
-                  alt={attachment.caption ?? 'Journal attachment'}
+                  alt={attachment.original_filename ?? attachment.caption ?? 'Journal attachment'}
                   onError={() => void refreshSignedUrl(attachment.url)}
                   className="h-full w-full object-cover transition-transform duration-200 hover:scale-105"
                 />

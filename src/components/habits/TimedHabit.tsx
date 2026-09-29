@@ -3,7 +3,8 @@
 import { useState, useEffect, useRef, useTransition } from 'react';
 import type { Habit, HabitCompletion, Category } from '@/types/database';
 import { recordCompletion } from '@/lib/habits/completions';
-import { PlayIcon, PauseIcon, StopIcon, CheckCircleIcon } from './icons';
+import { PlayIcon, PauseIcon, StopIcon } from './icons';
+import { StatusMark } from '@/components/ui/StatusMark';
 
 interface TimedHabitProps {
   habit: Habit & { categories?: Category | null };
@@ -205,9 +206,7 @@ export function TimedHabit({
             <span className="truncate font-medium text-[var(--card-foreground)]">
               {habit.name}
             </span>
-            {isCompleted && (
-              <CheckCircleIcon className="h-5 w-5 shrink-0 text-[#4f8a65] dark:text-[#9bc7a9]" />
-            )}
+            <StatusMark done={isCompleted} size={22} className="shrink-0" />
           </div>
           <div className="flex items-center gap-2 mt-1">
             <span

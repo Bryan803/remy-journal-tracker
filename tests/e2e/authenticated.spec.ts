@@ -43,19 +43,19 @@ test.describe('Authenticated journeys', () => {
     await createHabit(page, countName, 'Count', { target: '2', unit: 'cups' });
     const countCard = page.locator('[data-testid^="habit-count-"]');
     const increaseCount = countCard.getByRole('button', {
-      name: 'Increase count by 1',
+      name: `Increase ${countName} count`,
     });
     await performServerAction(page, () => increaseCount.click());
     await page.reload();
-    const countInput = countCard.getByRole('spinbutton', {
-      name: `Current ${countName} value`,
+    const countInput = countCard.getByRole('textbox', {
+      name: `${countName} count`,
     });
     await expect(countInput).toHaveValue('1');
     await countInput.fill('2');
     await performServerAction(page, () => countInput.press('Enter'));
     await page.reload();
-    await expect(page.getByRole('spinbutton', {
-      name: `Current ${countName} value`,
+    await expect(page.getByRole('textbox', {
+      name: `${countName} count`,
     })).toHaveValue('2');
 
     const timedName = `${prefix} timed`;
@@ -130,7 +130,8 @@ test.describe('Authenticated journeys', () => {
     await expect(disclosure).toBeVisible();
     await disclosure.focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('button', { name: 'Show less' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-controls', 'home-hero-title');
+    await expect(page.locator('#home-hero-title')).toContainText(quoteText);
     await expect(page.getByText('— E2E author')).toBeVisible();
   });
 
@@ -149,14 +150,14 @@ test.describe('Authenticated journeys', () => {
     await dialog.getByLabel('Unit').fill('steps');
     await performServerAction(page, () => dialog.getByLabel('Unit').press('Enter'));
     let taskCard = page.getByText(taskName, { exact: true }).locator('xpath=ancestor::article');
-    await performServerAction(page, () => taskCard.getByRole('button', { name: 'Increase task progress' }).click());
+    await performServerAction(page, () => taskCard.getByRole('button', { name: `Increase ${taskName} progress` }).click());
     await expect(taskCard).toContainText('1 / 2 steps');
     await expect(taskCard).not.toHaveAttribute('aria-busy', 'true');
 
     await page.goto(`/?view=day&date=${today}`);
     taskCard = page.getByText(taskName, { exact: true }).locator('xpath=ancestor::article');
     await expect(taskCard).toContainText('1 / 2 steps');
-    await performServerAction(page, () => taskCard.getByRole('button', { name: 'Increase task progress' }).click());
+    await performServerAction(page, () => taskCard.getByRole('button', { name: `Increase ${taskName} progress` }).click());
     await expect(taskCard).toContainText('2 / 2 steps');
     await expect(taskCard).not.toHaveAttribute('aria-busy', 'true');
 
@@ -173,8 +174,9 @@ test.describe('Authenticated journeys', () => {
     await performServerAction(page, () => dialog.getByLabel('Task name').press('Enter'));
     taskCard = page.getByText(plannedName, { exact: true }).locator('xpath=ancestor::article');
     await expect(taskCard.getByText('Planned', { exact: true })).toBeVisible();
-    await expect(taskCard.getByRole('button', { name: 'Increase task progress' })).toHaveCount(0);
-    await taskCard.getByRole('button', { name: `Edit ${plannedName}` }).click();
+    await expect(taskCard.getByRole('button', { name: `Increase ${plannedName} progress` })).toHaveCount(0);
+    await taskCard.getByRole('button', { name: `Actions for ${plannedName}` }).click();
+    await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
     dialog = page.getByRole('dialog', { name: 'Edit day task' });
     await expect(dialog.getByText(/cannot be changed/)).toBeVisible();
     await dialog.getByLabel('Task name').fill(`${plannedName} edited`);
@@ -192,7 +194,7 @@ test.describe('Authenticated journeys', () => {
     const content = `# ${heading}`;
 
     await page.goto(`/journal/${date}/edit`);
-    const editor = page.getByPlaceholder('Write your thoughts for today...');
+    const editor = page.getByRole('textbox', { name: 'Journal writing' });
     await editor.fill(content);
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
     await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -206,7 +208,7 @@ test.describe('Authenticated journeys', () => {
     await expect(page.getByRole('heading', { name: heading })).toBeVisible();
     await page.getByRole('link', { name: 'Edit Entry' }).click();
     await expect(page).toHaveURL(new RegExp(`/journal/${date}/edit$`));
-    await expect(page.getByPlaceholder('Write your thoughts for today...')).toHaveValue(
+    await expect(page.getByRole('textbox', { name: 'Journal writing' })).toHaveText(
       content
     );
 
@@ -283,7 +285,7 @@ test.describe('Authenticated journeys', () => {
     );
     expect(exportedHabit).toBeTruthy();
 
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.locator('input[type="file"][accept=".json"]').setInputFiles({
       name: 'habits-export.json',
       mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify([exportedHabit])),
@@ -316,7 +318,7 @@ async function createHabit(
   }
 
   if (options.target) {
-    await page.locator('input[type="number"]').first().fill(options.target);
+    await page.getByLabel(type === 'Timed' ? 'Target (minutes)' : 'Target', { exact: true }).fill(options.target);
   }
   if (options.unit) {
     await page.getByPlaceholder('e.g., glasses').fill(options.unit);

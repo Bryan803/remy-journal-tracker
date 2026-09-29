@@ -12,7 +12,7 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: 're;My - Habit Tracker & Journal',
+  title: 're;my - Habit Tracker & Journal',
   description: 'Track your habits and journal your thoughts',
 };
 

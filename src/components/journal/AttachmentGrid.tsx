@@ -11,18 +11,28 @@ import { addAttachment, removeAttachment } from '@/actions/journal';
 import { Spinner } from '@/components/ui/Spinner';
 import { useToast } from '@/components/ui/Toast';
 
+export interface PendingJournalImage {
+  path: string;
+  original_filename: string;
+  entry_date: string;
+  mime_type: string;
+  file_size_bytes: number;
+}
+
 interface AttachmentGridProps {
   entryId: string | null;
   userId: string;
+  entryDate?: string;
   attachments: JournalAttachment[];
   onAttachmentsChange: (attachments: JournalAttachment[]) => void;
-  pendingUploads?: string[];
-  onPendingUploadsChange?: (urls: string[]) => void;
+  pendingUploads?: PendingJournalImage[];
+  onPendingUploadsChange?: (images: PendingJournalImage[]) => void;
 }
 
 export function AttachmentGrid({
   entryId,
   userId,
+  entryDate,
   attachments,
   onAttachmentsChange,
   pendingUploads = [],
@@ -38,7 +48,7 @@ export function AttachmentGrid({
   const { addToast } = useToast();
 
   useEffect(() => {
-    const paths = [...attachments.map((attachment) => attachment.url), ...pendingUploads];
+    const paths = [...attachments.map((attachment) => attachment.url), ...pendingUploads.map((image) => image.path)];
     void Promise.all(paths.map((path) => createSignedJournalImageUrl(path))).then(
       (signed) => {
         setSignedUrls((current) => ({
@@ -57,10 +67,12 @@ export function AttachmentGrid({
 
     setIsUploading(true);
     setUploadStage('compressing');
+    const nextAttachments = [...attachments];
+    const nextPending = [...pendingUploads];
 
     for (const file of Array.from(files)) {
       try {
-        const uploadResult = await uploadJournalImage(file, userId, setUploadStage);
+        const uploadResult = await uploadJournalImage(file, userId, setUploadStage, entryDate);
         if (uploadResult.error) {
           addToast(
             `Failed to upload ${file.name}: ${uploadResult.error.message}`,
@@ -71,6 +83,7 @@ export function AttachmentGrid({
 
         const image = uploadResult.data;
         if (!image) continue;
+        const metadata = { original_filename: file.name, entry_date: entryDate ?? '', mime_type: image.mimeType, file_size_bytes: image.storedSize };
         setSignedUrls((current) => ({ ...current, [image.path]: image.signedUrl }));
         addToast(
           `Uploaded ${file.name} (${formatFileSize(image.originalSize)} → ${formatFileSize(image.storedSize)})`,
@@ -78,7 +91,7 @@ export function AttachmentGrid({
         );
 
         if (entryId) {
-          const attachResult = await addAttachment(entryId, 'image', image.path);
+          const attachResult = await addAttachment(entryId, 'image', image.path, undefined, metadata);
           if (attachResult.error) {
             addToast(
               `Failed to save attachment: ${attachResult.error.message}`,
@@ -87,10 +100,12 @@ export function AttachmentGrid({
             continue;
           }
           if (attachResult.data) {
-            onAttachmentsChange([...attachments, attachResult.data]);
+            nextAttachments.push(attachResult.data);
+            onAttachmentsChange([...nextAttachments]);
           }
         } else {
-          onPendingUploadsChange?.([...pendingUploads, image.path]);
+          nextPending.push({ path: image.path, ...metadata });
+          onPendingUploadsChange?.([...nextPending]);
         }
       } catch {
         addToast(`Failed to upload ${file.name}`, 'error');
@@ -128,7 +143,7 @@ export function AttachmentGrid({
   const handleDeletePending = async (url: string) => {
     try {
       await deleteJournalImage(url);
-      onPendingUploadsChange?.(pendingUploads.filter((u) => u !== url));
+      onPendingUploadsChange?.(pendingUploads.filter((u) => u.path !== url));
     } catch {
       addToast('Failed to delete image', 'error');
     }
@@ -136,7 +151,7 @@ export function AttachmentGrid({
 
   const allImages = [
     ...attachments.map((a) => ({ type: 'saved' as const, data: a })),
-    ...pendingUploads.map((url) => ({ type: 'pending' as const, url })),
+    ...pendingUploads.map((image) => ({ type: 'pending' as const, url: image.path })),
   ];
 
   return (

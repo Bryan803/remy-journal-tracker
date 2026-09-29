@@ -12,6 +12,14 @@ import type {
   PlannerLogWeekdayDefault,
 } from '@/types/planner';
 
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
+
 export type HabitType = 'yes_no' | 'tracker' | 'count' | 'timed' | 'time' | 'input';
 
 export type ScheduleType = 'daily' | 'specific_days' | 'times_per_week' | 'every_x_days';
@@ -150,6 +158,18 @@ export interface Task {
   updated_at: string;
 }
 
+export interface TaskHistory {
+  id: string;
+  user_id: string;
+  source: 'backlog' | 'day_task';
+  action: 'deleted' | 'moved';
+  name: string;
+  snapshot: Record<string, unknown>;
+  original_date: string | null;
+  moved_to_date: string | null;
+  created_at: string;
+}
+
 export interface Quote {
   id: string;
   user_id: string;
@@ -179,6 +199,10 @@ export interface JournalAttachment {
   caption: string | null;
   position: number;
   created_at: string;
+  original_filename?: string | null;
+  entry_date?: string | null;
+  mime_type?: string | null;
+  file_size_bytes?: number | null;
 }
 
 export interface JournalTemplate {
@@ -236,6 +260,12 @@ export interface JournalListItem extends JournalEntry {
 export interface Database {
   public: {
     Tables: {
+      task_history: {
+        Row: TaskHistory;
+        Insert: Omit<TaskHistory, 'id' | 'created_at'> & { id?: string; created_at?: string };
+        Update: Partial<TaskHistory>;
+        Relationships: [];
+      };
       profiles: {
         Row: Profile;
         Insert: Omit<Profile, 'created_at' | 'updated_at' | 'calendar_failure_threshold'> & {
@@ -404,6 +434,57 @@ export interface Database {
         Relationships: [];
       };
     };
+    Functions: {
+      finish_backlog_promotion: {
+        Args: { p_day_task_id: string; p_task_id: string }
+        Returns: undefined
+      }
+      import_task_history: { Args: { p_rows: Json }; Returns: number }
+      promote_backlog_task: {
+        Args: {
+          p_target_unit?: string
+          p_target_value?: number
+          p_task_date: string
+          p_task_id: string
+          p_type: Database["public"]["Enums"]["day_task_type"]
+        }
+        Returns: {
+          completed_at: string | null
+          completed_time: string | null
+          created_at: string
+          current_value: number | null
+          id: string
+          name: string
+          submitted_at: string | null
+          target_unit: string | null
+          target_value: number | null
+          task_date: string
+          type: Database["public"]["Enums"]["day_task_type"]
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "day_tasks"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      purge_expired_task_history: { Args: never; Returns: undefined }
+      purge_task_history: { Args: never; Returns: number }
+      remove_privacy_pin: { Args: { p_pin: string }; Returns: boolean }
+      replace_task_history: { Args: { p_rows: Json }; Returns: number }
+      restore_task_history: { Args: { p_id: string }; Returns: undefined }
+      seed_planner_defaults: {
+        Args: { target_user_id: string }
+        Returns: undefined
+      }
+      set_privacy_pin: {
+        Args: { p_duration?: number; p_pin: string }
+        Returns: undefined
+      }
+      verify_privacy_pin: { Args: { p_pin: string }; Returns: boolean }
+    }
     Enums: {
       habit_type: HabitType;
       schedule_type: ScheduleType;

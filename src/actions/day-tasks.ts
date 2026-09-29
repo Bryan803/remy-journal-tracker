@@ -30,8 +30,10 @@ async function authenticatedClient() {
 function validateTaskDefinition(input: CreateDayTaskInput | (UpdateDayTaskInput & { type: DayTaskType })) {
   const name = input.name.trim();
   assertDateKey(input.taskDate);
-  const targetValue = Math.round(input.targetValue ?? 0);
-  if (!name || (input.type === 'track' && targetValue <= 0)) {
+  // Accept decimals; round to 2 dp at the trust boundary. Reject non-numeric targets for track tasks.
+  const rawTarget = input.targetValue;
+  const targetValue = rawTarget === undefined || rawTarget === null ? 0 : Math.round(Number(rawTarget) * 100) / 100;
+  if (!name || (input.type === 'track' && (!Number.isFinite(targetValue) || targetValue <= 0))) {
     throw new Error('Enter a name, date, and positive target for tracking tasks.');
   }
   return { name, targetValue, targetUnit: input.targetUnit?.trim() || 'times' };
@@ -136,7 +138,7 @@ export async function updateDayTaskProgress(taskId: string, dateKey: string, val
   const result = await getOwnedTask(supabase, userId, taskId);
   const task = result.data as DayTask | null;
   if (result.error || !task || task.type !== 'track') return { data: null, error: result.error ?? new Error('Tracking task not found') };
-  const currentValue = Math.max(0, Math.round(value));
+  const currentValue = Math.max(0, Math.round(value * 100) / 100);
   const submittedAt = new Date().toISOString();
   return saveState(supabase, task, dateKey, {
     current_value: currentValue,

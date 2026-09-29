@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Habit, HabitCompletion, Category } from '@/types/database';
 import { recordCompletion } from '@/lib/habits/completions';
-import { CheckCircleIcon, CircleIcon } from './icons';
+import { StatusMark } from '@/components/ui/StatusMark';
 
 interface YesNoHabitProps {
   habit: Habit & { categories?: Category | null };
@@ -86,11 +86,7 @@ export function YesNoHabit({
       }`}
       >
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full" aria-hidden="true">
-          {isCompleted ? (
-            <CheckCircleIcon className="h-7 w-7 text-[#4f8a65] dark:text-[#9bc7a9]" />
-          ) : (
-            <CircleIcon className="h-7 w-7 text-[#b1bcb1] dark:text-[#718275]" />
-          )}
+          <StatusMark done={isCompleted} size={28} />
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
