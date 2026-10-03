@@ -35,7 +35,10 @@ export function TimedHabit({
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
 
   const targetSeconds = habit.target_value ?? 0;
-  const isCompleted = elapsedSeconds >= targetSeconds;
+  const reachedTarget = elapsedSeconds >= targetSeconds;
+  // A session counts as complete once it reaches target, or when the user has stopped and saved it
+  // (the saved completion flag allows a shorter-than-target session to still count).
+  const isCompleted = reachedTarget || Boolean(completion?.completed);
   const percentage =
     targetSeconds > 0
       ? Math.min((elapsedSeconds / targetSeconds) * 100, 100)
@@ -149,7 +152,7 @@ export function TimedHabit({
         const result = await recordCompletion({
           habitId: habit.id,
           dateKey,
-          completed: elapsedAtStop >= targetSeconds,
+          completed: elapsedAtStop > 0,
           value: elapsedAtStop,
         });
         if (result.error) {

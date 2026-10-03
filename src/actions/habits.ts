@@ -14,6 +14,7 @@ interface CreateHabitParams {
   target_value?: number | null;
   target_unit?: string | null;
   increment_step?: number | null;
+  allow_over_target?: boolean;
   target_time?: string | null;
   tracker_positive_label?: string | null;
   tracker_negative_label?: string | null;
@@ -53,6 +54,7 @@ export async function createHabit(params: CreateHabitParams) {
     target_value: params.target_value ?? null,
     target_unit: params.target_unit ?? null,
     increment_step: params.type === 'count' ? params.increment_step ?? 1 : null,
+    allow_over_target: params.type === 'count' || params.schedule_type === 'times_per_week' ? params.allow_over_target ?? false : false,
     target_time: params.type === 'time' ? params.target_time : null,
     tracker_positive_label: params.type === 'tracker' ? positiveLabel : 'Yes',
     tracker_negative_label: params.type === 'tracker' ? negativeLabel : 'No',
@@ -105,6 +107,7 @@ export async function updateHabit(
     target_value: params.target_value,
     target_unit: params.target_unit,
     increment_step: params.type === undefined ? params.increment_step : params.type === 'count' ? params.increment_step ?? 1 : null,
+    allow_over_target: params.allow_over_target,
     target_time: params.type === 'time' ? params.target_time : null,
     tracker_positive_label: params.type === 'tracker' ? positiveLabel : undefined,
     tracker_negative_label: params.type === 'tracker' ? negativeLabel : undefined,

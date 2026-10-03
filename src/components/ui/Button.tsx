@@ -50,7 +50,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         className={`
           inline-flex items-center justify-center gap-2
           font-medium rounded-xl
-          shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:shadow-sm
+          shadow-sm transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:scale-[0.98] active:shadow-sm
           focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-[var(--background)]
           disabled:opacity-50 disabled:cursor-not-allowed
           ${variantStyles[variant]}

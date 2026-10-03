@@ -26,6 +26,7 @@ interface HabitFormProps {
     target_value: number | null;
     target_unit: string | null;
     increment_step?: number | null;
+    allow_over_target?: boolean;
     target_time?: string | null;
     tracker_positive_label?: string;
     tracker_negative_label?: string;
@@ -109,6 +110,7 @@ export function HabitForm({
   const [targetDraft, setTargetDraft] = useState(String(habit?.target_value ?? 1));
   const [targetUnit, setTargetUnit] = useState(habit?.target_unit ?? '');
   const [incrementStep, setIncrementStep] = useState(habit?.increment_step ?? 1);
+  const [allowOverTarget, setAllowOverTarget] = useState(habit?.allow_over_target ?? false);
   const [targetTime, setTargetTime] = useState(
     habit?.target_time?.slice(0, 5) ?? ''
   );
@@ -193,6 +195,7 @@ export function HabitForm({
             type === 'count' || type === 'timed' ? targetValue : null,
           target_unit: type === 'count' ? targetUnit || null : type === 'tracker' && trackerMode === 'number' ? trackerUnit.trim() || null : null,
           increment_step: type === 'count' ? incrementStep : null,
+          allow_over_target: type === 'count' || scheduleType === 'times_per_week' ? allowOverTarget : false,
           target_time: type === 'time' ? targetTime : null,
           tracker_positive_label: type === 'tracker' ? trackerPositiveLabel.trim() : null,
           tracker_negative_label: type === 'tracker' ? trackerNegativeLabel.trim() : null,
@@ -511,6 +514,10 @@ export function HabitForm({
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Button step
             <input type="number" min="1" max="10000" step="1" value={incrementStep} onChange={(event) => setIncrementStep(Number(event.target.value))} className="mt-1 min-h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3" />
           </label>
+          <label className="flex items-start gap-3 rounded-xl border border-[var(--border)] p-3 sm:col-span-2">
+            <input type="checkbox" checked={allowOverTarget} onChange={(event) => setAllowOverTarget(event.target.checked)} className="mt-1" />
+            <span><span className="block text-sm font-medium">Allow going over target</span><span className="mt-1 block text-sm text-[var(--muted-foreground)]">Keep counting past the target and show the extra (e.g. 5 / 3). The habit still completes at the target.</span></span>
+          </label>
         </div>
       )}
 
@@ -586,6 +593,10 @@ export function HabitForm({
             onChange={(e) => setTimesPerWeek(parseInt(e.target.value) || 1)}
             className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
           />
+          <label className="mt-3 flex items-start gap-3 rounded-xl border border-[var(--border)] p-3">
+            <input type="checkbox" checked={allowOverTarget} onChange={(event) => setAllowOverTarget(event.target.checked)} className="mt-1" />
+            <span><span className="block text-sm font-medium">Count sessions beyond the weekly target</span><span className="mt-1 block text-sm text-[var(--muted-foreground)]">Keep logging past the quota and show the extra (e.g. 4 / 3 this week) instead of stopping at the target.</span></span>
+          </label>
         </div>
       )}
 

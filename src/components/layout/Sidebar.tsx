@@ -72,13 +72,15 @@ export function Sidebar() {
             <Link
               key={item.href}
               href={item.href}
-              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 transition-all ${collapsed ? 'justify-center' : ''} ${
+              aria-current={active ? 'page' : undefined}
+              className={`group relative flex items-center gap-3 rounded-xl px-3 py-2.5 transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${collapsed ? 'justify-center' : ''} ${
                 active
                   ? 'bg-[var(--primary-soft)] text-[var(--primary)] shadow-sm dark:text-[#b9ddc6]'
                   : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
               }`}
             >
-              <item.icon className="w-5 h-5" />
+              {active && !collapsed && <span aria-hidden="true" className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-full bg-[var(--primary)]" />}
+              <item.icon className="w-5 h-5 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:scale-110" />
               {!collapsed && <span className="font-medium">{item.label}</span>}
             </Link>
           );
