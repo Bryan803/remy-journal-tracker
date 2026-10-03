@@ -61,7 +61,7 @@ export function Sidebar() {
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--primary)] shadow-sm">
             <span className="text-lg font-bold tracking-[-0.04em] text-white">re;</span>
           </div>
-          {!collapsed && <span className="font-display text-xl font-semibold tracking-tight text-[var(--foreground)]">re;my</span>}
+          {!collapsed && <span className="text-xl font-bold tracking-tight text-[var(--foreground)]">re;my</span>}
         </button>
       </div>
 

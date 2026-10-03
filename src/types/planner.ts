@@ -268,8 +268,6 @@ export interface PlannerWeekData {
   dueHabits: Habit[];
   /** Habits referenced by habit blocks, so blocks can be completed from the timeline (Task 22). */
   blockHabits: Habit[];
-  /** Day tasks referenced by task blocks, carrying effective state so they can be completed from the timeline. */
-  blockTasks: DayTask[];
   noteReminders: Note[];
   journalExists: boolean;
   dayLog: PlannerDayLog | null;
