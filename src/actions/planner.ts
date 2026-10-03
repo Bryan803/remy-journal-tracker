@@ -159,10 +159,14 @@ export async function loadPlannerWeek(startDateKey: string, selectedDateKey: str
   const unplannedDueHabits = selectUnplannedDueHabits({ habits, dueHabits, blocks, occurrences, selectedDateKey, weekday });
   const blockHabitIds = new Set(blocks.filter((block) => block.habit_id).map((block) => block.habit_id));
   const blockHabits = habits.filter((habit) => blockHabitIds.has(habit.id));
+  // Tasks referenced by task blocks, carrying their effective state for the selected date so a
+  // scheduled task can be completed directly from the timeline.
+  const blockTaskIds = new Set(blocks.filter((block) => block.task_id).map((block) => block.task_id));
+  const blockTasks = selectedTaskStates.filter((task) => blockTaskIds.has(task.id));
 
   return {
     startDateKey, endDateKey, selectedDateKey, timeZone, calendars, externalConnections, externalCalendars, events, eventExceptions,
-    blocks, blockExceptions, occurrences, openTasks, dueHabits: unplannedDueHabits, blockHabits, noteReminders,
+    blocks, blockExceptions, occurrences, openTasks, dueHabits: unplannedDueHabits, blockHabits, blockTasks, noteReminders,
     journalExists: Boolean(journalResult.data), dayLog, dayLogTemplate, logTemplates: templates,
     privateLogNotice: !includePrivate,
   };

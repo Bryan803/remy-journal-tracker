@@ -108,7 +108,7 @@ describe('habit completion controls', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'input habit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add entry for input habit' }));
     const input = screen.getByPlaceholderText('Enter your response...');
     fireEvent.change(input, { target: { value: 'Keep this response' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));

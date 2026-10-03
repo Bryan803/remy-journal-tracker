@@ -65,8 +65,8 @@ export function getWeeklyQuotaProgress(
       .filter((completion) => isHabitCompletionComplete(habit, completion))
       .map((completion) => completion.completed_date),
   );
-  const completed = Math.min(dates.size, target);
-  return { weekStart, weekEnd, target, completed, remaining: target - completed, isMet: completed >= target };
+  const completed = habit.allow_over_target ? dates.size : Math.min(dates.size, target);
+  return { weekStart, weekEnd, target, completed, remaining: Math.max(0, target - completed), isMet: completed >= target };
 }
 
 export function getHabitsDueOnDate(habits: readonly Habit[], dateKey: string, timeZone: string): Habit[] {

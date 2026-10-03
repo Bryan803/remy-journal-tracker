@@ -2,18 +2,15 @@
 
 import { useEffect, useState, useRef, useTransition } from 'react';
 import type { Habit, HabitCompletion, Category } from '@/types/database';
-import { recordCompletion } from '@/lib/habits/completions';
+import { recordCompletion, updateHabitCompletionNote } from '@/lib/habits/completions';
 import {
   createSignedJournalImageUrl,
   uploadJournalImage,
 } from '@/lib/storage/journal';
-import {
-  CheckCircleIcon,
-  CameraIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-} from './icons';
+import { CameraIcon, CheckCircleIcon, PlusIcon } from './icons';
 import { Button } from '@/components/ui';
+import { NoteToggle } from '@/components/entry-notes/EntryCardHeader';
+import { EntryNoteEditor } from '@/components/entry-notes/EntryNoteEditor';
 
 interface InputHabitProps {
   habit: Habit & { categories?: Category | null };
@@ -32,6 +29,7 @@ export function InputHabit({
 }: InputHabitProps) {
   const [isPending, startTransition] = useTransition();
   const [isExpanded, setIsExpanded] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
   const [inputText, setInputText] = useState(completion?.input_text ?? '');
   const [imagePath, setImagePath] = useState(completion?.input_image_url ?? '');
   const [imageUrl, setImageUrl] = useState('');
@@ -71,6 +69,13 @@ export function InputHabit({
     });
   };
 
+  const handleSaveNote = async (note: string) => {
+    const result = await updateHabitCompletionNote(habit.id, dateKey, note);
+    if (result.error || !result.data) throw result.error ?? new Error('Could not save note.');
+    onUpdate?.(result.data as HabitCompletion);
+    return (result.data as HabitCompletion).note ?? null;
+  };
+
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -102,39 +107,58 @@ export function InputHabit({
   return (
     <div
       data-testid={`habit-input-${habit.id}`}
-      className={`rounded-2xl border transition-all ${
+      className={`rounded-2xl border p-4 transition-all ${
         isCompleted
           ? 'border-[#a8cbb3] bg-[#edf6ee] dark:border-[#4d765c] dark:bg-[#263d2d]'
           : 'border-[var(--border)] bg-[var(--card)]'
       } ${isPending ? 'opacity-70' : ''}`}
     >
-      <button
-        onClick={() => setIsExpanded(!isExpanded)}
-        className="w-full p-4 flex items-center justify-between gap-3 text-left"
-      >
-        <div className="flex items-center gap-2 min-w-0">
+      {/* Centered title + add button. */}
+      <div className="flex flex-col items-center gap-3 text-center">
+        <div className="flex items-center justify-center gap-2">
           {habit.categories && (
             <span
-              className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+              className="h-2.5 w-2.5 shrink-0 rounded-full"
               style={{ backgroundColor: habit.categories.color }}
             />
           )}
-          <span className="truncate font-medium text-[var(--card-foreground)]">
+          <span className="font-medium text-[var(--card-foreground)]">
             {habit.name}
           </span>
           {isCompleted && (
             <CheckCircleIcon className="h-5 w-5 shrink-0 text-[#4f8a65] dark:text-[#9bc7a9]" />
           )}
         </div>
-        {isExpanded ? (
-          <ChevronUpIcon className="h-5 w-5 shrink-0 text-[#99aa9d]" />
-        ) : (
-          <ChevronDownIcon className="h-5 w-5 shrink-0 text-[#99aa9d]" />
-        )}
-      </button>
+        <button
+          type="button"
+          onClick={() => setIsExpanded((value) => !value)}
+          aria-expanded={isExpanded}
+          aria-label={isExpanded ? `Hide entry for ${habit.name}` : `Add entry for ${habit.name}`}
+          className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-[#e3eee5] text-[#477760] transition-colors hover:bg-[#d4e7d8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] dark:bg-[#314a3a] dark:text-[#b8d8c1] dark:hover:bg-[#3c5c48]"
+        >
+          <PlusIcon className={`h-6 w-6 transition-transform ${isExpanded ? 'rotate-45' : ''}`} />
+        </button>
+      </div>
+
+      {/* Note toggle sits below the add button. */}
+      <div className="mt-3 flex justify-center">
+        <NoteToggle
+          hasNote={Boolean(completion?.note)}
+          open={noteOpen}
+          onToggle={() => setNoteOpen((value) => !value)}
+        />
+      </div>
+
+      {/* Note editor stays inside the card. */}
+      <EntryNoteEditor
+        label={habit.name}
+        initialNote={completion?.note}
+        open={noteOpen}
+        onSave={handleSaveNote}
+      />
 
       {isExpanded && (
-        <div className="px-4 pb-4 space-y-4">
+        <div className="mt-4 space-y-4">
           <textarea
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}

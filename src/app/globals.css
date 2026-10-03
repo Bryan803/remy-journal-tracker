@@ -99,16 +99,36 @@ body {
 }
 
 h1,
-h2,
+h2 {
+  font-family: var(--font-fraunces), Georgia, 'Times New Roman', serif;
+  font-optical-sizing: auto;
+  letter-spacing: -0.02em;
+  font-weight: 560;
+  text-wrap: balance;
+}
+
 h3 {
   font-family: var(--font-plus-jakarta-sans), system-ui, sans-serif;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+/* Opt-in helpers so individual components can reach for the display serif or
+ * force the sans without hand-rolling the font stack each time. */
+.font-display {
+  font-family: var(--font-fraunces), Georgia, 'Times New Roman', serif;
+  font-optical-sizing: auto;
+  letter-spacing: -0.02em;
+}
+
+.font-sans-ui {
+  font-family: var(--font-plus-jakarta-sans), system-ui, sans-serif;
 }
 
 * {
   transition-property: background-color, border-color, color;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
-  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  transition-duration: 200ms;
 }
 
 :where(a, button, input, select, textarea):focus-visible {
@@ -248,6 +268,35 @@ h3 {
 
 .animate-fade-in {
   animation: fade-in 0.2s ease-out;
+}
+
+/* Heavy, cinematic fade-up used for primary page content on mount. Honors the
+ * reduced-motion block below. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-rise-in {
+  animation: rise-in 0.6s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+/* Microscopic uppercase label that precedes major headings. */
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--accent);
 }
 
 @media (prefers-reduced-motion: reduce) {

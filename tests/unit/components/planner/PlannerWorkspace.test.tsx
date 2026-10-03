@@ -35,7 +35,7 @@ const data: PlannerWeekData = {
   startDateKey: '2026-08-24', endDateKey: '2026-08-30', selectedDateKey: '2026-08-24', timeZone: 'UTC',
   calendars: [], externalConnections: [], externalCalendars: [], events: [], eventExceptions: [],
   blocks: [], blockExceptions: [], occurrences: [],
-  openTasks: [task('a'), task('b')], dueHabits: [habit('x'), habit('y')], blockHabits: [], noteReminders: [],
+  openTasks: [task('a'), task('b')], dueHabits: [habit('x'), habit('y')], blockHabits: [], blockTasks: [], noteReminders: [],
   journalExists: false, dayLog: null, dayLogTemplate: null, logTemplates: [], privateLogNotice: false,
 };
 

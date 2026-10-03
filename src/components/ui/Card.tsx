@@ -23,9 +23,10 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
         className={`
           bg-[var(--card)] text-[var(--card-foreground)]
           border border-[var(--border)]
-          min-w-0 rounded-2xl shadow-[0_10px_30px_rgb(48_61_52_/_0.06)]
+          min-w-0 rounded-[1.25rem] shadow-[0_10px_30px_rgb(48_61_52_/_0.06)]
+          shadow-[inset_0_1px_0_rgb(255_255_255_/_0.04),0_10px_30px_rgb(48_61_52_/_0.06)]
           ${paddingStyles[padding]}
-          ${hover ? 'hover:-translate-y-0.5 hover:shadow-[0_14px_36px_rgb(48_61_52_/_0.12)] hover:border-[var(--ring)] transition-all duration-200' : ''}
+          ${hover ? 'hover:-translate-y-0.5 hover:shadow-[0_16px_40px_rgb(48_61_52_/_0.14)] hover:border-[var(--ring)] transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]' : ''}
           ${className}
         `}
         {...props}

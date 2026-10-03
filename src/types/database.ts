@@ -76,6 +76,8 @@ export interface Habit {
   target_value: number | null;
   target_unit: string | null;
   increment_step?: number | null;
+  /** When true, count/times_per_week habits keep counting past target instead of capping. */
+  allow_over_target?: boolean;
   target_time?: string | null;
   tracker_positive_label?: string;
   tracker_negative_label?: string;

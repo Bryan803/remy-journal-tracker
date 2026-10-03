@@ -10,8 +10,11 @@ export function isHabitCompletionComplete(habit: Habit, completion?: HabitComple
         ? completion.value !== null && Number.isFinite(completion.value)
         : completion.tracker_response !== null && completion.tracker_response !== undefined;
     case 'count':
-    case 'timed':
       return habit.target_value !== null && (completion.value ?? 0) >= habit.target_value;
+    case 'timed':
+      // Timed habits complete at target, or when the user explicitly stops and marks the
+      // session done (allowing a shorter-than-target session to still count).
+      return completion.completed || (habit.target_value !== null && (completion.value ?? 0) >= habit.target_value);
     case 'time':
       return completion.completed && Boolean(completion.completed_time);
     case 'input':

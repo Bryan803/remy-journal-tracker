@@ -21,7 +21,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="flex min-h-screen">
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col md:ml-0">
-        <main className={`min-w-0 flex-1 pb-20 lg:pb-6 ${pathname.startsWith('/planner') ? 'p-2 sm:p-3' : 'p-4 md:p-6'}`}>{children}</main>
+        <main key={pathname} className={`min-w-0 flex-1 pb-20 lg:pb-6 animate-rise-in ${pathname.startsWith('/planner') ? 'p-2 sm:p-3' : 'p-4 md:p-6'}`}>{children}</main>
       </div>
     </div>
     <BottomNav />
