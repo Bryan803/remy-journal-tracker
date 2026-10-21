@@ -26,7 +26,6 @@ import {
 } from '@/actions/planner';
 import { addCalendarDays, formatCalendarDateKey } from '@/lib/calendar-date';
 import { recordCompletion } from '@/lib/habits/completions';
-import { completeDayTaskAtTime, setDayTaskCompleted, updateDayTaskProgress } from '@/actions/day-tasks';
 import { Button, Modal, ModalFooter } from '@/components/ui';
 import { DateChips } from '@/components/ui/DateChips';
 import { StatusMark } from '@/components/ui/StatusMark';
@@ -43,7 +42,6 @@ import type {
   PlannerWeekData,
 } from '@/types/planner';
 import type { Habit } from '@/types/database';
-import type { DayTask } from '@/types/database';
 import { PlannerSchedule } from './PlannerSchedule';
 
 type Orientation = 'vertical' | 'horizontal';
@@ -135,16 +133,6 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
     };
   }, [initialData.blockHabits, initialData.blocks]);
 
-  // Map a task-block occurrence (sourceId = block id) to its day task, for completing it from the timeline.
-  const taskForBlock = useMemo(() => {
-    const tasksById = new Map(initialData.blockTasks.map((task) => [task.id, task]));
-    const blockToTask = new Map(initialData.blocks.filter((block) => block.task_id).map((block) => [block.id, block.task_id as string]));
-    return (occurrence: PlannerOccurrence) => {
-      const taskId = blockToTask.get(occurrence.sourceId);
-      return taskId ? tasksById.get(taskId) : undefined;
-    };
-  }, [initialData.blockTasks, initialData.blocks]);
-
   useEffect(() => {
     if (searchParams.get('orientation') && searchParams.get('view')) return;
     const rememberedOrientation = (window.localStorage.getItem('remy-planner-orientation') as Orientation | null) ?? orientation;
@@ -228,10 +216,7 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
         <UtilityRail data={initialData} selectedDate={selectedDate} onDateChange={navigate} onManageCalendars={() => setCalendarManager(true)} onSchedule={(sourceType, sourceId, title, weeklyQuota) => setBlockEditor({ sourceType, sourceId, title, weeklyQuota })} onDragItem={(item) => { draggedItem.current = item; }} onOpenLog={() => setToolPanel('log')} />
       </aside>
       <div className={`min-w-0 ${pending ? 'opacity-65' : ''}`} aria-busy={pending}>
-        <PlannerSchedule dates={dates} selectedDate={selectedDate} todayKey={todayKey} orientation={orientation} occurrences={initialData.occurrences} onSelectDate={navigate} onCreate={(dateKey, startTime, duration) => setEventEditor({ dateKey, startTime, duration })} onOpen={openOccurrence} onDropItem={handleTimelineDrop} onReschedule={handleReschedule} renderControl={(occurrence) => {
-          if (occurrence.kind === 'task') { const task = taskForBlock(occurrence); return task ? <TaskBlockControl key={occurrence.occurrenceKey} task={task} dateKey={occurrence.dateKey} todayKey={todayKey} onDone={() => router.refresh()} /> : null; }
-          const habit = habitForBlock(occurrence); return habit ? <HabitBlockControl key={occurrence.occurrenceKey} habit={habit} dateKey={occurrence.dateKey} todayKey={todayKey} onDone={() => router.refresh()} /> : null;
-        }} />
+        <PlannerSchedule dates={dates} selectedDate={selectedDate} todayKey={todayKey} orientation={orientation} occurrences={initialData.occurrences} onSelectDate={navigate} onCreate={(dateKey, startTime, duration) => setEventEditor({ dateKey, startTime, duration })} onOpen={openOccurrence} onDropItem={handleTimelineDrop} onReschedule={handleReschedule} renderHabitControl={(occurrence) => { const habit = habitForBlock(occurrence); return habit ? <HabitBlockControl key={occurrence.occurrenceKey} habit={habit} dateKey={occurrence.dateKey} todayKey={todayKey} onDone={() => router.refresh()} /> : null; }} />
         <p className="mt-2 text-xs text-[var(--muted-foreground)]">Click or drag an empty time slot to create an event, or drag a task/habit from the tray onto the timeline to schedule it. All actions are also available through the keyboard-friendly event form.</p>
       </div>
     </div>
@@ -292,66 +277,6 @@ function HabitBlockControl({ habit, dateKey, todayKey, onDone }: { habit: Habit;
   </>;
 }
 
-
-function TaskBlockControl({ task, dateKey, todayKey, onDone }: { task: DayTask; dateKey: string; todayKey: string; onDone: () => void }) {
-  const [pending, startTransition] = useTransition();
-  const [done, setDone] = useState(Boolean(task.completed_at));
-  const [error, setError] = useState<string | null>(null);
-  const [popoverOpen, setPopoverOpen] = useState(false);
-  const [value, setValue] = useState(task.current_value ?? task.target_value ?? 1);
-  const [time, setTime] = useState(task.completed_time?.slice(0, 5) ?? '');
-  const anchorRef = useRef<HTMLButtonElement>(null);
-  const isFuture = dateKey > todayKey;
-
-  const run = (action: () => Promise<{ error: Error | null }>) => startTransition(async () => {
-    setError(null);
-    const result = await action();
-    if (result.error) { setError(result.error.message); return; }
-    setDone(true);
-    setPopoverOpen(false);
-    onDone();
-  });
-
-  if (isFuture) return <span className="planner-occurrence-future" title="Future days are read-only">Planned</span>;
-
-  if (task.type === 'track') {
-    return <>
-      <button ref={anchorRef} type="button" disabled={pending} aria-label={`Log ${task.name}`} aria-expanded={popoverOpen} onClick={(event) => { event.stopPropagation(); setPopoverOpen((open) => !open); }} className="planner-occurrence-log">
-        <StatusMark done={done} size={20} />
-      </button>
-      <FloatingLayer anchorRef={anchorRef} open={popoverOpen} onDismiss={() => setPopoverOpen(false)} align="start" className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-lg">
-        <div onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
-          <NumberStepper value={value} label={`${task.name} / ${task.target_value ?? 1}${task.target_unit ? ` ${task.target_unit}` : ''}`} ariaLabel={`${task.name} value`} onCommit={setValue} />
-          <div className="mt-2 flex justify-end"><Button type="button" isLoading={pending} onClick={() => run(() => updateDayTaskProgress(task.id, dateKey, value))}>Log</Button></div>
-          {error && <p role="alert" className="mt-1 text-xs text-[var(--danger)]">{error}</p>}
-        </div>
-      </FloatingLayer>
-    </>;
-  }
-
-  if (task.type === 'time') {
-    return <>
-      <button ref={anchorRef} type="button" disabled={pending} aria-label={`Record time for ${task.name}`} aria-expanded={popoverOpen} onClick={(event) => { event.stopPropagation(); setPopoverOpen((open) => !open); }} className="planner-occurrence-log">
-        <StatusMark done={done} size={20} />
-      </button>
-      <FloatingLayer anchorRef={anchorRef} open={popoverOpen} onDismiss={() => setPopoverOpen(false)} align="start" className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-lg">
-        <div onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} className="flex items-center gap-2">
-          <input type="time" value={time} onChange={(event) => setTime(event.target.value)} className="min-h-10 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-sm" />
-          <Button type="button" isLoading={pending} disabled={!time} onClick={() => run(() => completeDayTaskAtTime(task.id, dateKey, time))}>Save</Button>
-          {error && <p role="alert" className="mt-1 text-xs text-[var(--danger)]">{error}</p>}
-        </div>
-      </FloatingLayer>
-    </>;
-  }
-
-  // yes/no task completes with a single tap.
-  return <>
-    <button type="button" disabled={pending} aria-pressed={done} aria-label={`Mark ${task.name} ${done ? 'incomplete' : 'complete'}`} onClick={(event) => { event.stopPropagation(); const next = !done; setDone(next); run(() => setDayTaskCompleted(task.id, dateKey, next)); }} className="planner-occurrence-log">
-      <StatusMark done={done} size={20} />
-    </button>
-    {error && <span role="alert" className="sr-only">{error}</span>}
-  </>;
-}
 
 function ToolButton({ label, icon, onClick }: { label: string; icon: React.ReactNode; onClick: () => void }) {
   return <button type="button" onClick={onClick} className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-1 text-xs font-semibold text-[var(--foreground)]">{icon}{label}</button>;
