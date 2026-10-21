@@ -23,11 +23,22 @@ const fraunces = Fraunces({
 export const metadata: Metadata = {
   title: 're;my - Habit Tracker & Journal',
   description: 'Track your habits and journal your thoughts',
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    title: 're;my',
+    statusBarStyle: 'default',
+  },
+  icons: {
+    icon: '/icon-192.png',
+    apple: '/icon-192.png',
+  },
 };
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
+  themeColor: '#356859',
 };
 
 export default function RootLayout({

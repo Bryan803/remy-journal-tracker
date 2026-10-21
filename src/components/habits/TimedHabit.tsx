@@ -5,6 +5,7 @@ import type { Habit, HabitCompletion, Category } from '@/types/database';
 import { recordCompletion } from '@/lib/habits/completions';
 import { PlayIcon, PauseIcon, StopIcon } from './icons';
 import { StatusMark } from '@/components/ui/StatusMark';
+import { HabitEntryNote } from '@/components/entry-notes/HabitEntryNote';
 
 interface TimedHabitProps {
   habit: Habit & { categories?: Category | null };
@@ -272,6 +273,8 @@ export function TimedHabit({
           style={{ width: `${percentage}%` }}
         />
       </div>
+
+      <div className="mt-3"><HabitEntryNote habitId={habit.id} habitName={habit.name} dateKey={dateKey} completion={completion} onUpdate={onUpdate} /></div>
     </div>
   );
 }

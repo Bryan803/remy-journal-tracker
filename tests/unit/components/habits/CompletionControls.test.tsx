@@ -84,10 +84,11 @@ describe('habit completion controls', () => {
     );
 
     await waitFor(() =>
-      expect(
-        within(card).getByRole('textbox', { name: 'count habit count' })
-      ).toHaveValue('0')
+      expect(within(card).getByText('0 / 2')).toBeVisible()
     );
+    expect(
+      within(card).getByRole('textbox', { name: 'Add to or subtract from count habit count; press Enter' })
+    ).toHaveValue('');
     expect(
       screen.getByRole('button', { name: 'Increase count habit count' })
     ).toBeEnabled();

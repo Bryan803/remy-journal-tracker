@@ -1,6 +1,8 @@
-# Supabase Setup Guide - Ramy Habit Tracker
+# Supabase Setup Guide — re;my
 
-This guide walks you through setting up Supabase for the Ramy habit tracker application.
+This guide covers database, authentication, and storage setup for re;my.
+External calendar connections use separate OAuth configuration described in
+[calendar integrations](calendar-integrations.md).
 
 ## Prerequisites
 
@@ -46,10 +48,9 @@ NEXT_PUBLIC_SITE_URL=http://localhost:3000
    Reconcile its recorded migration history first.
 4. Verify tables were created:
    - Go to **Database** → **Tables**
-   - The 11 application tables are `profiles`, `categories`, `habits`,
-     `habit_completions`, `day_tasks`, `day_task_assignment_events`,
-     `journal_entries`, `journal_attachments`, `journal_templates`, `notes`,
-     and `privacy_settings`.
+   - Verify the tables listed in the [schema overview](schema.md), including
+     dated task states, backlog/history, quotes, and all Planner and external
+     calendar tables. The original core tables alone are not a complete setup.
 
 5. Verify Row Level Security (RLS) is enabled:
    - Each table should show "RLS enabled" badge

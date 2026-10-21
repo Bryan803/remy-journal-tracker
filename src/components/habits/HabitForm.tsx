@@ -16,6 +16,8 @@ import { createHabit, updateHabit } from '@/actions/habits';
 import { createCategory } from '@/actions/categories';
 import { DEFAULT_CATEGORY_COLORS } from '@/lib/categories';
 import { Button } from '@/components/ui';
+import { AutoTextarea } from '@/components/ui/AutoTextarea';
+import { HABIT_NAME_MAX, HABIT_DESCRIPTION_MAX, CATEGORY_NAME_MAX, TRACKER_LABEL_MAX } from '@/lib/text-limits';
 
 interface HabitFormProps {
   habit?: {
@@ -281,43 +283,49 @@ export function HabitForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       {error && (
-        <div className="p-3 rounded-lg bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 text-sm">
+        <div className="rounded-xl bg-red-50 dark:bg-red-900/30 p-3 text-sm text-red-600 dark:text-red-400">
           {error}
         </div>
       )}
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+        <label htmlFor="habit-name" className="block text-sm font-medium text-[var(--foreground)] mb-1">
           Name *
         </label>
-        <input
-          type="text"
+        <AutoTextarea
+          id="habit-name"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+          maxLength={HABIT_NAME_MAX}
+          submitOnEnter
+          className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           placeholder="e.g., Drink water"
           required
         />
+        <p className="mt-1 text-right text-xs text-[var(--muted-foreground)]" aria-live="polite">{name.length}/{HABIT_NAME_MAX}</p>
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+        <label htmlFor="habit-description" className="block text-sm font-medium text-[var(--foreground)] mb-1">
           Description
         </label>
-        <input
-          type="text"
+        <AutoTextarea
+          id="habit-description"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+          maxLength={HABIT_DESCRIPTION_MAX}
+          submitOnEnter
+          className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           placeholder="Optional description"
         />
+        <p className="mt-1 text-right text-xs text-[var(--muted-foreground)]" aria-live="polite">{description.length}/{HABIT_DESCRIPTION_MAX}</p>
       </div>
 
       <div>
         <div className="flex items-center justify-between gap-3 mb-1">
           <label
             htmlFor="habit-category"
-            className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
+            className="block text-sm font-medium text-[var(--foreground)] mb-1"
           >
             Category
           </label>
@@ -325,7 +333,7 @@ export function HabitForm({
             <button
               type="button"
               onClick={() => setIsAddingCategory(true)}
-              className="text-sm font-medium text-green-700 dark:text-green-400 hover:text-green-800 dark:hover:text-green-300"
+              className="text-sm font-medium text-[var(--primary)] hover:opacity-80"
             >
               Create a category
             </button>
@@ -335,7 +343,7 @@ export function HabitForm({
           id="habit-category"
           value={categoryId}
           onChange={(e) => setCategoryId(e.target.value)}
-          className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+          className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
         >
           <option value="">No category</option>
           {availableCategories.map((cat) => (
@@ -346,9 +354,9 @@ export function HabitForm({
         </Select>
 
         {isAddingCategory && (
-          <div className="mt-3 rounded-lg border border-gray-200 dark:border-gray-700 p-4 space-y-3">
+          <div className="mt-3 rounded-xl border border-[var(--border)] p-4 space-y-3">
             <div className="flex items-center justify-between gap-3">
-              <h3 className="font-medium text-gray-900 dark:text-white">
+              <h3 className="font-medium text-[var(--foreground)]">
                 New category
               </h3>
               <button
@@ -357,17 +365,18 @@ export function HabitForm({
                   setIsAddingCategory(false);
                   setCategoryError(null);
                 }}
-                className="text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
+                className="text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
               >
                 Cancel
               </button>
             </div>
-            <input
-              type="text"
+            <AutoTextarea
               value={categoryName}
               onChange={(e) => setCategoryName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void handleCreateCategory(); } }}
+              maxLength={CATEGORY_NAME_MAX}
               placeholder="Category name"
-              className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+              className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
             />
             <div className="flex flex-wrap gap-2" aria-label="Category color">
               {DEFAULT_CATEGORY_COLORS.map((color) => (
@@ -378,7 +387,7 @@ export function HabitForm({
                   aria-label={`Use ${color} for the category`}
                   className={`h-7 w-7 rounded-full ${
                     categoryColor === color
-                      ? 'ring-2 ring-green-500 ring-offset-2 dark:ring-offset-gray-900'
+                      ? 'ring-2 ring-[var(--ring)] ring-offset-2 ring-offset-[var(--background)]'
                       : ''
                   }`}
                   style={{ backgroundColor: color }}
@@ -471,22 +480,22 @@ export function HabitForm({
             {trackerMode === 'choice' ? <>
             <div>
               <label htmlFor="tracker-positive-label" className="block text-sm font-medium">Positive label</label>
-              <input id="tracker-positive-label" value={trackerPositiveLabel} onChange={(event) => setTrackerPositiveLabel(event.target.value)} maxLength={80} required className="mt-2 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3" />
+              <input id="tracker-positive-label" value={trackerPositiveLabel} onChange={(event) => setTrackerPositiveLabel(event.target.value)} maxLength={TRACKER_LABEL_MAX} required className="mt-2 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3" />
             </div>
             <div>
               <label htmlFor="tracker-negative-label" className="block text-sm font-medium">Negative label</label>
-              <input id="tracker-negative-label" value={trackerNegativeLabel} onChange={(event) => setTrackerNegativeLabel(event.target.value)} maxLength={80} required className="mt-2 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3" />
+              <input id="tracker-negative-label" value={trackerNegativeLabel} onChange={(event) => setTrackerNegativeLabel(event.target.value)} maxLength={TRACKER_LABEL_MAX} required className="mt-2 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3" />
             </div>
             <p className="text-sm text-[var(--muted-foreground)] sm:col-span-2">Either response counts as logged. The answers remain distinct in history and statistics.</p>
-            </> : <><label htmlFor="tracker-unit" className="block text-sm font-medium sm:col-span-2">Unit <span className="font-normal text-[var(--muted-foreground)]">(optional)</span><input id="tracker-unit" value={trackerUnit} onChange={(event) => setTrackerUnit(event.target.value)} maxLength={80} placeholder="e.g., kg, °C, mood" className="mt-2 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3" /></label><p className="text-sm text-[var(--muted-foreground)] sm:col-span-2">Record signed decimal values, including zero. Every saved number counts as a logged day.</p></>}
+            </> : <><label htmlFor="tracker-unit" className="block text-sm font-medium sm:col-span-2">Unit <span className="font-normal text-[var(--muted-foreground)]">(optional)</span><input id="tracker-unit" value={trackerUnit} onChange={(event) => setTrackerUnit(event.target.value)} maxLength={TRACKER_LABEL_MAX} placeholder="e.g., kg, °C, mood" className="mt-2 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3" /></label><p className="text-sm text-[var(--muted-foreground)] sm:col-span-2">Record signed decimal values, including zero. Every saved number counts as a logged day.</p></>}
           </div>
         )}
       </fieldset>
 
       {type === 'count' && (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 rounded-xl bg-[var(--secondary)] p-4 sm:grid-cols-2">
           <div>
-            <label htmlFor="habit-count-target" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label htmlFor="habit-count-target" className="block text-sm font-medium text-[var(--foreground)] mb-1">
               Target
             </label>
             <input
@@ -496,23 +505,28 @@ export function HabitForm({
               value={targetDraft}
               onChange={(e) => { setTargetDraft(e.target.value); const parsed = parseDecimalInput(e.target.value); if (parsed !== null) setTargetValue(parsed); }}
               onBlur={() => setTargetDraft(String(targetValue))}
-              className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+              className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label className="block text-sm font-medium text-[var(--foreground)] mb-1">
               Unit
             </label>
             <input
               type="text"
               value={targetUnit}
               onChange={(e) => setTargetUnit(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+              maxLength={TRACKER_LABEL_MAX}
+              className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
               placeholder="e.g., glasses"
             />
           </div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Button step
-            <input type="number" min="1" max="10000" step="1" value={incrementStep} onChange={(event) => setIncrementStep(Number(event.target.value))} className="mt-1 min-h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3" />
+          <label className="block text-sm font-medium text-[var(--foreground)]">Button step
+            <input type="number" min="1" max="10000" step="1" value={incrementStep} onChange={(event) => setIncrementStep(Number(event.target.value))} className="mt-1 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3" />
+          </label>
+          <label className="flex items-start gap-3 rounded-xl border border-[var(--border)] p-3 sm:col-span-2">
+            <input type="checkbox" checked={allowOverTarget} onChange={(event) => setAllowOverTarget(event.target.checked)} className="mt-1" />
+            <span><span className="block text-sm font-medium">Allow going over target</span><span className="mt-1 block text-sm text-[var(--muted-foreground)]">Keep counting past the target and show the extra (e.g. 5 / 3). The habit still completes at the target.</span></span>
           </label>
           <label className="flex items-start gap-3 rounded-xl border border-[var(--border)] p-3 sm:col-span-2">
             <input type="checkbox" checked={allowOverTarget} onChange={(event) => setAllowOverTarget(event.target.checked)} className="mt-1" />
@@ -523,7 +537,7 @@ export function HabitForm({
 
       {type === 'timed' && (
         <div>
-          <label htmlFor="habit-timed-target" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+          <label htmlFor="habit-timed-target" className="block text-sm font-medium text-[var(--foreground)] mb-1">
             Target (minutes)
           </label>
           <input
@@ -534,19 +548,19 @@ export function HabitForm({
             onChange={(e) =>
               setTargetValue((parseInt(e.target.value) || 1) * 60)
             }
-            className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+            className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           />
         </div>
       )}
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+        <label className="block text-sm font-medium text-[var(--foreground)] mb-2">
           Schedule
         </label>
         <Select
           value={scheduleType}
           onChange={(e) => setScheduleType(e.target.value as ScheduleType)}
-          className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+          className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
         >
           {SCHEDULE_TYPES.map((s) => (
             <option key={s.value} value={s.value}>
@@ -558,7 +572,7 @@ export function HabitForm({
 
       {scheduleType === 'specific_days' && (
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          <label className="block text-sm font-medium text-[var(--foreground)] mb-2">
             Select days
           </label>
           <div className="flex flex-wrap gap-2">
@@ -567,10 +581,10 @@ export function HabitForm({
                 key={day.value}
                 type="button"
                 onClick={() => toggleDay(day.value)}
-                className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                className={`min-h-11 rounded-xl border px-3 py-1.5 text-sm font-medium transition-colors ${
                   selectedDays.includes(day.value)
-                    ? 'bg-green-500 text-white'
-                    : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
+                    ? 'border-[#6c9a7d] bg-[#e5f0e8] text-[var(--foreground)] dark:bg-[#2e4738]'
+                    : 'border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:bg-[var(--secondary)]'
                 }`}
               >
                 {day.label}
@@ -582,7 +596,7 @@ export function HabitForm({
 
       {scheduleType === 'times_per_week' && (
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+          <label className="block text-sm font-medium text-[var(--foreground)] mb-1">
             Times per week
           </label>
           <input
@@ -591,7 +605,7 @@ export function HabitForm({
             max="7"
             value={timesPerWeek}
             onChange={(e) => setTimesPerWeek(parseInt(e.target.value) || 1)}
-            className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+            className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           />
           <label className="mt-3 flex items-start gap-3 rounded-xl border border-[var(--border)] p-3">
             <input type="checkbox" checked={allowOverTarget} onChange={(event) => setAllowOverTarget(event.target.checked)} className="mt-1" />
@@ -602,7 +616,7 @@ export function HabitForm({
 
       {scheduleType === 'every_x_days' && (
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+          <label className="block text-sm font-medium text-[var(--foreground)] mb-1">
             Every X days
           </label>
           <input
@@ -610,7 +624,7 @@ export function HabitForm({
             min="2"
             value={everyXDays}
             onChange={(e) => setEveryXDays(parseInt(e.target.value) || 2)}
-            className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-transparent"
+            className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           />
         </div>
       )}

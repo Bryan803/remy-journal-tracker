@@ -12,6 +12,12 @@ NEXT_PUBLIC_SITE_URL=https://your-domain.example
 
 Never expose a service-role key through a `NEXT_PUBLIC_` variable.
 
+For Google Calendar or Microsoft Outlook connections, also configure the
+server-only provider credentials and `CALENDAR_TOKEN_ENCRYPTION_KEY` described
+in [calendar integrations](calendar-integrations.md). Register calendar
+callback URLs for this environment's canonical origin. These settings are
+separate from Google sign-in configuration.
+
 ## Continuous integration
 
 GitHub Actions runs a clean install, lint, typecheck, unit tests, production
@@ -30,6 +36,10 @@ secrets:
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 
 Use a dedicated test account.
+
+Authenticated CI runs only on manual workflow dispatch with
+`run_authenticated_e2e` enabled. Default PR/main CI covers quality and public
+browser checks.
 
 ## Vercel
 
@@ -52,7 +62,10 @@ Use a dedicated test account.
 - Run Lighthouse with the mobile preset in authenticated and unauthenticated
   sessions.
 
-## Release validation
+## Historical release validation
+
+The results below describe an earlier release, not the latest build. Re-run
+release checks for each deployment.
 
 - Production build: `28edd64`.
 - Quality, public browser, and authenticated browser checks passed before

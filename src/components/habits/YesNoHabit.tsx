@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Habit, HabitCompletion, Category } from '@/types/database';
 import { recordCompletion } from '@/lib/habits/completions';
 import { StatusMark } from '@/components/ui/StatusMark';
+import { HabitEntryNote } from '@/components/entry-notes/HabitEntryNote';
 
 interface YesNoHabitProps {
   habit: Habit & { categories?: Category | null };
@@ -72,18 +73,19 @@ export function YesNoHabit({
   return (
     <div
       data-testid={`habit-yesno-${habit.id}`}
-      className="min-w-0"
+      className={`min-w-0 rounded-2xl border p-4 transition-[background-color,border-color] ${
+        isCompleted
+          ? 'border-[#a8cbb3] bg-[#edf6ee] dark:border-[#4d765c] dark:bg-[#263d2d]'
+          : 'border-[var(--border)] bg-[var(--card)]'
+      }`}
     >
       <button
         type="button"
         onClick={handleToggle}
         aria-label={isCompleted ? 'Mark as incomplete' : 'Mark as complete'}
+        aria-pressed={isCompleted}
         aria-busy={isPending || undefined}
-        className={`interaction-target flex min-h-20 w-full items-center gap-3 rounded-2xl border p-4 text-left transition-[background-color,border-color,box-shadow,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8fb2a0] ${
-        isCompleted
-          ? 'border-[#a8cbb3] bg-[#edf6ee] dark:border-[#4d765c] dark:bg-[#263d2d]'
-          : 'border-[var(--border)] bg-[var(--card)]'
-      }`}
+        className="interaction-target -m-1 flex min-h-11 w-full items-center gap-3 rounded-xl p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8fb2a0]"
       >
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full" aria-hidden="true">
           <StatusMark done={isCompleted} size={28} />
@@ -97,7 +99,8 @@ export function YesNoHabit({
         </span>
         {isPending && <span className="sr-only">Saving</span>}
       </button>
-      {saveError && <p role="alert" className="text-sm text-[#a33f3f] dark:text-[#f0aaaa]">Could not save. <button type="button" className="interaction-target min-h-11 font-semibold underline" onClick={() => failed.current !== null && setCompleted(failed.current)}>Retry</button></p>}
+      {saveError && <p role="alert" className="mt-2 text-sm text-[#a33f3f] dark:text-[#f0aaaa]">Could not save. <button type="button" className="interaction-target min-h-11 font-semibold underline" onClick={() => failed.current !== null && setCompleted(failed.current)}>Retry</button></p>}
+      <div className="mt-2"><HabitEntryNote habitId={habit.id} habitName={habit.name} dateKey={dateKey} completion={completion} onUpdate={onUpdate} /></div>
     </div>
   );
 }

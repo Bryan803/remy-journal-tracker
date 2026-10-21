@@ -4,6 +4,10 @@
 
 re;my uses PostgreSQL via Supabase. All user-data tables use UUID primary keys and Row Level Security (RLS) for user data isolation.
 
+The timestamped SQL files in `supabase/migrations/` are the schema source of
+truth. This document summarizes the application model; TypeScript shapes are
+in `src/types/database.ts` and `src/types/planner.ts`.
+
 ## Tables
 
 ### profiles
@@ -16,6 +20,7 @@ Extended user profile information that references Supabase's `auth.users` table.
 | display_name | TEXT | nullable | User's display name |
 | avatar_url | TEXT | nullable | URL to user's avatar image |
 | timezone | TEXT | NOT NULL, default 'UTC' | User's timezone for date calculations |
+| calendar_failure_threshold | SMALLINT | NOT NULL, default 65, range 1–100 | Completion calendar color threshold |
 | created_at | TIMESTAMPTZ | NOT NULL, default NOW() | Profile creation timestamp |
 | updated_at | TIMESTAMPTZ | NOT NULL, default NOW() | Last update timestamp |
 
@@ -47,12 +52,18 @@ Main habits table with type, schedule configuration, and target values.
 | category_id | UUID | nullable, FK → categories(id) | Optional category assignment |
 | name | TEXT | NOT NULL | Habit name |
 | description | TEXT | nullable | Optional habit description |
-| type | habit_type | NOT NULL | Habit type: yes_no, count, timed, input |
-| target_value | INTEGER | nullable | Target value for count/timed habits |
+| type | habit_type | NOT NULL | `yes_no`, `tracker`, `count`, `timed`, `time`, or `input` |
+| target_value | NUMERIC(12,2) | nullable | Numeric target; widened for decimal values |
 | target_unit | TEXT | nullable | Unit label (e.g., "glasses", "minutes") |
+| increment_step | INTEGER | nullable, range 1–10000 | Count button step; null uses 1 |
+| target_time | TIME | nullable | Clock-time habit target |
+| tracker_mode | TEXT | NOT NULL, default 'choice' | `choice` or signed `number` mode |
+| tracker_positive_label | TEXT | NOT NULL, default 'Yes' | Positive choice label |
+| tracker_negative_label | TEXT | NOT NULL, default 'No' | Negative choice label |
 | schedule_type | schedule_type | NOT NULL, default 'daily' | Schedule type (see below) |
 | schedule_config | JSONB | NOT NULL, default '{}' | Schedule configuration (see below) |
 | is_active | BOOLEAN | NOT NULL, default TRUE | Whether habit is active |
+| is_private | BOOLEAN | NOT NULL, default FALSE | Private visibility flag |
 | created_at | TIMESTAMPTZ | NOT NULL, default NOW() | Creation timestamp |
 | updated_at | TIMESTAMPTZ | NOT NULL, default NOW() | Last update timestamp |
 
@@ -70,13 +81,15 @@ Daily completion records for habits.
 | habit_id | UUID | NOT NULL, FK → habits(id) | Associated habit |
 | completed_date | DATE | NOT NULL | Date of completion |
 | completed | BOOLEAN | NOT NULL, default FALSE | Whether completed |
-| value | INTEGER | nullable | Value for count/timed habits (seconds for timed) |
+| value | NUMERIC | nullable | Count, signed tracker, or timed value (seconds for timed) |
 | input_text | TEXT | nullable | Text input for input-type habits |
 | input_image_url | TEXT | nullable | Image URL for input-type habits |
 | created_at | TIMESTAMPTZ | NOT NULL, default NOW() | Record creation timestamp |
 | submitted_at | TIMESTAMPTZ | NOT NULL, default NOW() | Latest time progress was submitted |
 | completed_at | TIMESTAMPTZ | nullable | Latest time the completion reached its target |
 | completed_time | TIME | nullable | Clock time recorded for a `time` habit |
+| tracker_response | BOOLEAN | nullable | Choice-tracker answer, independent of scoring |
+| note | TEXT | nullable, maximum 600 characters | Per-date entry note |
 
 **Constraints**:
 - UNIQUE(habit_id, completed_date) - One completion record per habit per day
@@ -94,10 +107,10 @@ One-off tasks assigned to a specific calendar date.
 | user_id | UUID | NOT NULL, FK → auth.users(id) | Task owner |
 | name | TEXT | NOT NULL | Task name |
 | task_date | DATE | NOT NULL | Date the task appears on Home |
-| type | day_task_type | NOT NULL | `time` or `track` |
-| target_value | INTEGER | nullable, > 0 when tracking | Numeric tracking target |
+| type | day_task_type | NOT NULL | `time`, `track`, or `yes_no` |
+| target_value | NUMERIC(12,2) | nullable, > 0 when tracking | Numeric tracking target |
 | target_unit | TEXT | nullable | Display unit for tracked tasks |
-| current_value | INTEGER | nullable, default 0 when tracking | Saved numeric progress |
+| current_value | NUMERIC(12,2) | nullable, default 0 when tracking | Saved numeric progress |
 | completed_time | TIME | nullable | Clock time recorded for a `time` task |
 | submitted_at | TIMESTAMPTZ | nullable | Latest progress submission |
 | completed_at | TIMESTAMPTZ | nullable | Latest time the target was reached |
@@ -116,6 +129,7 @@ Daily journal entries with markdown content.
 | user_id | UUID | NOT NULL, FK → auth.users(id) | Journal owner |
 | entry_date | DATE | NOT NULL | Date of journal entry |
 | content_markdown | TEXT | nullable | Markdown-formatted content |
+| is_private | BOOLEAN | NOT NULL, default FALSE | Private visibility flag |
 | created_at | TIMESTAMPTZ | NOT NULL, default NOW() | Creation timestamp |
 | updated_at | TIMESTAMPTZ | NOT NULL, default NOW() | Last update timestamp |
 
@@ -134,13 +148,39 @@ Images and links attached to journal entries.
 | id | UUID | PK, default uuid_generate_v4() | Attachment ID |
 | entry_id | UUID | NOT NULL, FK → journal_entries(id) | Associated journal entry |
 | type | attachment_type | NOT NULL | Attachment type: image or link |
-| url | TEXT | NOT NULL | URL to image or external link |
+| url | TEXT | NOT NULL | Private image storage path or external link |
 | caption | TEXT | nullable | Optional caption/description |
 | position | INTEGER | NOT NULL, default 0 | Display order position |
+| original_filename | TEXT | nullable | Original uploaded filename |
+| entry_date | DATE | nullable | Date used for image organization |
+| mime_type | TEXT | nullable | Stored image MIME type |
+| file_size_bytes | INTEGER | nullable, >= 0 | Stored image size |
 | created_at | TIMESTAMPTZ | NOT NULL, default NOW() | Creation timestamp |
 
 **Indexes**:
 - `idx_journal_attachments_entry_position` on (entry_id, position) - Ordered attachment queries
+
+New journal images use `{user_id}/{entry_date}/{date}_{name}_{suffix}.{ext}`
+paths in the private `journal-images` bucket. Legacy paths remain supported;
+signed URLs are generated for viewing.
+
+### Other application tables
+
+| Table | Purpose |
+| --- | --- |
+| `day_task_assignment_events` | Effective-date assignment history; older assignments are not fabricated |
+| `day_task_states` | Unique `(task_id, state_date)` snapshots with decimal progress, timestamps, and an optional 600-character note |
+| `tasks` | Undated backlog with rank, manual-order flag, and optional effort from 1 to 5 |
+| `task_history` | Deleted/moved task snapshots; owners can read/delete, while triggers and RPCs control writes and restoration |
+| `notes` | Regular/reminder notes with pinned, completed, dismissed, and private flags |
+| `quotes` | Enabled/disabled quote excerpts, optional author/source, maximum 600 characters |
+| `journal_templates` | User-owned Markdown templates with favorite/default flags; one default per user |
+| `privacy_settings` | Hashed PIN, unlock duration, and failed-attempt lockout state |
+
+Completed task history is derived from saved day-task states rather than a
+`completed` action in `task_history`. Deleted/moved snapshots are retained for
+30 days; the applied history-state-fix migration schedules nightly expiry via
+`pg_cron`, and the history loader also purges the caller's expired rows.
 
 ### Planner tables
 
@@ -176,6 +216,7 @@ The application encrypts access and refresh tokens with AES-256-GCM before datab
 ### habit_type
 
 - `yes_no` - Simple checkbox habit (completed or not)
+- `tracker` - Neutral choice or signed-number log
 - `count` - Count-based habit (e.g., "8 glasses of water")
 - `timed` - Duration-based habit (e.g., "30 minutes of meditation")
 - `input` - Text or image input habit (e.g., gratitude journal)
@@ -197,6 +238,7 @@ The application encrypts access and refresh tokens with AES-256-GCM before datab
 
 - `time` - One-off task that records a clock time, such as wake-up time
 - `track` - Numeric one-off task with a user-facing unit
+- `yes_no` - One-off completion task
 
 ## schedule_config JSONB Structure
 
@@ -257,11 +299,16 @@ All tables have RLS enabled with policies ensuring users can only access their o
 
 ### Standard Policies
 
-Each table has four policies (SELECT, INSERT, UPDATE, DELETE) that enforce:
+Owner-scoped policies for permitted operations enforce:
 
 ```sql
 auth.uid() = user_id
 ```
+
+Policies target `authenticated`; anonymous access is removed. Allowed
+operations vary by table: for example, `task_history` has owner SELECT/DELETE
+policies and no direct INSERT/UPDATE grants. Restricted RPCs validate ownership
+and use hardened search paths.
 
 ### Foreign Key Policies
 

@@ -10,7 +10,6 @@ import { CountHabit } from './CountHabit';
 import { TimedHabit } from './TimedHabit';
 import { TimeHabit } from './TimeHabit';
 import { InputHabit } from './InputHabit';
-import { HabitEntryNote } from '@/components/entry-notes/HabitEntryNote';
 
 type HabitWithCategory = Habit & { categories?: Category | null };
 
@@ -57,7 +56,7 @@ export function TodayHabitList({ habits, completions, dateKey, todayKey, timeZon
       case 'time': control = <TimeHabit {...props} />; break;
       case 'input': control = <InputHabit {...props} userId={userId} />; break;
     }
-    return <div key={key} className="space-y-2">{control}{habit.type !== 'input' && <HabitEntryNote habitId={habit.id} habitName={habit.name} dateKey={dateKey} completion={completion} onUpdate={update} />}</div>;
+    return <div key={key}>{control}</div>;
   };
 
   if (groups.length === 0) return <div data-testid="today-habits" className="py-8 text-center text-[var(--muted-foreground)]"><p>No habits scheduled for this day.</p><p className="mt-1 text-sm">Add some habits to get started.</p></div>;

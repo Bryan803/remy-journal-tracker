@@ -10,7 +10,7 @@ import { parseDecimalInput } from '@/lib/numbers';
  * value on invalid input, and clamps at a floor of 0. Integer-only parsing here; S7 swaps in the
  * comma-tolerant decimal parser.
  */
-export function NumberStepper({ value, step = 1, min = 0, max, label, ariaLabel, disabled, onCommit }: {
+export function NumberStepper({ value, step = 1, min = 0, max, label, ariaLabel, disabled, clearOnEnter = false, onCommit }: {
   value: number;
   step?: number;
   min?: number;
@@ -18,17 +18,19 @@ export function NumberStepper({ value, step = 1, min = 0, max, label, ariaLabel,
   label?: string;
   ariaLabel: string;
   disabled?: boolean;
+  clearOnEnter?: boolean;
   onCommit: (next: number) => void;
 }) {
-  const [draft, setDraft] = useState(String(value));
+  const [draft, setDraft] = useState(clearOnEnter ? '' : String(value));
   const [lastValue, setLastValue] = useState(value);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Sync the field when the committed value changes from outside (e.g. optimistic update),
-  // adjusting state during render instead of in an effect.
+  // adjusting state during render instead of in an effect. In delta mode the field stays empty
+  // regardless of value changes — only lastValue is tracked (buttons read `value` directly).
   if (value !== lastValue) {
     setLastValue(value);
-    setDraft(String(value));
+    if (!clearOnEnter) setDraft(String(value));
   }
 
   const clamp = (next: number) => {
@@ -40,6 +42,17 @@ export function NumberStepper({ value, step = 1, min = 0, max, label, ariaLabel,
   const parse = (text: string): number | null => parseDecimalInput(text);
 
   const commit = (text: string) => {
+    if (clearOnEnter) {
+      // Delta mode: typed text is a signed change applied to the current value.
+      // Empty / lone sign → parse returns null → no-op. Always clear the field.
+      const parsed = parse(text);
+      if (parsed !== null) {
+        const next = clamp(value + parsed);
+        if (next !== value) onCommit(next);
+      }
+      setDraft('');
+      return;
+    }
     const parsed = parse(text);
     if (parsed === null) {
       setDraft(String(value)); // revert on invalid
@@ -52,7 +65,7 @@ export function NumberStepper({ value, step = 1, min = 0, max, label, ariaLabel,
 
   const bump = (delta: number) => {
     const next = clamp(value + delta);
-    setDraft(String(next));
+    if (!clearOnEnter) setDraft(String(next));
     if (next !== value) onCommit(next);
   };
 
@@ -67,8 +80,9 @@ export function NumberStepper({ value, step = 1, min = 0, max, label, ariaLabel,
           ref={inputRef}
           type="text"
           inputMode="decimal"
-          aria-label={ariaLabel}
+          aria-label={clearOnEnter ? `Add to or subtract from ${ariaLabel}; press Enter` : ariaLabel}
           value={draft}
+          placeholder={clearOnEnter ? '＋/－' : undefined}
           disabled={disabled}
           onFocus={(event) => event.target.select()}
           onChange={(event) => setDraft(event.target.value)}

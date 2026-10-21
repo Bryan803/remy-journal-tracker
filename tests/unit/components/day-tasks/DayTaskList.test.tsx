@@ -84,25 +84,25 @@ describe('DayTaskList', () => {
     const task: DayTask = { id: 'track-entry', user_id: 'user-1', name: 'Read pages', task_date: '2026-08-19', type: 'track', target_value: 20, target_unit: 'pages', current_value: 2, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' };
     vi.mocked(updateDayTaskProgress).mockReset().mockImplementation(async (_id, _date, value) => ({ data: { ...task, current_value: value }, error: null } as never));
     render(<DayTaskList initialTasks={[task]} date="2026-08-19" />);
-    const current = screen.getByRole('textbox', { name: 'Read pages progress' });
+    const current = screen.getByRole('textbox', { name: 'Add to or subtract from Read pages progress; press Enter' });
     fireEvent.change(current, { target: { value: '8' } });
-    fireEvent.blur(current);
-    await waitFor(() => expect(updateDayTaskProgress).toHaveBeenCalledWith('track-entry', '2026-08-19', 8));
+    fireEvent.keyDown(current, { key: 'Enter' });
+    await waitFor(() => expect(updateDayTaskProgress).toHaveBeenCalledWith('track-entry', '2026-08-19', 10));
     fireEvent.click(screen.getByRole('button', { name: 'Increase Read pages progress' }));
-    await waitFor(() => expect(updateDayTaskProgress).toHaveBeenLastCalledWith('track-entry', '2026-08-19', 9));
+    await waitFor(() => expect(updateDayTaskProgress).toHaveBeenLastCalledWith('track-entry', '2026-08-19', 11));
   });
 
   it('restores failed typed task progress and retries the same value', async () => {
     const task: DayTask = { id: 'track-retry', user_id: 'user-1', name: 'Read pages', task_date: '2026-08-19', type: 'track', target_value: 20, target_unit: 'pages', current_value: 2, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' };
     vi.mocked(updateDayTaskProgress).mockReset().mockResolvedValueOnce({ data: null, error: new Error('Offline') } as never).mockResolvedValueOnce({ data: { ...task, current_value: 5 }, error: null } as never);
     render(<DayTaskList initialTasks={[task]} date="2026-08-19" />);
-    const current = screen.getByRole('textbox', { name: 'Read pages progress' });
+    const current = screen.getByRole('textbox', { name: 'Add to or subtract from Read pages progress; press Enter' });
     fireEvent.change(current, { target: { value: '5' } });
-    fireEvent.blur(current);
+    fireEvent.keyDown(current, { key: 'Enter' });
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
     expect(screen.getByText('2 / 20 pages')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(updateDayTaskProgress).toHaveBeenLastCalledWith('track-retry', '2026-08-19', 5));
+    await waitFor(() => expect(updateDayTaskProgress).toHaveBeenLastCalledWith('track-retry', '2026-08-19', 7));
   });
 
   it('keeps future dates planning-only while allowing definition edits with an immutable type', async () => {

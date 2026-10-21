@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { DEFAULT_CATEGORIES } from '@/lib/categories';
+import { CATEGORY_NAME_MAX } from '@/lib/text-limits';
 
 interface CreateCategoryParams {
   name: string;
@@ -20,11 +21,15 @@ export async function createCategory(params: CreateCategoryParams) {
     return { data: null, error: new Error('Unauthorized') };
   }
 
+  const name = params.name.trim();
+  if (!name) return { data: null, error: new Error('Category name is required') };
+  if (name.length > CATEGORY_NAME_MAX) return { data: null, error: new Error(`Category name must be ${CATEGORY_NAME_MAX} characters or fewer`) };
+
   const { data, error } = await (supabase as any)
     .from('categories')
     .insert({
       user_id: user.id,
-      name: params.name,
+      name,
       color: params.color,
     })
     .select()
@@ -48,12 +53,19 @@ export async function updateCategory(
     return { data: null, error: new Error('Unauthorized') };
   }
 
+  const name = params.name?.trim();
+  if (name !== undefined) {
+    if (!name) return { data: null, error: new Error('Category name is required') };
+    if (name.length > CATEGORY_NAME_MAX) return { data: null, error: new Error(`Category name must be ${CATEGORY_NAME_MAX} characters or fewer`) };
+  }
+
+  const updates: { name?: string; color?: string } = {};
+  if (name !== undefined) updates.name = name;
+  if (params.color !== undefined) updates.color = params.color;
+
   const { data, error } = await (supabase as any)
     .from('categories')
-    .update({
-      name: params.name,
-      color: params.color,
-    })
+    .update(updates)
     .eq('id', id)
     .eq('user_id', user.id)
     .select()

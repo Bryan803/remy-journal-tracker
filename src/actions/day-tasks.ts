@@ -5,6 +5,7 @@ import { assertDateKey, assertResultDateEditable, dateKeyFromDate } from '@/lib/
 import { applyDayTaskStateAsOf } from '@/lib/day-tasks/state';
 import type { DayTask, DayTaskState, DayTaskType, Profile } from '@/types/database';
 import { normalizeEntryNote } from '@/lib/entry-notes';
+import { TASK_NAME_MAX, TRACKER_LABEL_MAX } from '@/lib/text-limits';
 
 export interface CreateDayTaskInput {
   name: string;
@@ -36,7 +37,14 @@ function validateTaskDefinition(input: CreateDayTaskInput | (UpdateDayTaskInput 
   if (!name || (input.type === 'track' && (!Number.isFinite(targetValue) || targetValue <= 0))) {
     throw new Error('Enter a name, date, and positive target for tracking tasks.');
   }
-  return { name, targetValue, targetUnit: input.targetUnit?.trim() || 'times' };
+  if (name.length > TASK_NAME_MAX) {
+    throw new Error(`Task name must be ${TASK_NAME_MAX} characters or fewer`);
+  }
+  const targetUnit = input.targetUnit?.trim() || 'times';
+  if (targetUnit.length > TRACKER_LABEL_MAX) {
+    throw new Error(`Unit must be ${TRACKER_LABEL_MAX} characters or fewer`);
+  }
+  return { name, targetValue, targetUnit };
 }
 
 async function requireEditableTaskDate(
