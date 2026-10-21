@@ -3,12 +3,21 @@ import './globals.css';
 import { ThemeProvider } from '@/components/layout/ThemeProvider';
 import { AppShell } from '@/components/layout/AppShell';
 import { ToastProvider } from '@/components/ui/Toast';
-import { Plus_Jakarta_Sans } from 'next/font/google';
+import { Plus_Jakarta_Sans, Fraunces } from 'next/font/google';
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ['latin'],
   variable: '--font-plus-jakarta-sans',
   display: 'swap',
+});
+
+// Editorial variable serif used for large display headings — gives the warm,
+// crafted feel the sans alone can't, while body copy stays on Plus Jakarta Sans.
+const fraunces = Fraunces({
+  subsets: ['latin'],
+  variable: '--font-fraunces',
+  display: 'swap',
+  axes: ['opsz', 'SOFT'],
 });
 
 export const metadata: Metadata = {
@@ -42,7 +51,7 @@ export default function RootLayout({
       <head>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </head>
-      <body className={`${plusJakartaSans.variable} min-h-screen antialiased`}>
+      <body className={`${plusJakartaSans.variable} ${fraunces.variable} min-h-screen antialiased`}>
         <ThemeProvider>
           <ToastProvider>
             <AppShell>{children}</AppShell>

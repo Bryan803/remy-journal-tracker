@@ -100,7 +100,8 @@ body {
 
 h1,
 h2 {
-  font-family: var(--font-plus-jakarta-sans), system-ui, sans-serif;
+  font-family: var(--font-fraunces), Georgia, 'Times New Roman', serif;
+  font-optical-sizing: auto;
   letter-spacing: -0.02em;
   font-weight: 560;
   text-wrap: balance;
@@ -112,10 +113,11 @@ h3 {
   text-wrap: balance;
 }
 
-/* Opt-in helper kept for the wordmark. Repointed to the sans stack so the app uses a single
- * typeface (Plus Jakarta Sans) everywhere. */
+/* Opt-in helpers so individual components can reach for the display serif or
+ * force the sans without hand-rolling the font stack each time. */
 .font-display {
-  font-family: var(--font-plus-jakarta-sans), system-ui, sans-serif;
+  font-family: var(--font-fraunces), Georgia, 'Times New Roman', serif;
+  font-optical-sizing: auto;
   letter-spacing: -0.02em;
 }
 

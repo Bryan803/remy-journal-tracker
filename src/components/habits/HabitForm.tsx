@@ -528,6 +528,10 @@ export function HabitForm({
             <input type="checkbox" checked={allowOverTarget} onChange={(event) => setAllowOverTarget(event.target.checked)} className="mt-1" />
             <span><span className="block text-sm font-medium">Allow going over target</span><span className="mt-1 block text-sm text-[var(--muted-foreground)]">Keep counting past the target and show the extra (e.g. 5 / 3). The habit still completes at the target.</span></span>
           </label>
+          <label className="flex items-start gap-3 rounded-xl border border-[var(--border)] p-3 sm:col-span-2">
+            <input type="checkbox" checked={allowOverTarget} onChange={(event) => setAllowOverTarget(event.target.checked)} className="mt-1" />
+            <span><span className="block text-sm font-medium">Allow going over target</span><span className="mt-1 block text-sm text-[var(--muted-foreground)]">Keep counting past the target and show the extra (e.g. 5 / 3). The habit still completes at the target.</span></span>
+          </label>
         </div>
       )}
 
