@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Category, Habit, HabitCompletion } from '@/types/database';
 import { recordCompletion } from '@/lib/habits/completions';
 import { StatusMark } from '@/components/ui/StatusMark';
+import { HabitEntryNote } from '@/components/entry-notes/HabitEntryNote';
 import { parseDecimalInput } from '@/lib/numbers';
 
 interface TrackerHabitProps {
@@ -90,6 +91,7 @@ function ChoiceTrackerHabit({ habit, completion, dateKey, onUpdate }: TrackerHab
         ))}
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-[#a33f3f]">Could not save the response. <button type="button" className="interaction-target min-h-11 font-semibold underline" onClick={() => failed.current !== null && save(failed.current)}>Retry</button></p>}
+      <div className="mt-3"><HabitEntryNote habitId={habit.id} habitName={habit.name} dateKey={dateKey} completion={completion} onUpdate={onUpdate} /></div>
     </div>
   );
 }
@@ -123,5 +125,6 @@ function NumberTrackerHabit({ habit, completion, dateKey, onUpdate }: TrackerHab
     <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end"><label htmlFor={`tracker-number-${habit.id}`} className="min-w-0 flex-1 text-sm font-medium">Value{habit.target_unit && <span className="font-normal text-[var(--muted-foreground)]"> ({habit.target_unit})</span>}<input id={`tracker-number-${habit.id}`} type="text" inputMode="decimal" value={value} onChange={(event) => { setValue(event.target.value); setError(''); }} onBlur={() => setTouched(true)} aria-invalid={Boolean(touched && value && !valid)} aria-describedby={touched && value && !valid ? `tracker-number-error-${habit.id}` : undefined} className="mt-1.5 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 tabular-nums" placeholder="0 or -1.5" /></label><button type="submit" disabled={!valid || isPending} className="interaction-target min-h-11 rounded-xl bg-[var(--primary)] px-4 text-sm font-semibold text-[var(--primary-foreground)] disabled:opacity-50">{isPending ? 'Saving…' : 'Save value'}</button></form>
     {touched && value && !valid && <p id={`tracker-number-error-${habit.id}`} role="alert" className="mt-2 text-sm text-[var(--danger)]">Enter a signed decimal number, such as 0, -1.5, or +2.</p>}
     {error && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{error}</p>}
+    <div className="mt-3"><HabitEntryNote habitId={habit.id} habitName={habit.name} dateKey={dateKey} completion={completion} onUpdate={onUpdate} /></div>
   </div>;
 }

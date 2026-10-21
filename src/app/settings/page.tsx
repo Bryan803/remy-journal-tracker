@@ -5,6 +5,7 @@ import { PrivacySettings } from '@/components/settings/PrivacySettings';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { CalendarThresholdSetting } from '@/components/settings/CalendarThresholdSetting';
 import { TimezoneSetting } from '@/components/settings/TimezoneSetting';
+import { PushNotificationSetting } from '@/components/settings/PushNotificationSetting';
 import { createClient } from '@/lib/supabase/server';
 import type { PrivacySettings as PrivacySettingsRow, Profile } from '@/types/database';
 
@@ -93,12 +94,7 @@ export default async function SettingsPage() {
           </div>
           <SignOutButton />
         </section>
-        <SettingsPlaceholder
-          title="Notifications"
-          description="Gentle reminders, when you need them"
-          tone="stone"
-          icon={<BellIcon className="h-5 w-5" />}
-        />
+        <PushNotificationSetting />
       </div>
       <PrivacySettings hasPin={Boolean(privacy?.pin_hash)} duration={privacy?.unlock_duration_minutes ?? 15} />
     </div>
@@ -134,32 +130,6 @@ function SettingsLink({
       </div>
       <ChevronIcon className="h-5 w-5 shrink-0 text-[#99aa9d] transition-transform group-hover:translate-x-0.5" />
     </Link>
-  );
-}
-
-function SettingsPlaceholder({
-  title,
-  description,
-  tone,
-  icon,
-}: {
-  title: string;
-  description: string;
-  tone: 'blue' | 'stone';
-  icon: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 opacity-45">
-      <div className="flex items-center gap-4">
-        <IconBubble tone={tone}>{icon}</IconBubble>
-        <div>
-          <h2 className="font-semibold text-[var(--card-foreground)]">{title}</h2>
-          <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-            {description} · Coming soon
-          </p>
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -216,14 +186,6 @@ function ProfileIcon({ className }: { className?: string }) {
   return (
     <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm-4 7a7 7 0 0 0-7 7h14a7 7 0 0 0-7-7Z" />
-    </svg>
-  );
-}
-
-function BellIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0 1 18 14.158V11a6.002 6.002 0 0 0-4-5.659V5a2 2 0 1 0-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 1 1-6 0v-1m6 0H9" />
     </svg>
   );
 }

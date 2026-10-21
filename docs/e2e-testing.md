@@ -21,7 +21,8 @@ test account. Do not use a personal Google account or production user account.
 
 ## Running the suite
 
-```powershell
+```bash
+npx playwright install chromium
 npm run test:e2e
 ```
 
@@ -40,10 +41,20 @@ the same suite without starting a local Next.js server. The preview must have
 the Supabase browser variables configured, and its URL must be permitted by the
 Supabase and OAuth redirect allowlists. Use the dedicated E2E account only.
 
-```powershell
-$env:PLAYWRIGHT_BASE_URL='https://preview.example.com'
-npm run test:e2e
+```bash
+PLAYWRIGHT_BASE_URL=https://preview.example.com npm run test:e2e
 ```
+
+On Linux with a separately installed Chromium runtime, set
+`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its executable path.
+
+## CI
+
+Quality and public desktop/mobile checks run on pull requests and pushes to
+`main`. Authenticated checks run only through **Actions → CI → Run workflow**
+with `run_authenticated_e2e` enabled. They use the protected `e2e` environment
+and require its Supabase URL/key plus the dedicated account credentials. A
+successful default CI run does not mean authenticated journeys ran.
 
 ## Covered journeys
 
@@ -52,3 +63,6 @@ npm run test:e2e
 - Creating and tracking Yes/No, Count, Timed, and Input habits
 - Journal autosave, attachment upload, and attachment deletion
 - Category creation plus habit export/import
+- Dated task state, future planning, and past-date task creation/promotion
+- Numeric tracker and quote-library flows
+- Responsive Calendar, Planner, Statistics, journal templates, and privacy checks

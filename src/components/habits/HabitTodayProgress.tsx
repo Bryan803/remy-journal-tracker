@@ -8,7 +8,6 @@ import { TimedHabit } from './TimedHabit';
 import { InputHabit } from './InputHabit';
 import { TimeHabit } from './TimeHabit';
 import { TrackerHabit } from './TrackerHabit';
-import { HabitEntryNote } from '@/components/entry-notes/HabitEntryNote';
 
 type HabitWithCategory = Habit & { categories?: Category | null };
 
@@ -79,5 +78,5 @@ export function HabitTodayProgress({
     case 'tracker':
       control = <TrackerHabit habit={habit} completion={localCompletion} dateKey={dateKey} onUpdate={update} />;
   }
-  return <div className="space-y-2">{control}<HabitEntryNote habitId={habit.id} habitName={habit.name} dateKey={dateKey} completion={localCompletion} onUpdate={update} /></div>;
+  return <div>{control}</div>;
 }

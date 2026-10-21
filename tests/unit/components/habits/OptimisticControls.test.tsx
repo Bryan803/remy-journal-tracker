@@ -19,7 +19,7 @@ describe('non-blocking optimistic controls', () => {
     render(<CountHabit habit={base} completion={null} dateKey="2026-08-19" />);
     const button = screen.getByRole('button', { name: 'Increase Habit count' });
     for (let index = 0; index < 10; index += 1) fireEvent.click(button);
-    expect(within(screen.getByTestId('habit-count-habit')).getByLabelText('Habit count')).toHaveValue('10');
+    expect(within(screen.getByTestId('habit-count-habit')).getByText('10 / 20 times')).toBeVisible();
     expect(button).toBeEnabled();
     release({ data: saved(1), error: null });
     await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ value: 10 })));
@@ -30,11 +30,11 @@ describe('non-blocking optimistic controls', () => {
     save.mockResolvedValue({ data: { ...saved(2500), completed: true }, error: null });
     render(<CountHabit habit={{ ...base, name: 'Water Intake', target_value: 2500, target_unit: 'mL' }} completion={null} dateKey="2026-08-19" />);
 
-    const input = screen.getByRole('textbox', { name: 'Water Intake count' });
+    const input = screen.getByRole('textbox', { name: 'Add to or subtract from Water Intake count; press Enter' });
     fireEvent.change(input, { target: { value: '2500' } });
-    fireEvent.blur(input);
+    fireEvent.keyDown(input, { key: 'Enter' });
 
-    expect(input).toHaveValue('2500');
+    expect(input).toHaveValue('');
     await waitFor(() => expect(save).toHaveBeenCalledWith({
       habitId: 'habit',
       dateKey: '2026-08-19',

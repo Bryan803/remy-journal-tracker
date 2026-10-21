@@ -160,6 +160,26 @@ export interface Task {
   updated_at: string;
 }
 
+export interface PushSubscription {
+  id: string;
+  user_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  user_agent: string | null;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface ReminderDelivery {
+  id: string;
+  user_id: string;
+  occurrence_key: string;
+  offset_minutes: number;
+  fire_at: string;
+  delivered_at: string;
+}
+
 export interface TaskHistory {
   id: string;
   user_id: string;
@@ -326,6 +346,18 @@ export interface Database {
         Row: Task;
         Insert: Omit<Task, 'id' | 'created_at' | 'updated_at' | 'rank' | 'is_manually_ranked'> & { id?: string; rank?: number; is_manually_ranked?: boolean; created_at?: string; updated_at?: string };
         Update: Partial<Omit<Task, 'id' | 'user_id' | 'created_at'>>;
+        Relationships: [];
+      };
+      push_subscriptions: {
+        Row: PushSubscription;
+        Insert: Omit<PushSubscription, 'id' | 'created_at' | 'last_used_at'> & { id?: string; created_at?: string; last_used_at?: string | null };
+        Update: Partial<Omit<PushSubscription, 'id' | 'user_id' | 'created_at'>>;
+        Relationships: [];
+      };
+      reminder_deliveries: {
+        Row: ReminderDelivery;
+        Insert: Omit<ReminderDelivery, 'id' | 'delivered_at'> & { id?: string; delivered_at?: string };
+        Update: Partial<Omit<ReminderDelivery, 'id' | 'user_id'>>;
         Relationships: [];
       };
       quotes: {

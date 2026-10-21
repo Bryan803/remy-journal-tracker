@@ -6,6 +6,7 @@ import { recordCompletion } from '@/lib/habits/completions';
 import { NumberStepper } from '@/components/ui/NumberStepper';
 import { StatusMark } from '@/components/ui/StatusMark';
 import { EntryCardHeader } from '@/components/entry-notes/EntryCardHeader';
+import { HabitEntryNote } from '@/components/entry-notes/HabitEntryNote';
 
 interface CountHabitProps {
   habit: Habit & { categories?: Category | null };
@@ -87,6 +88,7 @@ export function CountHabit({ habit, completion, dateKey, onUpdate }: CountHabitP
             step={step}
             label={`${currentValue} / ${targetValue}${habit.target_unit ? ` ${habit.target_unit}` : ''}`}
             ariaLabel={`${habit.name} count`}
+            clearOnEnter
             onCommit={updateValue}
           />
         }
@@ -102,6 +104,8 @@ export function CountHabit({ habit, completion, dateKey, onUpdate }: CountHabitP
       <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#e3e1d9] dark:bg-[#3c473e]">
         <div className="h-full bg-[#6c9a7d] transition-all duration-300" style={{ width: `${percentage}%` }} />
       </div>
+
+      <div className="mt-3"><HabitEntryNote habitId={habit.id} habitName={habit.name} dateKey={dateKey} completion={completion} onUpdate={onUpdate} /></div>
     </div>
   );
 }

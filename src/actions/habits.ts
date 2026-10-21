@@ -3,9 +3,27 @@
 import { createClient } from '@/lib/supabase/server';
 import type { Database } from '@/types/database';
 import type { HabitType, ScheduleType, ScheduleConfig, TrackerMode } from '@/types/database';
+import { HABIT_NAME_MAX, HABIT_DESCRIPTION_MAX, TRACKER_LABEL_MAX } from '@/lib/text-limits';
 
 type HabitInsert = Database['public']['Tables']['habits']['Insert'];
 type HabitUpdate = Database['public']['Tables']['habits']['Update'];
+
+/**
+ * Trust-boundary length checks for free-text habit fields. Returns an Error when a provided field
+ * exceeds its limit; name/description are also trimmed by the caller. `undefined` fields are skipped
+ * (partial update). Mirrors the client `maxLength` from `@/lib/text-limits`.
+ */
+function validateHabitText(p: Partial<CreateHabitParams>): Error | null {
+  const over = (label: string, value: string | null | undefined, max: number) =>
+    value != null && value.length > max ? new Error(`${label} must be ${max} characters or fewer`) : null;
+  return (
+    over('Name', p.name, HABIT_NAME_MAX) ??
+    over('Description', p.description, HABIT_DESCRIPTION_MAX) ??
+    over('Unit', p.target_unit, TRACKER_LABEL_MAX) ??
+    over('Tracker label', p.tracker_positive_label, TRACKER_LABEL_MAX) ??
+    over('Tracker label', p.tracker_negative_label, TRACKER_LABEL_MAX)
+  );
+}
 
 interface CreateHabitParams {
   name: string;
@@ -43,13 +61,18 @@ export async function createHabit(params: CreateHabitParams) {
   if (params.increment_step != null && (!Number.isInteger(params.increment_step) || params.increment_step < 1 || params.increment_step > 10000)) {
     return { data: null, error: new Error('Increment step must be an integer from 1 to 10000.') };
   }
+  const name = params.name.trim();
+  if (!name) return { data: null, error: new Error('Name is required') };
+  const description = params.description?.trim() || null;
+  const lengthError = validateHabitText({ ...params, name, description });
+  if (lengthError) return { data: null, error: lengthError };
   const positiveLabel = params.tracker_positive_label?.trim() || 'Yes';
   const negativeLabel = params.tracker_negative_label?.trim() || 'No';
 
   const habitData: HabitInsert = {
     user_id: user.id,
-    name: params.name,
-    description: params.description ?? null,
+    name,
+    description,
     type: params.type,
     target_value: params.target_value ?? null,
     target_unit: params.target_unit ?? null,
@@ -97,12 +120,17 @@ export async function updateHabit(
   if (params.increment_step != null && (!Number.isInteger(params.increment_step) || params.increment_step < 1 || params.increment_step > 10000)) {
     return { data: null, error: new Error('Increment step must be an integer from 1 to 10000.') };
   }
+  const name = params.name?.trim();
+  if (name !== undefined && !name) return { data: null, error: new Error('Name is required') };
+  const description = params.description === undefined ? undefined : (params.description?.trim() || null);
+  const lengthError = validateHabitText({ ...params, name, description });
+  if (lengthError) return { data: null, error: lengthError };
   const positiveLabel = params.tracker_positive_label?.trim() || 'Yes';
   const negativeLabel = params.tracker_negative_label?.trim() || 'No';
 
   const habitUpdate: HabitUpdate = {
-    name: params.name,
-    description: params.description,
+    name,
+    description,
     type: params.type,
     target_value: params.target_value,
     target_unit: params.target_unit,

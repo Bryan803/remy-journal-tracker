@@ -1,13 +1,18 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { HabitTodayProgress } from '@/components/habits/HabitTodayProgress';
-import type { Habit, HabitType } from '@/types/database';
+import type { Habit, HabitType, HabitCompletion } from '@/types/database';
 import { updateHabitCompletionNote } from '@/lib/habits/completions';
+import { HabitEntryNote } from '@/components/entry-notes/HabitEntryNote';
 
 vi.mock('@/lib/habits/completions', () => ({ updateHabitCompletionNote: vi.fn() }));
 
+// Cards own their in-card note now, so the yes/no stub renders the real HabitEntryNote to keep the
+// note-save wiring under test here. The other stubs stay bare (covered elsewhere).
 vi.mock('@/components/habits/YesNoHabit', () => ({
-  YesNoHabit: () => <div data-testid="yes_no-control" />,
+  YesNoHabit: ({ habit, completion, dateKey, onUpdate }: { habit: Habit; completion: HabitCompletion | null; dateKey: string; onUpdate?: (c: HabitCompletion) => void }) => (
+    <div data-testid="yes_no-control"><HabitEntryNote habitId={habit.id} habitName={habit.name} dateKey={dateKey} completion={completion} onUpdate={onUpdate} /></div>
+  ),
 }));
 vi.mock('@/components/habits/CountHabit', () => ({
   CountHabit: () => <div data-testid="count-control" />,
