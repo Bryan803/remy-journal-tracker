@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
@@ -40,7 +40,7 @@ jobs:
       - run: npm run audit:prod
 
   e2e-public:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
@@ -57,7 +57,7 @@ jobs:
 
   e2e-authenticated:
     if: github.event_name == 'workflow_dispatch' && inputs.run_authenticated_e2e
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: e2e
     timeout-minutes: 20
     env:

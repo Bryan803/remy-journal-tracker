@@ -202,36 +202,105 @@ export function collectDuePlannerReminders(
   return due;
 }
 
-/** Expands recurring planner_events into reminder occurrences over a small date window. */
-export function expandEventOccurrences(
-  events: {
-    id: string;
-    title: string;
-    is_all_day: boolean;
-    start_date: string;
-    start_time: string | null;
-    recurrence: PlannerRecurrenceRule | null;
-    recurrence_until: string | null;
-    reminder_offsets: number[];
-  }[],
-  rangeStart: string,
-  rangeEnd: string,
-): ReminderOccurrence[] {
-  const occurrences: ReminderOccurrence[] = [];
-  for (const event of events) {
-    if (!event.reminder_offsets?.length) continue;
-    const rule = event.recurrence ? { ...event.recurrence, until: event.recurrence_until ?? event.recurrence.until } : null;
-    for (const dateKey of expandPlannerRecurrence(event.start_date, rule, rangeStart, rangeEnd)) {
-      occurrences.push({
-        occurrenceKey: `event:${event.id}:${dateKey}`,
-        title: event.title,
-        kind: 'event',
-        dateKey,
-        isAllDay: event.is_all_day,
-        startTime: event.is_all_day ? null : event.start_time,
-        reminderOffsets: event.reminder_offsets,
-      });
+// ---- occurrence expansion (mirrors src/lib/planner/occurrences.ts, reminder-relevant fields only) ----
+export interface EdgeEvent {
+  id: string; title: string; is_all_day: boolean; start_date: string; start_time: string | null;
+  recurrence: PlannerRecurrenceRule | null; reminder_offsets: number[];
+}
+export interface EdgeEventException {
+  event_id: string; original_date: string; is_cancelled: boolean; moved_date: string | null;
+  override_data: { title?: string; start_date?: string; start_time?: string | null } | null;
+}
+export interface EdgeBlock {
+  id: string; source_type: 'task' | 'habit'; task_id: string | null; habit_id: string | null;
+  start_date: string; start_time: string; reminder_offsets: number[]; quota_weekdays: number[];
+}
+export interface EdgeBlockException {
+  block_id: string; original_date: string; is_skipped: boolean; moved_date: string | null; start_time: string | null;
+}
+export interface EdgeHabit {
+  id: string; name: string; schedule_type: 'daily' | 'specific_days' | 'times_per_week' | 'every_x_days';
+  schedule_config: { days?: number[]; interval?: number; start_date?: string }; created_at: string;
+}
+
+export function dateKeyFromTimestamp(timestamp: string, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(timestamp));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
+export function isHabitDueOnDate(habit: EdgeHabit, dateKey: string, timeZone: string): boolean {
+  if (dateKey < dateKeyFromTimestamp(habit.created_at, timeZone)) return false;
+  switch (habit.schedule_type) {
+    case 'daily': return true;
+    case 'times_per_week': return false;
+    case 'specific_days': return habit.schedule_config.days?.includes(new Date(`${dateKey}T00:00:00.000Z`).getUTCDay()) ?? false;
+    case 'every_x_days': {
+      const { interval, start_date } = habit.schedule_config;
+      if (!interval || !start_date || !Number.isInteger(interval) || interval < 1) return false;
+      const difference = calendarDaysBetween(start_date, dateKey);
+      return difference >= 0 && difference % interval === 0;
     }
   }
-  return occurrences;
+  return false;
+}
+
+export function expandEventOccurrences(
+  events: EdgeEvent[], exceptions: EdgeEventException[], rangeStart: string, rangeEnd: string,
+): ReminderOccurrence[] {
+  return events.flatMap((event) => {
+    if (!event.reminder_offsets?.length) return [];
+    const own = exceptions.filter((item) => item.event_id === event.id);
+    const byDate = new Map(own.map((item) => [item.original_date, item]));
+    const dates = expandPlannerRecurrence(event.start_date, event.recurrence, addCalendarDays(rangeStart, -2), rangeEnd);
+    const movedIn = own.filter((item) => item.moved_date && item.moved_date >= rangeStart && item.moved_date <= rangeEnd && !dates.includes(item.original_date));
+    return [...dates.map((dateKey) => ({ dateKey, exception: byDate.get(dateKey) })), ...movedIn.map((exception) => ({ dateKey: exception.original_date, exception }))]
+      .flatMap(({ dateKey, exception }): ReminderOccurrence[] => {
+        if (exception?.is_cancelled) return [];
+        const override = exception?.override_data ?? {};
+        return [{
+          occurrenceKey: `event:${event.id}:${dateKey}`,
+          title: override.title ?? event.title,
+          kind: 'event',
+          dateKey: override.start_date ?? exception?.moved_date ?? dateKey,
+          isAllDay: event.is_all_day,
+          startTime: event.is_all_day ? null : (override.start_time ?? event.start_time),
+          reminderOffsets: event.reminder_offsets,
+        }];
+      });
+  });
+}
+
+export function expandBlockOccurrences(
+  blocks: EdgeBlock[], habits: Map<string, EdgeHabit>, taskNames: Map<string, string>,
+  exceptions: EdgeBlockException[], rangeStart: string, rangeEnd: string, timeZone: string,
+): ReminderOccurrence[] {
+  return blocks.flatMap((block) => {
+    if (!block.reminder_offsets?.length) return [];
+    const habit = block.habit_id ? habits.get(block.habit_id) : undefined;
+    const occurs = (dateKey: string) => {
+      if (block.source_type === 'task') return dateKey === block.start_date;
+      if (!habit || dateKey < block.start_date) return false;
+      if (habit.schedule_type === 'times_per_week') return block.quota_weekdays.includes(new Date(`${dateKey}T00:00:00.000Z`).getUTCDay());
+      return isHabitDueOnDate(habit, dateKey, timeZone);
+    };
+    const own = exceptions.filter((item) => item.block_id === block.id);
+    const byDate = new Map(own.map((item) => [item.original_date, item]));
+    const dates: string[] = [];
+    for (let dateKey = rangeStart; dateKey <= rangeEnd; dateKey = addCalendarDays(dateKey, 1)) if (occurs(dateKey)) dates.push(dateKey);
+    const movedIn = own.filter((item) => item.moved_date && item.moved_date >= rangeStart && item.moved_date <= rangeEnd && !dates.includes(item.original_date));
+    return [...dates.map((dateKey) => ({ dateKey, exception: byDate.get(dateKey) })), ...movedIn.map((exception) => ({ dateKey: exception.original_date, exception }))]
+      .flatMap(({ dateKey, exception }): ReminderOccurrence[] => {
+        if (exception?.is_skipped) return [];
+        return [{
+          occurrenceKey: `${block.source_type}:${block.id}:${dateKey}`,
+          title: block.source_type === 'task' ? (block.task_id && taskNames.get(block.task_id)) || 'Task session' : habit?.name ?? 'Habit',
+          kind: block.source_type,
+          dateKey: exception?.moved_date ?? dateKey,
+          isAllDay: false,
+          startTime: exception?.start_time ?? block.start_time,
+          reminderOffsets: block.reminder_offsets,
+        }];
+      });
+  });
 }
