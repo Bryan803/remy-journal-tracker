@@ -82,14 +82,13 @@ export function HomeDashboard({
     'Leave a little space for what matters.',
   ][today.getDate() % 4];
 
-  // The hero title is the day's quote when there is one, sized by its length; otherwise the
-  // welcome line. A quote also shows a caption (author/source) and, when long, a Show more toggle.
+  // The hero title is the day's quote when there is one; otherwise the welcome line. A quote also
+  // shows a caption (author/source) and, when long, a Show more toggle that releases the clamp.
   const heroQuote = quote?.excerpt ? quote : null;
   const [quoteExpanded, setQuoteExpanded] = useState(false);
   const heroText = heroQuote ? heroQuote.excerpt : isToday ? welcomeMessage : 'A clear view of this day.';
-  const heroLength = heroText.length;
-  const heroSize = heroLength <= 90 ? 'text-3xl sm:text-[2rem]' : heroLength <= 180 ? 'text-2xl' : 'text-xl';
-  const heroClamp = heroQuote && heroLength > 180 && !quoteExpanded;
+  const heroCanClamp = Boolean(heroQuote && heroText.length > 120);
+  const heroClamp = heroCanClamp && !quoteExpanded;
   const heroCaption = heroQuote ? [heroQuote.author, heroQuote.source].filter(Boolean).join(', ') : '';
 
   // One-day tasks collapse to a single line once every one is complete.
@@ -104,13 +103,10 @@ export function HomeDashboard({
   ) : null;
 
   const habitsCard = (
-    <Card padding="lg" className="relative overflow-hidden">
-      <div className="mb-5 flex items-start justify-between gap-3">
-        <div>
-          <p className="text-sm font-medium text-[#6c8777]">{isToday ? 'Today' : selectedDateLabel}</p>
-          <h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">Keep your promises small</h2>
-        </div>
-        <span className="rounded-full bg-[#e5f0e8] px-3 py-1 text-xs font-semibold text-[#477760] dark:bg-[#335544] dark:text-[#c7e4d1]">
+    <Card padding="lg">
+      <div className="mb-2 flex items-center justify-between gap-3 px-1">
+        <h2 className="text-lg font-semibold text-[var(--card-foreground)]">Today’s habits</h2>
+        <span className="rounded-full bg-[var(--primary-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--success)] tabular-nums">
           {dueToday.length === 0 ? 'Open day' : `${completedToday}/${dueToday.length}`}
         </span>
       </div>
@@ -131,14 +127,14 @@ export function HomeDashboard({
   );
 
   const backlogCard = (
-    <Card padding="lg"><div className="flex items-start justify-between gap-3"><div><p className="text-sm font-medium text-[#6c8777]">Backlog</p><h2 className="mt-1 text-xl font-semibold">Next loose tasks</h2></div><Link href="/tasks" className="interaction-target inline-flex min-h-11 items-center text-sm font-semibold text-[var(--primary)]">Open tasks <span aria-hidden="true">→</span></Link></div>{backlogTasks.length > 0 ? <ol className="mt-4 space-y-2">{backlogTasks.map((task, index) => <li key={task.id} className="flex min-w-0 items-center gap-3 rounded-xl bg-[var(--secondary)] px-3 py-2.5"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--background)] text-xs font-semibold text-[var(--muted-foreground)]">{index + 1}</span><span className="min-w-0 flex-1 truncate text-sm font-medium">{task.name}</span>{task.effort && <span className="shrink-0 text-xs text-[var(--muted-foreground)] tabular-nums">{task.effort}/5</span>}</li>)}</ol> : <p className="mt-4 text-sm text-[var(--muted-foreground)]">No undated tasks yet.</p>}<Link href="/tasks/history" className="mt-3 inline-flex min-h-11 items-center text-sm text-[var(--muted-foreground)]">Task history →</Link></Card>
+    <Card padding="lg"><div className="flex items-start justify-between gap-3"><div><p className="text-sm font-medium text-[var(--muted-foreground)]">Backlog</p><h2 className="mt-1 text-xl font-semibold">Next loose tasks</h2></div><Link href="/tasks" className="interaction-target inline-flex min-h-11 items-center text-sm font-semibold text-[var(--primary)]">Open tasks <span aria-hidden="true">→</span></Link></div>{backlogTasks.length > 0 ? <ol className="mt-4 space-y-2">{backlogTasks.map((task, index) => <li key={task.id} className="flex min-w-0 items-center gap-3 rounded-xl bg-[var(--secondary)] px-3 py-2.5"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--background)] text-xs font-semibold text-[var(--muted-foreground)]">{index + 1}</span><span className="min-w-0 flex-1 truncate text-sm font-medium">{task.name}</span>{task.effort && <span className="shrink-0 text-xs text-[var(--muted-foreground)] tabular-nums">{task.effort}/5</span>}</li>)}</ol> : <p className="mt-4 text-sm text-[var(--muted-foreground)]">No undated tasks yet.</p>}<Link href="/tasks/history" className="mt-3 inline-flex min-h-11 items-center text-sm text-[var(--muted-foreground)]">Task history →</Link></Card>
   );
 
   const calendarCard = (
     <Card padding="lg" className="overflow-hidden">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm font-medium text-[#6c8777]">Monthly Rhythm</p>
+          <p className="text-sm font-medium text-[var(--muted-foreground)]">Monthly Rhythm</p>
           <h2 className="mt-1 text-2xl font-semibold text-[var(--card-foreground)]">Your month at a glance</h2>
         </div>
       </div>
@@ -166,7 +162,7 @@ export function HomeDashboard({
       {oneDayDone && !oneDayExpanded ? (
         <div className="flex items-center justify-between gap-3">
           <button type="button" aria-expanded={false} onClick={() => setOneDayExpanded(true)} className="interaction-target inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-semibold text-[var(--card-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">
-            <span className="text-[#4f8a65] dark:text-[#9bc7a9]" aria-hidden="true">✓</span>
+            <span className="text-[var(--success)]" aria-hidden="true">✓</span>
             All {homeDayTasks.length} done · Show
           </button>
         </div>
@@ -186,24 +182,25 @@ export function HomeDashboard({
 
   return (
     <div className="mx-auto w-full max-w-6xl px-1 py-3 sm:px-2 sm:py-6">
-      <section className="relative overflow-hidden rounded-3xl bg-[#355e51] px-6 py-7 text-white shadow-[0_18px_45px_rgb(43_80_67_/_0.22)] sm:px-8">
-        <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-[#9bc7b4]/25 blur-2xl" />
-        <div className="absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-[#e7bf76]/15 blur-2xl" />
-        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+      <section className="rounded-3xl bg-[var(--hero)] px-6 py-6 text-[var(--hero-foreground)] sm:px-8">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
-            <p className="mb-2 text-sm font-medium tracking-[0.16em] text-[#d4e7dc] uppercase">{selectedDateLabel}</p>
-            <h2 id="home-hero-title" className={`max-w-2xl font-semibold [text-wrap:balance] ${heroSize} ${heroClamp ? 'line-clamp-4' : ''}`}>
+            <p className="mb-2 text-sm font-medium text-[var(--hero-muted)]">{selectedDateLabel}</p>
+            <p
+              id="home-hero-title"
+              className={`font-display max-w-2xl text-2xl font-medium leading-snug sm:text-[1.75rem] ${heroQuote ? 'italic' : ''} ${heroClamp ? 'line-clamp-2 sm:line-clamp-3' : ''}`}
+            >
               {heroQuote ? `“${heroText}”` : heroText}
-            </h2>
-            {heroQuote && heroLength > 180 && (
-              <button type="button" aria-expanded={quoteExpanded} aria-controls="home-hero-title" onClick={() => setQuoteExpanded((value) => !value)} className="interaction-target mt-2 min-h-11 rounded-lg text-sm font-semibold text-white underline decoration-white/50 underline-offset-4">
+            </p>
+            {heroQuote && heroCanClamp && (
+              <button type="button" aria-expanded={quoteExpanded} aria-controls="home-hero-title" onClick={() => setQuoteExpanded((value) => !value)} className="interaction-target mt-2 min-h-11 rounded-lg text-sm font-semibold text-[var(--hero-foreground)] underline decoration-[var(--hero-muted)] underline-offset-4">
                 {quoteExpanded ? 'Show less' : 'Show more'}
               </button>
             )}
-            {heroCaption && <p className="mt-2 text-xs font-medium text-[#cfe2d7]">— {heroCaption}</p>}
-            <p className="mt-3 text-sm text-[#d8e8df]">{completionLabel}</p>
+            {heroCaption && <p className="mt-2 text-xs font-medium text-[var(--hero-muted)]">— {heroCaption}</p>}
+            <p className="mt-3 text-sm text-[var(--hero-muted)]">{completionLabel}</p>
           </div>
-          <Link href={`/journal/${activeDate}/edit`} className="interaction-target inline-flex min-h-11 w-fit shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-[#fffaf1] px-4 py-2.5 text-sm font-semibold text-[#315648] shadow-sm hover:bg-white">
+          <Link href={`/journal/${activeDate}/edit`} className="interaction-target inline-flex min-h-11 w-fit shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-[var(--hero-action)] px-4 py-2.5 text-sm font-semibold text-[var(--hero-action-foreground)]">
             <PencilIcon className="h-4 w-4" />
             {selectedHasJournal ? 'Continue writing' : isToday ? 'Write today' : 'Write for this day'}
           </Link>
@@ -220,17 +217,17 @@ export function HomeDashboard({
         {backlogCard}
       </div>
 
-      {/* xl: two columns — left calendar/one-day/carryover, right reminders/habits/backlog. */}
-      <div className="mt-6 hidden gap-6 xl:grid xl:grid-cols-[minmax(0,1.5fr)_minmax(20rem,1fr)]">
-        <div className="space-y-6">
-          {calendarCard}
-          {oneDayCard}
-          {carryoverCard}
-        </div>
+      {/* xl: two columns — left (wider) reminders/habits/backlog, right one-day/carryover/calendar. */}
+      <div className="mt-6 hidden gap-6 xl:grid xl:grid-cols-[minmax(0,1.6fr)_minmax(22rem,1fr)]">
         <div className="space-y-6">
           {reminderCards}
           {habitsCard}
           {backlogCard}
+        </div>
+        <div className="space-y-6">
+          {oneDayCard}
+          {carryoverCard}
+          {calendarCard}
           {slimEmptyRight}
         </div>
       </div>
@@ -239,11 +236,11 @@ export function HomeDashboard({
 }
 
 function RemindersCard({ reminders }: { reminders: Note[] }) {
-  return <Card padding="lg"><p className="text-sm font-medium text-[#806d49] dark:text-[#d9c48b]">Reminders</p><h2 className="mt-1 text-xl font-semibold">Keep in mind</h2><div className="mt-4 space-y-3">{reminders.slice(0, 5).map((reminder) => <Link key={reminder.id} href="/notes" className="block rounded-xl bg-[var(--secondary)] p-3"><p className="font-medium">{reminder.title}</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">{reminder.reminder_at && format(new Date(reminder.reminder_at), 'd MMMM yyyy, HH:mm')}</p></Link>)}</div></Card>;
+  return <Card padding="lg"><p className="text-sm font-medium text-[var(--warning)]">Reminders</p><h2 className="mt-1 text-xl font-semibold">Keep in mind</h2><div className="mt-4 space-y-3">{reminders.slice(0, 5).map((reminder) => <Link key={reminder.id} href="/notes" className="block rounded-xl bg-[var(--secondary)] p-3"><p className="font-medium">{reminder.title}</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">{reminder.reminder_at && format(new Date(reminder.reminder_at), 'd MMMM yyyy, HH:mm')}</p></Link>)}</div></Card>;
 }
 
 function PlannerCuesCard({ cues, activeDate }: { cues: PlannerReminderCue[]; activeDate: string }) {
-  return <section aria-labelledby="planner-reminders-heading" className="rounded-2xl border border-[#d9c9a6] bg-[#fbf6ed] p-4 text-[#3f493f] shadow-[0_8px_22px_rgb(80_65_38_/_0.06)] dark:border-[#594d33] dark:bg-[#332f23] dark:text-[#edf2ec]"><div className="flex items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#806d49] dark:text-[#d9c48b]">Reminder window</p><h2 id="planner-reminders-heading" className="mt-1 text-sm font-semibold">Coming up in your planner</h2></div><Link href={`/planner?date=${activeDate}&orientation=vertical`} className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--primary)]">Open planner <span aria-hidden="true">→</span></Link></div><div className="mt-3 flex gap-2 overflow-x-auto pb-1">{cues.map((cue) => <Link key={cue.occurrenceKey} href={cue.href} className="flex min-w-[13rem] items-start gap-2 rounded-xl border border-[#e4d8bf] bg-[#fffdf9] p-3 text-[#29342d] dark:border-[#514832] dark:bg-[#29291f] dark:text-[#edf2ec]"><BellCueIcon /><span><span className="block text-sm font-semibold">{cue.title}</span><span className="mt-1 block text-xs text-[var(--muted-foreground)]">{cue.startsAtLabel} · {cue.kind}</span></span></Link>)}</div></section>;
+  return <section aria-labelledby="planner-reminders-heading" className="rounded-2xl border border-[var(--warning-soft)] bg-[var(--warning-soft)] p-4 text-[var(--card-foreground)]"><div className="flex items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--warning)]">Reminder window</p><h2 id="planner-reminders-heading" className="mt-1 text-sm font-semibold">Coming up in your planner</h2></div><Link href={`/planner?date=${activeDate}&orientation=vertical`} className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--primary)]">Open planner <span aria-hidden="true">→</span></Link></div><div className="mt-3 flex gap-2 overflow-x-auto pb-1">{cues.map((cue) => <Link key={cue.occurrenceKey} href={cue.href} className="flex min-w-[13rem] items-start gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-[var(--card-foreground)]"><BellCueIcon /><span><span className="block text-sm font-semibold">{cue.title}</span><span className="mt-1 block text-xs text-[var(--muted-foreground)]">{cue.startsAtLabel} · {cue.kind}</span></span></Link>)}</div></section>;
 }
 
 function PencilIcon({ className }: { className?: string }) {
@@ -260,5 +257,5 @@ function PencilIcon({ className }: { className?: string }) {
 }
 
 function BellCueIcon() {
-  return <svg className="mt-0.5 h-4 w-4 shrink-0 text-[#806d49] dark:text-[#d9c48b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 0 0-12 0v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0a3 3 0 0 1-6 0" /></svg>;
+  return <svg className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 0 0-12 0v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0a3 3 0 0 1-6 0" /></svg>;
 }

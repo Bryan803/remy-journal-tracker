@@ -12,6 +12,8 @@ interface TimedHabitProps {
   completion: HabitCompletion | null;
   dateKey: string;
   onUpdate?: (completion?: HabitCompletion) => void;
+  /** Flat row (Home / day list): no bordered card; done rows get a soft wash. */
+  flat?: boolean;
 }
 
 type TimerState = 'idle' | 'running' | 'paused';
@@ -29,6 +31,7 @@ export function TimedHabit({
   completion,
   dateKey,
   onUpdate,
+  flat = false,
 }: TimedHabitProps) {
   const [isPending, startTransition] = useTransition();
   const [timerState, setTimerState] = useState<TimerState>('idle');
@@ -192,10 +195,14 @@ export function TimedHabit({
   return (
     <div
       data-testid={`habit-timed-${habit.id}`}
-      className={`rounded-2xl border p-4 transition-all ${
-        isCompleted
-          ? 'border-[#a8cbb3] bg-[#edf6ee] dark:border-[#4d765c] dark:bg-[#263d2d]'
-          : 'border-[var(--border)] bg-[var(--card)]'
+      className={`transition-all ${
+        flat
+          ? `rounded-2xl p-2 ${isCompleted ? 'bg-[var(--done-soft)]' : ''}`
+          : `rounded-2xl border p-4 ${
+              isCompleted
+                ? 'border-[var(--done-border)] bg-[var(--done-soft)]'
+                : 'border-[var(--border)] bg-[var(--card)]'
+            }`
       } ${isPending ? 'opacity-70' : ''}`}
     >
       <div className="flex items-center justify-between gap-3">
@@ -216,7 +223,7 @@ export function TimedHabit({
             <span
               className={`text-2xl font-semibold tabular-nums ${
                 timerState === 'running'
-                  ? 'text-[#4f8a65] dark:text-[#9bc7a9]'
+                  ? 'text-[var(--success)]'
                   : 'text-[var(--card-foreground)]'
               }`}
             >
@@ -233,42 +240,40 @@ export function TimedHabit({
             <button
               onClick={handleStart}
               disabled={isPending}
-              className="rounded-full bg-[#e3eee5] p-3 transition-colors hover:bg-[#d4e7d8] disabled:opacity-50 dark:bg-[#314a3a] dark:hover:bg-[#3c5c48]"
+              className="grid h-11 w-11 place-items-center rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] transition-colors hover:bg-[var(--primary-hover)] disabled:opacity-50"
               aria-label={
                 timerState === 'paused' ? 'Resume timer' : 'Start timer'
               }
             >
-              <PlayIcon className="h-6 w-6 text-[#477760] dark:text-[#b8d8c1]" />
+              <PlayIcon className="h-5 w-5" />
             </button>
           ) : (
             <button
               onClick={handlePause}
               disabled={isPending}
-              className="p-3 rounded-full bg-yellow-100 dark:bg-yellow-900/30 hover:bg-yellow-200 dark:hover:bg-yellow-900/50 disabled:opacity-50 transition-colors"
+              className="grid h-11 w-11 place-items-center rounded-full bg-[var(--warning-soft)] text-[var(--warning)] transition-colors hover:brightness-95 disabled:opacity-50"
               aria-label="Pause timer"
             >
-              <PauseIcon className="w-6 h-6 text-yellow-700 dark:text-yellow-400" />
+              <PauseIcon className="h-5 w-5" />
             </button>
           )}
           {(timerState !== 'idle' || elapsedSeconds > 0) && (
             <button
               onClick={handleStop}
               disabled={isPending}
-              className="p-3 rounded-full bg-red-100 dark:bg-red-900/30 hover:bg-red-200 dark:hover:bg-red-900/50 disabled:opacity-50 transition-colors"
+              className="grid h-11 w-11 place-items-center rounded-full bg-[var(--danger-soft)] text-[var(--danger)] transition-colors hover:brightness-95 disabled:opacity-50"
               aria-label="Stop and save timer"
             >
-              <StopIcon className="w-6 h-6 text-red-700 dark:text-red-400" />
+              <StopIcon className="h-5 w-5" />
             </button>
           )}
         </div>
       </div>
 
-      <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#e3e1d9] dark:bg-[#3c473e]">
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--secondary)]">
         <div
-          className={`h-full transition-all duration-300 ${
-            timerState === 'running'
-              ? 'bg-[#6c9a7d] animate-pulse'
-              : 'bg-[#6c9a7d]'
+          className={`h-full bg-[var(--primary)] transition-all duration-300 ${
+            timerState === 'running' ? 'animate-pulse' : ''
           }`}
           style={{ width: `${percentage}%` }}
         />

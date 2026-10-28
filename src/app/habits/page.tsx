@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { dateKeyFromDate } from '@/lib/calendar-date';
 import type { Category, Habit, HabitCompletion, Profile } from '@/types/database';
-import { HabitCategoryDirectory, HabitList } from '@/components/habits';
+import { HabitList } from '@/components/habits';
 
 export const dynamic = 'force-dynamic';
 interface HabitWithCategory extends Habit { categories: Category | null; }
@@ -22,16 +22,15 @@ export default async function HabitsPage({ searchParams }: { searchParams: Promi
   ]);
   const categories = (categoriesResult.data ?? []) as Category[];
   const countRows = (countRowsResult.data ?? []) as Array<Pick<Habit, 'id' | 'category_id'>>;
-  const selectedCategory = params.category;
 
-  if (!selectedCategory) {
-    const counts = new Map<string, number>();
-    for (const habit of countRows) counts.set(habit.category_id ?? 'uncategorized', (counts.get(habit.category_id ?? 'uncategorized') ?? 0) + 1);
-    return <PageShell><HabitCategoryDirectory categories={categories} counts={Object.fromEntries(counts)} totalCount={countRows.length} /></PageShell>;
-  }
-
+  // No category param now behaves like `?category=all`: the full active, non-private list.
+  const selectedCategory = params.category ?? 'all';
   const validCategory = selectedCategory === 'all' || selectedCategory === 'uncategorized' || categories.some((category) => category.id === selectedCategory);
   if (!validCategory) redirect('/habits');
+
+  const counts = new Map<string, number>();
+  for (const habit of countRows) counts.set(habit.category_id ?? 'uncategorized', (counts.get(habit.category_id ?? 'uncategorized') ?? 0) + 1);
+
   const requestedPage = Number(params.page);
   const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   const from = (page - 1) * PAGE_SIZE;
@@ -51,14 +50,29 @@ export default async function HabitsPage({ searchParams }: { searchParams: Promi
     supabase.from('habit_completions').select('*, habits!inner(user_id)').eq('habits.user_id', userId).eq('completed_date', today),
   ]);
   const fetchedHabits = (habitsResult.data ?? []) as HabitWithCategory[];
-  const selectedCategoryName = selectedCategory === 'all' ? 'All habits' : selectedCategory === 'uncategorized' ? 'Uncategorized' : categories.find((category) => category.id === selectedCategory)?.name ?? 'Habits';
 
-  return <PageShell>
-    <div className="mb-5 flex flex-wrap items-center gap-3"><Link href="/habits" className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-[#477760] hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">← Categories</Link><div aria-hidden="true" className="h-5 w-px bg-[var(--border)]" /><h2 className="text-xl font-semibold">{selectedCategoryName}</h2></div>
-    <HabitList habits={fetchedHabits.slice(0, PAGE_SIZE)} completions={(completionsResult.data ?? []) as HabitCompletion[]} page={page} hasNextPage={fetchedHabits.length > PAGE_SIZE} categoryKey={selectedCategory} />
-  </PageShell>;
-}
+  const categoryChips = categories
+    .map((category) => ({ id: category.id, name: category.name, color: category.color, count: counts.get(category.id) ?? 0 }))
+    .filter((chip) => chip.count > 0 || chip.id === selectedCategory);
+  const uncategorizedCount = counts.get('uncategorized') ?? 0;
 
-function PageShell({ children }: { children: React.ReactNode }) {
-  return <div className="mx-auto max-w-5xl px-1 py-3 sm:px-2 sm:py-6"><div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-sm font-medium text-[var(--accent)]">A little at a time</p><h1 className="mt-1 text-3xl font-semibold text-[var(--foreground)]">My habits</h1><p className="mt-2 text-sm text-[var(--muted-foreground)]">Choose a category, then focus on the habits inside it.</p></div><Link href="/habits/new" className="inline-flex min-h-11 w-fit items-center justify-center rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-semibold text-[var(--primary-foreground)] shadow-sm transition-colors hover:bg-[var(--primary-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Add habit</Link></div>{children}</div>;
+  return <div className="mx-auto max-w-5xl px-1 py-3 sm:px-2 sm:py-6">
+    <div className="flex flex-wrap items-center gap-3">
+      <h1 className="text-3xl font-semibold text-[var(--foreground)]">My habits</h1>
+      <span className="text-sm text-[var(--muted-foreground)] tabular-nums">{countRows.length} {countRows.length === 1 ? 'habit' : 'habits'}</span>
+      <Link href="/habits/new" className="ml-auto inline-flex min-h-11 w-fit items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-semibold text-[var(--primary-foreground)] shadow-sm transition-colors hover:bg-[var(--primary-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">
+        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        Add habit
+      </Link>
+    </div>
+    <HabitList
+      habits={fetchedHabits.slice(0, PAGE_SIZE)}
+      completions={(completionsResult.data ?? []) as HabitCompletion[]}
+      page={page}
+      hasNextPage={fetchedHabits.length > PAGE_SIZE}
+      categoryKey={selectedCategory}
+      categoryChips={categoryChips}
+      uncategorizedCount={uncategorizedCount}
+    />
+  </div>;
 }

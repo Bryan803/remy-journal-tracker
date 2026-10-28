@@ -18,20 +18,23 @@ import {
   startPlannerDayLog,
   switchPlannerDayLogTemplate,
   updatePlannerCalendar,
+  updatePlannerBlock,
   updatePlannerEvent,
   type PlannerCalendarInput,
-  type PlannerBlockInput,
   type PlannerEventInput,
   type PlannerSeriesScope,
 } from '@/actions/planner';
 import { addCalendarDays, formatCalendarDateKey } from '@/lib/calendar-date';
+import { planBlockSave, type BlockEditScope } from '@/lib/planner/block-editor';
 import { recordCompletion } from '@/lib/habits/completions';
 import { Button, Modal, ModalFooter } from '@/components/ui';
 import { DateChips } from '@/components/ui/DateChips';
 import { StatusMark } from '@/components/ui/StatusMark';
 import { NumberStepper } from '@/components/ui/NumberStepper';
 import { FloatingLayer } from '@/components/ui/FloatingLayer';
+import { MoreIcon } from '@/components/layout/navIcons';
 import type {
+  PlannerBlock,
   PlannerCalendar,
   PlannerDayLog,
   PlannerLogField,
@@ -46,7 +49,7 @@ import { PlannerSchedule } from './PlannerSchedule';
 
 type Orientation = 'vertical' | 'horizontal';
 type PlannerView = 'day' | 'week';
-type ToolPanel = 'calendars' | 'tasks' | 'habits' | 'log' | null;
+type ToolPanel = 'calendars' | 'tray' | 'log' | null;
 
 interface PlannerWorkspaceProps {
   initialData: PlannerWeekData;
@@ -79,6 +82,8 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
   const [blockOccurrence, setBlockOccurrence] = useState<PlannerOccurrence | null>(null);
   const [calendarManager, setCalendarManager] = useState(false);
   const [toolPanel, setToolPanel] = useState<ToolPanel>(null);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const moreMenuAnchor = useRef<HTMLButtonElement>(null);
   const [pending, startTransition] = useTransition();
   // Tracks the tray item currently being dragged onto the timeline (Task 20).
   const draggedItem = useRef<{ sourceType: 'task' | 'habit'; sourceId: string; title: string; weeklyQuota?: number } | null>(null);
@@ -133,6 +138,22 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
     };
   }, [initialData.blockHabits, initialData.blocks]);
 
+  // Empty-day cue: a day with no timed (non all-day) occurrences gets a gentle prompt atop the timeline.
+  const selectedDayHasTimed = useMemo(
+    () => initialData.occurrences.some((item) => !item.isAllDay && item.dateKey <= selectedDate && item.endDateKey >= selectedDate),
+    [initialData.occurrences, selectedDate]
+  );
+
+  // Close the ⋯ menu on Escape wherever focus sits (outside click is handled by FloatingLayer).
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setMoreMenuOpen(false); moreMenuAnchor.current?.focus(); }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [moreMenuOpen]);
+
   useEffect(() => {
     if (searchParams.get('orientation') && searchParams.get('view')) return;
     const rememberedOrientation = (window.localStorage.getItem('remy-planner-orientation') as Orientation | null) ?? orientation;
@@ -167,27 +188,36 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
   };
 
   return <div className="mx-auto w-full max-w-[112rem] py-1 sm:py-3">
-    <header className="mb-4 flex flex-col gap-4 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_10px_30px_rgb(48_61_52_/_0.06)] xl:flex-row xl:items-center xl:justify-between">
-      <div>
-        <p className="text-sm font-semibold text-[var(--accent)]">Weekly planner</p>
-        <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">Make space for the whole day</h1>
-        <p className="mt-1 text-sm text-[var(--muted-foreground)]">{view === 'day' ? formatCalendarDateKey(selectedDate, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : <>{formatCalendarDateKey(initialData.startDateKey, { month: 'long', day: 'numeric' })} – {formatCalendarDateKey(initialData.endDateKey, { month: 'long', day: 'numeric', year: 'numeric' })}</>}</p>
+    <header className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 sm:p-4">
+      <h1 className="mr-1 text-2xl font-semibold sm:text-3xl">Planner</h1>
+      <div className="flex items-center gap-0.5">
+        <Button variant="secondary" aria-label={view === 'day' ? 'Previous day' : 'Previous week'} onClick={() => navigate(view === 'day' ? addCalendarDays(selectedDate, -1) : addCalendarDays(initialData.startDateKey, -7))}><ChevronLeftIcon /></Button>
+        <span className="px-1 text-sm font-semibold tabular-nums">{view === 'day' ? formatCalendarDateKey(selectedDate, { weekday: 'short', day: 'numeric', month: 'short' }) : <>{formatCalendarDateKey(initialData.startDateKey, { day: 'numeric', month: 'short' })} – {formatCalendarDateKey(initialData.endDateKey, { day: 'numeric', month: 'short' })}</>}</span>
+        <Button variant="secondary" aria-label={view === 'day' ? 'Next day' : 'Next week'} onClick={() => navigate(view === 'day' ? addCalendarDays(selectedDate, 1) : addCalendarDays(initialData.startDateKey, 7))}><ChevronRightIcon /></Button>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="secondary" aria-label={view === 'day' ? 'Previous day' : 'Previous week'} onClick={() => navigate(view === 'day' ? addCalendarDays(selectedDate, -1) : addCalendarDays(initialData.startDateKey, -7))}><ChevronLeftIcon /> <span className="hidden sm:inline">Previous</span></Button>
-        <Button variant="secondary" onClick={() => navigate(todayKey)}>Today</Button>
-        <Button variant="secondary" aria-label={view === 'day' ? 'Next day' : 'Next week'} onClick={() => navigate(view === 'day' ? addCalendarDays(selectedDate, 1) : addCalendarDays(initialData.startDateKey, 7))}><span className="hidden sm:inline">Next</span> <ChevronRightIcon /></Button>
-        <div className="flex rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-1" aria-label="Planner range">
-          {(['day', 'week'] as const).map((value) => <button key={value} type="button" onClick={() => changeView(value)} aria-pressed={view === value} className={`min-h-11 rounded-lg px-3 text-sm font-semibold capitalize ${view === value ? 'bg-[var(--card)] text-[var(--primary)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{value}</button>)}
-        </div>
-        <div className="flex rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-1" aria-label="Time axis orientation">
-          {(['vertical', 'horizontal'] as const).map((value) => <button key={value} type="button" onClick={() => changeOrientation(value)} aria-pressed={orientation === value} className={`min-h-11 rounded-lg px-3 text-sm font-semibold capitalize ${orientation === value ? 'bg-[var(--card)] text-[var(--primary)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{value}</button>)}
-        </div>
-        <Button onClick={() => setEventEditor({ dateKey: selectedDate, startTime: '09:00', duration: 60 })}><PlusIcon /> Add event</Button>
+      <Button variant="secondary" onClick={() => navigate(todayKey)}>Today</Button>
+      <div className="flex rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-1" aria-label="Planner range">
+        {(['day', 'week'] as const).map((value) => <button key={value} type="button" onClick={() => changeView(value)} aria-pressed={view === value} className={`min-h-11 rounded-lg px-3 text-sm font-semibold capitalize ${view === value ? 'bg-[var(--card)] text-[var(--primary)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{value}</button>)}
       </div>
+      <div className="ml-auto flex items-center gap-2">
+        <button ref={moreMenuAnchor} type="button" aria-label="More planner options" aria-expanded={moreMenuOpen} aria-haspopup="menu" onClick={() => setMoreMenuOpen((open) => !open)} className="flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]"><MoreIcon /></button>
+        <Button onClick={() => setEventEditor({ dateKey: selectedDate, startTime: '09:00', duration: 60 })}><PlusIcon /> <span className="hidden sm:inline">Add event</span><span className="sr-only sm:hidden">Add event</span></Button>
+      </div>
+      <FloatingLayer anchorRef={moreMenuAnchor} open={moreMenuOpen} onDismiss={() => setMoreMenuOpen(false)} align="end" className="z-50 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-[0_12px_30px_rgb(48_61_52_/_0.18)]">
+        <div role="menu" aria-label="More planner options" className="w-64 space-y-2">
+          <div className="px-1">
+            <p className="mb-1 text-xs font-semibold text-[var(--muted-foreground)]">Time axis</p>
+            <div className="flex rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-1" aria-label="Time axis orientation">
+              {(['vertical', 'horizontal'] as const).map((value) => <button key={value} type="button" onClick={() => changeOrientation(value)} aria-pressed={orientation === value} className={`min-h-11 flex-1 rounded-lg px-3 text-sm font-semibold capitalize ${orientation === value ? 'bg-[var(--card)] text-[var(--primary)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{value}</button>)}
+            </div>
+          </div>
+          <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); setToolPanel('calendars'); }} className="flex min-h-11 w-full items-center gap-2 rounded-xl px-2 text-left text-sm font-medium hover:bg-[var(--secondary)]"><CalendarIcon /> Calendars</button>
+          <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); setToolPanel('log'); }} className="flex min-h-11 w-full items-center gap-2 rounded-xl px-2 text-left text-sm font-medium hover:bg-[var(--secondary)]"><LogIcon /> Day log</button>
+        </div>
+      </FloatingLayer>
     </header>
 
-    {reminderCues.length > 0 && <section aria-labelledby="planner-cues-heading" className="mb-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 shadow-[0_8px_20px_rgb(48_61_52_/_0.05)]">
+    {reminderCues.length > 0 && <section aria-labelledby="planner-cues-heading" className="mb-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3">
       <div className="flex flex-wrap items-center gap-2"><BellIcon /><h2 id="planner-cues-heading" className="text-sm font-semibold">Active reminder windows</h2><span className="text-xs text-[var(--muted-foreground)]">Shown until each item ends</span></div>
       <div className="mt-2 flex gap-2 overflow-x-auto pb-1">{reminderCues.map((cue) => <Link key={cue.occurrenceKey} href={cue.href} className="inline-flex min-h-11 min-w-[12rem] items-center justify-between gap-3 rounded-xl bg-[var(--secondary)] px-3 py-2 text-sm"><span className="min-w-0"><span className="block truncate font-semibold">{cue.title}</span><span className="block text-xs text-[var(--muted-foreground)]">{cue.startsAtLabel} · {cue.kind}</span></span><ChevronRightIcon /></Link>)}</div>
     </section>}
@@ -204,11 +234,8 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
       })}
     </nav>
 
-    <div className="mb-3 grid grid-cols-4 gap-2 xl:hidden">
-      <ToolButton label="Calendars" icon={<CalendarIcon />} onClick={() => setToolPanel('calendars')} />
-      <ToolButton label="Tasks" icon={<TaskIcon />} onClick={() => setToolPanel('tasks')} />
-      <ToolButton label="Habits" icon={<RepeatIcon />} onClick={() => setToolPanel('habits')} />
-      <ToolButton label="Day log" icon={<LogIcon />} onClick={() => setToolPanel('log')} />
+    <div className="mb-3 xl:hidden">
+      <button type="button" onClick={() => setToolPanel('tray')} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-semibold text-[var(--foreground)]"><TaskIcon /> Tray</button>
     </div>
 
     <div className="grid min-w-0 gap-4 xl:grid-cols-[17rem_minmax(0,1fr)]">
@@ -216,17 +243,22 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
         <UtilityRail data={initialData} selectedDate={selectedDate} onDateChange={navigate} onManageCalendars={() => setCalendarManager(true)} onSchedule={(sourceType, sourceId, title, weeklyQuota) => setBlockEditor({ sourceType, sourceId, title, weeklyQuota })} onDragItem={(item) => { draggedItem.current = item; }} onOpenLog={() => setToolPanel('log')} />
       </aside>
       <div className={`min-w-0 ${pending ? 'opacity-65' : ''}`} aria-busy={pending}>
+        {!selectedDayHasTimed && <p className="mb-2 text-sm text-[var(--muted-foreground)]">Nothing planned — tap a time to add something</p>}
         <PlannerSchedule dates={dates} selectedDate={selectedDate} todayKey={todayKey} orientation={orientation} occurrences={initialData.occurrences} onSelectDate={navigate} onCreate={(dateKey, startTime, duration) => setEventEditor({ dateKey, startTime, duration })} onOpen={openOccurrence} onDropItem={handleTimelineDrop} onReschedule={handleReschedule} renderHabitControl={(occurrence) => { const habit = habitForBlock(occurrence); return habit ? <HabitBlockControl key={occurrence.occurrenceKey} habit={habit} dateKey={occurrence.dateKey} todayKey={todayKey} onDone={() => router.refresh()} /> : null; }} />
-        <p className="mt-2 text-xs text-[var(--muted-foreground)]">Click or drag an empty time slot to create an event, or drag a task/habit from the tray onto the timeline to schedule it. All actions are also available through the keyboard-friendly event form.</p>
+        <p className="sr-only">Click or drag an empty time slot to create an event, or drag a task or habit from the tray onto the timeline to schedule it. All actions are also available through the keyboard-friendly event form.</p>
       </div>
     </div>
 
     {eventEditor && <EventEditor key={eventEditor.occurrence?.occurrenceKey ?? `${eventEditor.dateKey}:${eventEditor.startTime}`} openState={eventEditor} data={initialData} onClose={() => setEventEditor(null)} onSaved={() => { setEventEditor(null); router.refresh(); }} />}
     {blockEditor && <BlockEditor key={`${blockEditor.sourceType}:${blockEditor.sourceId}:${blockEditor.initialDate ?? selectedDate}:${blockEditor.initialTime ?? ''}`} state={blockEditor} selectedDate={selectedDate} todayKey={todayKey} onClose={() => setBlockEditor(null)} onSaved={() => { setBlockEditor(null); router.refresh(); }} />}
-    {blockOccurrence && <BlockOccurrenceEditor key={blockOccurrence.occurrenceKey} occurrence={blockOccurrence} onClose={() => setBlockOccurrence(null)} onSaved={() => { setBlockOccurrence(null); router.refresh(); }} />}
+    {blockOccurrence && <BlockOccurrenceEditor key={blockOccurrence.occurrenceKey} occurrence={blockOccurrence} data={initialData} todayKey={todayKey} onClose={() => setBlockOccurrence(null)} onSaved={() => { setBlockOccurrence(null); router.refresh(); }} />}
     <CalendarManager isOpen={calendarManager || toolPanel === 'calendars'} calendars={initialData.calendars} onClose={() => { setCalendarManager(false); setToolPanel(null); }} onChanged={() => router.refresh()} />
-    <Modal isOpen={toolPanel === 'tasks'} onClose={() => setToolPanel(null)} title="Tasks"><TaskTray data={initialData} selectedDate={selectedDate} onSchedule={(id, title) => { setToolPanel(null); setBlockEditor({ sourceType: 'task', sourceId: id, title }); }} /></Modal>
-    <Modal isOpen={toolPanel === 'habits'} onClose={() => setToolPanel(null)} title="Due habits"><HabitTray data={initialData} onSchedule={(id, title, weeklyQuota) => { setToolPanel(null); setBlockEditor({ sourceType: 'habit', sourceId: id, title, weeklyQuota }); }} /></Modal>
+    <Modal isOpen={toolPanel === 'tray'} onClose={() => setToolPanel(null)} title="Tray" size="lg">
+      <div className="space-y-5">
+        <section aria-label="Tasks"><h3 className="text-sm font-semibold">Tasks</h3><TaskTray data={initialData} selectedDate={selectedDate} onSchedule={(id, title) => { setToolPanel(null); setBlockEditor({ sourceType: 'task', sourceId: id, title }); }} /></section>
+        <section aria-label="Due habits"><h3 className="text-sm font-semibold">Due habits</h3><HabitTray data={initialData} onSchedule={(id, title, weeklyQuota) => { setToolPanel(null); setBlockEditor({ sourceType: 'habit', sourceId: id, title, weeklyQuota }); }} /></section>
+      </div>
+    </Modal>
     <Modal isOpen={toolPanel === 'log'} onClose={() => setToolPanel(null)} title="Daily log" size="lg"><DailyLogPanel key={`${selectedDate}:${initialData.dayLog?.updated_at ?? 'new'}`} data={initialData} onChanged={() => router.refresh()} /></Modal>
   </div>;
 }
@@ -278,10 +310,6 @@ function HabitBlockControl({ habit, dateKey, todayKey, onDone }: { habit: Habit;
 }
 
 
-function ToolButton({ label, icon, onClick }: { label: string; icon: React.ReactNode; onClick: () => void }) {
-  return <button type="button" onClick={onClick} className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-1 text-xs font-semibold text-[var(--foreground)]">{icon}{label}</button>;
-}
-
 type DragItem = { sourceType: 'task' | 'habit'; sourceId: string; title: string; weeklyQuota?: number };
 
 function UtilityRail({ data, selectedDate, onDateChange, onManageCalendars, onSchedule, onDragItem, onOpenLog }: { data: PlannerWeekData; selectedDate: string; onDateChange: (date: string) => void; onManageCalendars: () => void; onSchedule: (type: 'task' | 'habit', id: string, title: string, weeklyQuota?: number) => void; onDragItem?: (item: DragItem) => void; onOpenLog: () => void }) {
@@ -299,7 +327,7 @@ function UtilityRail({ data, selectedDate, onDateChange, onManageCalendars, onSc
 }
 
 function RailCard({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
-  return <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_8px_20px_rgb(48_61_52_/_0.05)]"><div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">{title}</h2>{action}</div>{children}</section>;
+  return <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_8px_20px_rgb(48_61_52_/_0.05)]"><div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold">{title}</p>{action}</div>{children}</section>;
 }
 
 function CalendarVisibility({ calendar }: { calendar: PlannerCalendar }) {
@@ -402,33 +430,59 @@ function EventEditor({ openState, data, onClose, onSaved }: { openState: { occur
   </Modal>;
 }
 
-function BlockEditor({ state, selectedDate, todayKey, onClose, onSaved }: { state: { sourceType: 'task' | 'habit'; sourceId: string; title: string; weeklyQuota?: number; initialDate?: string; initialTime?: string }; selectedDate: string; todayKey: string; onClose: () => void; onSaved: () => void }) {
-  const [date, setDate] = useState(state.initialDate ?? selectedDate); const [time, setTime] = useState(state.initialTime ?? '09:00'); const [duration, setDuration] = useState(30); const [reminders, setReminders] = useState<number[]>([]); const [weekdays, setWeekdays] = useState<number[]>([]); const [error, setError] = useState<string | null>(null); const [pending, startTransition] = useTransition();
-  return <Modal isOpen onClose={onClose} title={state.sourceType === 'habit' ? 'Plan habit time' : 'Schedule work session'}><div className="space-y-4"><p className="font-semibold">{state.title}</p><div className="grid gap-3 sm:grid-cols-2"><Field label="Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="planner-input" /><div className="mt-2"><DateChips todayKey={todayKey} value={date} onSelect={setDate} /></div></Field><Field label="Start time"><input type="time" step={900} value={time} onChange={(e) => setTime(e.target.value)} className="planner-input" /></Field></div><Field label="Duration (minutes)"><input type="number" min={15} max={1440} step={15} value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="planner-input" /></Field>{state.weeklyQuota && <fieldset><legend className="text-sm font-semibold">Choose {state.weeklyQuota} preferred weekday{state.weeklyQuota === 1 ? '' : 's'}</legend><div className="mt-2 grid grid-cols-7 gap-1">{['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((label, index) => <label key={index} className={`flex min-h-11 items-center justify-center rounded-lg border text-xs font-semibold ${weekdays.includes(index) ? 'border-[var(--primary)] bg-[var(--primary-soft)]' : 'border-[var(--border)]'}`}><input type="checkbox" className="sr-only" checked={weekdays.includes(index)} onChange={() => setWeekdays((items) => items.includes(index) ? items.filter((item) => item !== index) : [...items, index])} />{label}</label>)}</div><p className="mt-2 text-xs text-[var(--muted-foreground)]">The number of selected days must match this habit’s weekly quota.</p></fieldset>}<fieldset><legend className="text-sm font-semibold">Reminders</legend><div className="mt-2 flex flex-wrap gap-2">{[[0, 'At start'], [10, '10 min'], [30, '30 min'], [60, '1 hour'], [1440, '1 day']].map(([offset, label]) => <label key={offset} className="flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-xs"><input type="checkbox" checked={reminders.includes(Number(offset))} onChange={() => setReminders((items) => items.includes(Number(offset)) ? items.filter((item) => item !== Number(offset)) : [...items, Number(offset)])} />{label}</label>)}</div></fieldset>{error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}</div><ModalFooter><Button variant="secondary" onClick={onClose}>Cancel</Button><Button isLoading={pending} onClick={() => startTransition(async () => { const input: PlannerBlockInput = { sourceType: state.sourceType, sourceId: state.sourceId, startDate: date, startTime: time, durationMinutes: duration, reminderOffsets: reminders, quotaWeekdays: weekdays }; const result = await createPlannerBlock(input); if (result.error) setError(result.error); else onSaved(); })}>Add to planner</Button></ModalFooter></Modal>;
+type BlockEditorState = { sourceType: 'task' | 'habit'; sourceId: string; title: string; weeklyQuota?: number; initialDate?: string; initialTime?: string };
+const REMINDER_CHOICES: Array<[number, string]> = [[0, 'At start'], [10, '10 min'], [30, '30 min'], [60, '1 hour'], [1440, '1 day']];
+
+/** Opens an already-planned habit/task block in the full scheduling form (same fields as scheduling a new one). */
+function BlockOccurrenceEditor({ occurrence, data, todayKey, onClose, onSaved }: { occurrence: PlannerOccurrence; data: PlannerWeekData; todayKey: string; onClose: () => void; onSaved: () => void }) {
+  const block = data.blocks.find((item) => item.id === occurrence.sourceId);
+  const habit = block?.habit_id ? data.blockHabits.find((item) => item.id === block.habit_id) : undefined;
+  const weeklyQuota = habit?.schedule_type === 'times_per_week' ? Math.max(1, Math.floor((habit.schedule_config as { times?: number }).times ?? 1)) : undefined;
+  const state: BlockEditorState = { sourceType: occurrence.kind === 'task' ? 'task' : 'habit', sourceId: block?.task_id ?? block?.habit_id ?? '', title: occurrence.title, weeklyQuota, initialDate: occurrence.dateKey, initialTime: (occurrence.startTime ?? '09:00').slice(0, 5) };
+  return <BlockEditor state={state} selectedDate={occurrence.dateKey} todayKey={todayKey} occurrence={occurrence} block={block} onClose={onClose} onSaved={onSaved} />;
 }
 
-function BlockOccurrenceEditor({ occurrence, onClose, onSaved }: { occurrence: PlannerOccurrence; onClose: () => void; onSaved: () => void }) {
-  const originalDate = occurrence.occurrenceKey.split(':').at(-1) ?? occurrence.dateKey;
-  const [date, setDate] = useState(occurrence.dateKey);
-  const [time, setTime] = useState((occurrence.startTime ?? '09:00').slice(0, 5));
-  const [duration, setDuration] = useState(occurrence.durationMinutes ?? 30);
+function BlockEditor({ state, selectedDate, todayKey, occurrence, block, onClose, onSaved }: { state: BlockEditorState; selectedDate: string; todayKey: string; occurrence?: PlannerOccurrence; block?: PlannerBlock; onClose: () => void; onSaved: () => void }) {
+  const editing = Boolean(occurrence && block);
+  const originalDate = occurrence ? occurrence.occurrenceKey.split(':').at(-1) ?? occurrence.dateKey : '';
+  const [date, setDate] = useState(state.initialDate ?? selectedDate);
+  const [time, setTime] = useState(state.initialTime ?? '09:00');
+  const [duration, setDuration] = useState(occurrence?.durationMinutes ?? block?.duration_minutes ?? 30);
+  const [reminders, setReminders] = useState<number[]>(block?.reminder_offsets ?? []);
+  const [weekdays, setWeekdays] = useState<number[]>(block?.quota_weekdays ?? []);
+  const [scope, setScope] = useState<BlockEditScope>('occurrence');
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const save = () => startTransition(async () => {
-    const result = await setPlannerBlockException(occurrence.sourceId, originalDate, { movedDate: date === originalDate ? null : date, startTime: time, durationMinutes: duration });
-    if (result.error) setError(result.error); else onSaved();
+  const isHabit = state.sourceType === 'habit';
+  // A one-time change only moves/resizes this occurrence; reminders and preferred days belong to the whole schedule.
+  const seriesFieldsLocked = editing && isHabit && scope === 'occurrence';
+  const dateLocked = editing && isHabit && scope === 'series';
+  const run = (action: () => Promise<{ error: string | null }>) => startTransition(async () => { setError(null); const result = await action(); if (result.error) setError(result.error); else onSaved(); });
+  const save = () => run(async () => {
+    const plan = planBlockSave({ type: state.sourceType, id: state.sourceId }, { date, time, duration, reminders, weekdays }, editing ? { block: block!, originalDate, scope } : undefined);
+    if (plan.action === 'create') return createPlannerBlock(plan.input);
+    if (plan.action === 'update') return updatePlannerBlock(plan.id, plan.input);
+    return setPlannerBlockException(plan.id, plan.originalDate, plan.input);
   });
-  const remove = () => startTransition(async () => {
-    const result = occurrence.kind === 'habit'
-      ? await setPlannerBlockException(occurrence.sourceId, originalDate, { skipped: true })
-      : await deletePlannerBlock(occurrence.sourceId);
-    if (result.error) setError(result.error); else onSaved();
-  });
-  const removeSchedule = () => startTransition(async () => {
-    const result = await deletePlannerBlock(occurrence.sourceId);
-    if (result.error) setError(result.error); else onSaved();
-  });
-  return <Modal isOpen onClose={onClose} title={occurrence.kind === 'task' ? 'Edit work session' : 'Edit habit block'}><div className="space-y-4"><p className="font-semibold">{occurrence.title}</p><div className="grid gap-3 sm:grid-cols-2"><Field label="Date"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="planner-input" /></Field><Field label="Start time"><input type="time" step={900} value={time} onChange={(event) => setTime(event.target.value)} className="planner-input" /></Field></div><Field label="Duration (minutes)"><input type="number" min={15} max={1440} step={15} value={duration} onChange={(event) => setDuration(Number(event.target.value))} className="planner-input" /></Field>{error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}{occurrence.kind === 'task' && <p className="text-xs text-[var(--muted-foreground)]">Moving or removing this session never changes the task’s due date or completion.</p>}</div><ModalFooter className="flex-wrap"><Button variant="danger" disabled={pending} onClick={remove}>{occurrence.kind === 'habit' ? 'Skip this time' : 'Remove session'}</Button>{occurrence.kind === 'habit' && <Button variant="ghost" disabled={pending} onClick={removeSchedule}>Remove schedule</Button>}<span className="flex-1"/><Button variant="secondary" onClick={onClose}>Cancel</Button><Button isLoading={pending} onClick={save}>Save occurrence</Button></ModalFooter></Modal>;
+  const skipOrRemove = () => run(() => isHabit ? setPlannerBlockException(block!.id, originalDate, { skipped: true }) : deletePlannerBlock(block!.id));
+  const removeSchedule = () => run(() => deletePlannerBlock(block!.id));
+  const title = editing ? (isHabit ? 'Edit habit block' : 'Edit work session') : (isHabit ? 'Plan habit time' : 'Schedule work session');
+  return <Modal isOpen onClose={onClose} title={title}><div className="space-y-4">
+    <p className="font-semibold">{state.title}</p>
+    {editing && isHabit && <fieldset><legend className="text-sm font-semibold">Apply changes to</legend><div className="mt-2 grid grid-cols-2 gap-2">{([['occurrence', 'This time only'], ['series', 'All future times']] as const).map(([value, label]) => <label key={value} className={`flex min-h-11 cursor-pointer items-center justify-center rounded-lg border px-3 text-sm font-medium ${scope === value ? 'border-[var(--primary)] bg-[var(--primary-soft)]' : 'border-[var(--border)]'}`}><input type="radio" name="block-scope" className="sr-only" checked={scope === value} onChange={() => setScope(value)} />{label}</label>)}</div></fieldset>}
+    <div className="grid gap-3 sm:grid-cols-2"><Field label="Date"><input type="date" value={date} disabled={dateLocked} onChange={(e) => setDate(e.target.value)} className="planner-input disabled:opacity-60" />{!dateLocked && <div className="mt-2"><DateChips todayKey={todayKey} value={date} onSelect={setDate} /></div>}{dateLocked && <p className="mt-1 text-xs text-[var(--muted-foreground)]">Every time follows the habit’s schedule.</p>}</Field><Field label="Start time"><input type="time" step={900} value={time} onChange={(e) => setTime(e.target.value)} className="planner-input" /></Field></div>
+    <Field label="Duration (minutes)"><input type="number" min={15} max={1440} step={15} value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="planner-input" /></Field>
+    {state.weeklyQuota && <fieldset disabled={seriesFieldsLocked} className="disabled:opacity-60"><legend className="text-sm font-semibold">Choose {state.weeklyQuota} preferred weekday{state.weeklyQuota === 1 ? '' : 's'}</legend><div className="mt-2 grid grid-cols-7 gap-1">{['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((label, index) => <label key={index} className={`flex min-h-11 items-center justify-center rounded-lg border text-xs font-semibold ${weekdays.includes(index) ? 'border-[var(--primary)] bg-[var(--primary-soft)]' : 'border-[var(--border)]'}`}><input type="checkbox" className="sr-only" checked={weekdays.includes(index)} onChange={() => setWeekdays((items) => items.includes(index) ? items.filter((item) => item !== index) : [...items, index])} />{label}</label>)}</div><p className="mt-2 text-xs text-[var(--muted-foreground)]">The number of selected days must match this habit’s weekly quota.</p></fieldset>}
+    <fieldset disabled={seriesFieldsLocked} className="disabled:opacity-60"><legend className="text-sm font-semibold">Reminders</legend><div className="mt-2 flex flex-wrap gap-2">{REMINDER_CHOICES.map(([offset, label]) => <label key={offset} className="flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-xs"><input type="checkbox" checked={reminders.includes(offset)} onChange={() => setReminders((items) => items.includes(offset) ? items.filter((item) => item !== offset) : [...items, offset])} />{label}</label>)}</div></fieldset>
+    {seriesFieldsLocked && <p className="text-xs text-[var(--muted-foreground)]">Reminders{state.weeklyQuota ? ' and preferred days' : ''} apply to every time. Choose “All future times” to change them.</p>}
+    {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
+    {editing && !isHabit && <p className="text-xs text-[var(--muted-foreground)]">Moving or removing this session never changes the task’s due date or completion.</p>}
+  </div><ModalFooter className="flex-wrap">
+    {editing && <Button variant="danger" disabled={pending} onClick={skipOrRemove}>{isHabit ? 'Skip this time' : 'Remove session'}</Button>}
+    {editing && isHabit && <Button variant="ghost" disabled={pending} onClick={removeSchedule}>Remove schedule</Button>}
+    <span className="flex-1"/><Button variant="secondary" onClick={onClose}>Cancel</Button>
+    <Button isLoading={pending} onClick={save}>{editing ? 'Save changes' : 'Add to planner'}</Button>
+  </ModalFooter></Modal>;
 }
 
 function CalendarManager({ isOpen, calendars, onClose, onChanged }: { isOpen: boolean; calendars: PlannerCalendar[]; onClose: () => void; onChanged: () => void }) {
@@ -530,6 +584,5 @@ function LockIcon() { return <svg className="inline h-4 w-4 shrink-0" viewBox="0
 function WarningIcon() { return <svg className="mr-1 inline h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 4.4 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 4.4a2 2 0 0 0-3.4 0Z" strokeWidth="2" strokeLinecap="round"/></svg>; }
 function CalendarIcon() { return <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" strokeWidth="2"/><path d="M8 3v4m8-4v4M3 10h18" strokeWidth="2"/></svg>; }
 function TaskIcon() { return <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m5 12 3 3 6-7M13 6h6v14H5v-3" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>; }
-function RepeatIcon() { return <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 0 1-3 3H3" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>; }
 function LogIcon() { return <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M5 3h14v18H5zM8 8h8m-8 4h8m-8 4h5" strokeWidth="2" strokeLinecap="round"/></svg>; }
 function BellIcon() { return <svg className="h-4 w-4 text-[var(--accent)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>; }

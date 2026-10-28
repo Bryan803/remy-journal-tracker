@@ -18,6 +18,8 @@ interface InputHabitProps {
   dateKey: string;
   userId: string;
   onUpdate?: (completion?: HabitCompletion) => void;
+  /** Flat row (Home / day list): no bordered card; done rows get a soft wash. */
+  flat?: boolean;
 }
 
 export function InputHabit({
@@ -26,6 +28,7 @@ export function InputHabit({
   dateKey,
   userId,
   onUpdate,
+  flat = false,
 }: InputHabitProps) {
   const [isPending, startTransition] = useTransition();
   const [isExpanded, setIsExpanded] = useState(false);
@@ -107,10 +110,14 @@ export function InputHabit({
   return (
     <div
       data-testid={`habit-input-${habit.id}`}
-      className={`rounded-2xl border p-4 transition-all ${
-        isCompleted
-          ? 'border-[#a8cbb3] bg-[#edf6ee] dark:border-[#4d765c] dark:bg-[#263d2d]'
-          : 'border-[var(--border)] bg-[var(--card)]'
+      className={`transition-all ${
+        flat
+          ? `rounded-2xl p-2 ${isCompleted ? 'bg-[var(--done-soft)]' : ''}`
+          : `rounded-2xl border p-4 ${
+              isCompleted
+                ? 'border-[var(--done-border)] bg-[var(--done-soft)]'
+                : 'border-[var(--border)] bg-[var(--card)]'
+            }`
       } ${isPending ? 'opacity-70' : ''}`}
     >
       {/* Centered title + add button. */}
@@ -126,7 +133,7 @@ export function InputHabit({
             {habit.name}
           </span>
           {isCompleted && (
-            <CheckCircleIcon className="h-5 w-5 shrink-0 text-[#4f8a65] dark:text-[#9bc7a9]" />
+            <CheckCircleIcon className="h-5 w-5 shrink-0 text-[var(--success)]" />
           )}
         </div>
         <button
@@ -134,7 +141,7 @@ export function InputHabit({
           onClick={() => setIsExpanded((value) => !value)}
           aria-expanded={isExpanded}
           aria-label={isExpanded ? `Hide entry for ${habit.name}` : `Add entry for ${habit.name}`}
-          className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-[#e3eee5] text-[#477760] transition-colors hover:bg-[#d4e7d8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] dark:bg-[#314a3a] dark:text-[#b8d8c1] dark:hover:bg-[#3c5c48]"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-[var(--primary-soft)] text-[var(--primary)] transition-colors hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
         >
           <PlusIcon className={`h-6 w-6 transition-transform ${isExpanded ? 'rotate-45' : ''}`} />
         </button>
@@ -163,7 +170,7 @@ export function InputHabit({
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             placeholder={habit.description ?? 'Enter your response...'}
-            className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:border-transparent focus:ring-2 focus:ring-[#8fb2a0]"
+            className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:border-transparent focus:ring-2 focus:ring-[var(--ring)]"
             rows={3}
           />
 
@@ -178,7 +185,7 @@ export function InputHabit({
               />
               <button
                 onClick={handleRemoveImage}
-                className="absolute top-2 right-2 p-1 bg-red-500 text-white rounded-full hover:bg-red-600 transition-colors"
+                className="absolute right-2 top-2 rounded-full bg-[var(--danger)] p-1 text-[var(--primary-foreground)] transition-opacity hover:opacity-90"
                 aria-label="Remove image"
               >
                 <svg
@@ -210,7 +217,7 @@ export function InputHabit({
             <button
               onClick={() => fileInputRef.current?.click()}
               disabled={isUploading}
-              className="flex items-center gap-2 rounded-xl bg-[var(--secondary)] px-3 py-2 text-sm text-[var(--secondary-foreground)] transition-colors hover:bg-[#ded8cb] disabled:opacity-50 dark:hover:bg-[#445047]"
+              className="flex items-center gap-2 rounded-xl bg-[var(--secondary)] px-3 py-2 text-sm text-[var(--secondary-foreground)] transition-colors hover:brightness-95 disabled:opacity-50"
             >
               <CameraIcon className="w-5 h-5" />
               {isUploading ? 'Uploading...' : 'Add Image'}

@@ -3,7 +3,8 @@ import { StatisticsDashboard } from '@/components/stats/StatisticsDashboard';
 import { createClient } from '@/lib/supabase/server';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 import { dateKeyFromDate } from '@/lib/calendar-date';
-import { buildStatisticsAnalyticsModel, previousPeriodRange, type StatisticsHabit } from '@/lib/stats';
+import { buildStatisticsAnalyticsModel, filterHabitsForScope, previousPeriodRange, type StatisticsHabit } from '@/lib/stats';
+import { completionsByHour } from '@/lib/stats/by-hour';
 import { resolveStatisticsFilters, validateStatisticsScope } from '@/lib/stats/filters';
 import { applyDayTaskStatesAsOf } from '@/lib/day-tasks/state';
 import { getTaskAssignmentDateAsOf } from '@/lib/daily-progress';
@@ -84,7 +85,16 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
     timeZone,
   } : null;
 
-  return <StatisticsDashboard model={model} habits={habits} categories={categories} privacyLocked={!includePrivate} habitEntryLog={habitEntryLog} todayDateKey={endDateKey} failureThreshold={profile?.calendar_failure_threshold ?? 65} />;
+  const scopedHabitIds = new Set(filterHabitsForScope(habits, scope).map((habit) => habit.id));
+  const completionsInRange = ((completionsResult.data ?? []) as HabitCompletion[]).filter(
+    (completion) =>
+      scopedHabitIds.has(completion.habit_id) &&
+      completion.completed_date >= requestedFilters.range.startDateKey &&
+      completion.completed_date <= requestedFilters.range.endDateKey
+  );
+  const hourly = completionsByHour(completionsInRange, timeZone);
+
+  return <StatisticsDashboard model={model} habits={habits} categories={categories} privacyLocked={!includePrivate} habitEntryLog={habitEntryLog} todayDateKey={endDateKey} failureThreshold={profile?.calendar_failure_threshold ?? 65} completionsByHour={hourly} />;
 }
 
 function uniqueCategories(habits: readonly StatisticsHabit[]) {
