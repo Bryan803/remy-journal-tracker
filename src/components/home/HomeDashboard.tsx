@@ -7,6 +7,7 @@ import { HabitCalendar } from '@/components/calendar';
 import { TodayHabitList } from '@/components/habits';
 import { Card } from '@/components/ui';
 import { DayTaskList } from '@/components/day-tasks';
+import { ReminderCueStrip } from '@/components/planner/ReminderCueStrip';
 import { getHabitsDueOnDate } from '@/lib/habits/scheduling';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
 import { formatCalendarDateKey } from '@/lib/calendar-date';
@@ -97,7 +98,7 @@ export function HomeDashboard({
 
   const reminderCards = (reminders.length > 0 || plannerCues.length > 0) ? (
     <>
-      {plannerCues.length > 0 && <PlannerCuesCard cues={plannerCues} activeDate={activeDate} />}
+      {plannerCues.length > 0 && <ReminderCueStrip cues={plannerCues} openHref={`/planner?date=${activeDate}&orientation=vertical`} headingId="home-reminder-cues-heading" />}
       {reminders.length > 0 && <RemindersCard reminders={reminders} />}
     </>
   ) : null;
@@ -173,7 +174,7 @@ export function HomeDashboard({
   );
 
   const carryoverCard = carryoverTasks.length > 0 ? (
-    <Card padding="lg"><DayTaskList key={`carryover:${activeDate}`} initialTasks={carryoverTasks} date={activeDate} todayKey={todayKey} heading="From earlier days" eyebrow="Carryover" showAdd={false} showAssignment onTasksChange={(tasks) => { setCarryoverTasks(tasks); setCalendarRefreshKey((value) => value + 1); }} /></Card>
+    <Card padding="lg"><DayTaskList key={`carryover:${activeDate}`} initialTasks={carryoverTasks} date={activeDate} todayKey={todayKey} heading="From earlier days" showAdd={false} showAssignment onTasksChange={(tasks) => { setCarryoverTasks(tasks); setCalendarRefreshKey((value) => value + 1); }} /></Card>
   ) : null;
 
   const slimEmptyRight = !reminderCards && dueToday.length === 0 ? (
@@ -239,10 +240,6 @@ function RemindersCard({ reminders }: { reminders: Note[] }) {
   return <Card padding="lg"><p className="text-sm font-medium text-[var(--warning)]">Reminders</p><h2 className="mt-1 text-xl font-semibold">Keep in mind</h2><div className="mt-4 space-y-3">{reminders.slice(0, 5).map((reminder) => <Link key={reminder.id} href="/notes" className="block rounded-xl bg-[var(--secondary)] p-3"><p className="font-medium">{reminder.title}</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">{reminder.reminder_at && format(new Date(reminder.reminder_at), 'd MMMM yyyy, HH:mm')}</p></Link>)}</div></Card>;
 }
 
-function PlannerCuesCard({ cues, activeDate }: { cues: PlannerReminderCue[]; activeDate: string }) {
-  return <section aria-labelledby="planner-reminders-heading" className="rounded-2xl border border-[var(--warning-soft)] bg-[var(--warning-soft)] p-4 text-[var(--card-foreground)]"><div className="flex items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--warning)]">Reminder window</p><h2 id="planner-reminders-heading" className="mt-1 text-sm font-semibold">Coming up in your planner</h2></div><Link href={`/planner?date=${activeDate}&orientation=vertical`} className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--primary)]">Open planner <span aria-hidden="true">→</span></Link></div><div className="mt-3 flex gap-2 overflow-x-auto pb-1">{cues.map((cue) => <Link key={cue.occurrenceKey} href={cue.href} className="flex min-w-[13rem] items-start gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-[var(--card-foreground)]"><BellCueIcon /><span><span className="block text-sm font-semibold">{cue.title}</span><span className="mt-1 block text-xs text-[var(--muted-foreground)]">{cue.startsAtLabel} · {cue.kind}</span></span></Link>)}</div></section>;
-}
-
 function PencilIcon({ className }: { className?: string }) {
   return (
     <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -254,8 +251,4 @@ function PencilIcon({ className }: { className?: string }) {
       />
     </svg>
   );
-}
-
-function BellCueIcon() {
-  return <svg className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 0 0-12 0v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0a3 3 0 0 1-6 0" /></svg>;
 }

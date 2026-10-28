@@ -26,7 +26,7 @@ export function ThemeToggle() {
         aria-hidden="true"
       >
         {THEMES.map(({ value }) => (
-          <div key={value} className="h-9 w-9" />
+          <div key={value} className="h-11 w-11" />
         ))}
       </div>
     );
@@ -49,7 +49,7 @@ export function ThemeToggle() {
             aria-label={label}
             title={label}
             onClick={() => setTheme(value)}
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
               selected
                 ? 'bg-[var(--card)] text-[var(--foreground)] shadow-sm'
                 : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'

@@ -111,7 +111,7 @@ export function CalendarIntegrationManager({
 
   return <section aria-labelledby="calendar-connections-heading" className="space-y-4">
     <div>
-      <p className="text-sm font-semibold text-[var(--accent)]">External calendars</p>
+      <h2 className="text-base font-semibold">External calendars</h2>
       <h2 id="calendar-connections-heading" className="mt-1 text-2xl font-semibold">Connected accounts</h2>
       <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted-foreground)]">External events are pulled into Planner as read-only items. re;my never changes or deletes events in Google or Microsoft.</p>
     </div>

@@ -114,7 +114,7 @@ function ToastItem({ toast, onClose }: ToastItemProps) {
       <p className="flex-1 text-sm font-medium">{toast.message}</p>
       <button
         onClick={onClose}
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-[color:color-mix(in_srgb,currentColor_12%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
         aria-label="Dismiss"
       >
         <CloseIcon className="w-4 h-4" />

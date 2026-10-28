@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { addDays, format, parseISO, subDays } from 'date-fns';
+import { buttonClass } from '@/components/ui';
 
 interface JournalDateNavigationProps {
   date: string;
@@ -26,17 +27,14 @@ export function JournalDateNavigation({
     <div className="flex items-center gap-2">
       <Link
         href={routeFor(prevDate)}
-        className="p-2 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors"
+        className={buttonClass('ghost', 'icon')}
         aria-label="Previous day"
       >
         <ChevronLeftIcon className="w-5 h-5" />
       </Link>
 
       {today && !isToday && (
-        <Link
-          href={routeFor(today)}
-          className="px-3 py-1.5 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors"
-        >
+        <Link href={routeFor(today)} className={buttonClass('ghost', 'sm')}>
           Today
         </Link>
       )}
@@ -44,7 +42,7 @@ export function JournalDateNavigation({
       {!isFuture && (
         <Link
           href={routeFor(nextDate)}
-          className="p-2 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors"
+          className={buttonClass('ghost', 'icon')}
           aria-label="Next day"
         >
           <ChevronRightIcon className="w-5 h-5" />

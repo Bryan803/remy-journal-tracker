@@ -3,7 +3,7 @@
 import { ButtonHTMLAttributes, forwardRef } from 'react';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
-export type ButtonSize = 'sm' | 'md' | 'lg';
+export type ButtonSize = 'sm' | 'md' | 'lg' | 'icon';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
@@ -28,7 +28,28 @@ const sizeStyles: Record<ButtonSize, string> = {
   sm: 'min-h-11 px-3 py-2 text-sm',
   md: 'min-h-11 px-4 py-2 text-sm',
   lg: 'min-h-12 px-6 py-3 text-base',
+  icon: 'h-11 w-11 p-0 text-sm',
 };
+
+const baseClass = `
+  inline-flex items-center justify-center gap-2
+  font-medium rounded-xl
+  shadow-sm transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:shadow-md active:translate-y-0 active:scale-[0.98] active:shadow-sm
+  focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-[var(--background)]
+  disabled:opacity-50 disabled:cursor-not-allowed
+`;
+
+/**
+ * buttonClass — the Button's visual classes without the <button> element, so a `<Link>` or `<a>`
+ * can look identical to a Button (plan rule 1). Ghost size="icon" needs an explicit aria-label.
+ */
+export function buttonClass(
+  variant: ButtonVariant = 'primary',
+  size: ButtonSize = 'md',
+  { fullWidth = false, className = '' }: { fullWidth?: boolean; className?: string } = {}
+): string {
+  return `${baseClass} ${variantStyles[variant]} ${sizeStyles[size]} ${fullWidth ? 'w-full' : ''} ${className}`;
+}
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   (
@@ -48,17 +69,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       <button
         ref={ref}
         disabled={disabled || isLoading}
-        className={`
-          inline-flex items-center justify-center gap-2
-          font-medium rounded-xl
-          shadow-sm transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:scale-[0.98] active:shadow-sm
-          focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-[var(--background)]
-          disabled:opacity-50 disabled:cursor-not-allowed
-          ${variantStyles[variant]}
-          ${sizeStyles[size]}
-          ${fullWidth ? 'w-full' : ''}
-          ${className}
-        `}
+        className={buttonClass(variant, size, { fullWidth, className })}
         {...props}
       >
         {isLoading && <Spinner className="w-4 h-4" />}

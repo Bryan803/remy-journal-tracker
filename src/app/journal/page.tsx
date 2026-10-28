@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { JournalList, TodayJournalLink } from '@/components/journal';
+import { buttonClass } from '@/components/ui';
 import type { JournalListItem } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
@@ -24,17 +25,14 @@ export default async function JournalPage() {
     <div className="mx-auto max-w-5xl px-1 py-3 sm:px-2 sm:py-6">
       <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-sm font-medium text-[#92764c]">Your quiet corner</p>
-          <h1 className="mt-1 text-3xl font-semibold text-[var(--foreground)]">
+          <h1 className="text-3xl font-semibold text-[var(--foreground)]">
             Journal
           </h1>
           <p className="mt-2 text-sm text-[var(--muted-foreground)]">
             Small moments, held onto a little longer.
           </p>
         </div>
-        <TodayJournalLink
-          className="inline-flex w-fit items-center gap-2 rounded-xl bg-[#356859] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:-translate-y-0.5 hover:bg-[#294f43] dark:bg-[#78a897] dark:hover:bg-[#629181]"
-        >
+        <TodayJournalLink className={buttonClass('primary', 'md')}>
           <PlusIcon className="w-5 h-5" />
           <span className="hidden sm:inline">Write today</span>
           <span className="sm:hidden">New</span>

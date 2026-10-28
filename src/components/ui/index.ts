@@ -1,4 +1,4 @@
-export { Button } from './Button';
+export { Button, buttonClass } from './Button';
 export type { ButtonVariant, ButtonSize } from './Button';
 
 export { Card, CardHeader, CardTitle, CardContent } from './Card';

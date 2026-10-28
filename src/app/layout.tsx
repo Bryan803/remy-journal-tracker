@@ -38,7 +38,13 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#356859',
+  // Match the browser chrome to the app surface. next-themes is class-based, so this keys off the
+  // OS scheme (the closest signal available at the document level): paper in light, charcoal in dark
+  // (which also covers the peach-blossom dark surface).
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#f6f3ed' },
+    { media: '(prefers-color-scheme: dark)', color: '#171b18' },
+  ],
 };
 
 export default function RootLayout({

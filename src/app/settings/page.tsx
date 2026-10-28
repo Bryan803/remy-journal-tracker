@@ -33,8 +33,7 @@ export default async function SettingsPage() {
   return (
     <div className="mx-auto max-w-3xl px-1 py-3 sm:px-2 sm:py-6">
       <div className="mb-8">
-        <p className="text-sm font-medium text-[var(--accent)]">Make it yours</p>
-        <h1 className="mt-1 text-3xl font-semibold text-[var(--foreground)]">
+        <h1 className="text-3xl font-semibold text-[var(--foreground)]">
           Settings
         </h1>
         <p className="mt-2 text-sm text-[var(--muted-foreground)]">
@@ -128,7 +127,7 @@ function SettingsLink({
           </p>
         </div>
       </div>
-      <ChevronIcon className="h-5 w-5 shrink-0 text-[#99aa9d] transition-transform group-hover:translate-x-0.5" />
+      <ChevronIcon className="h-5 w-5 shrink-0 text-[var(--muted-foreground)] transition-transform group-hover:translate-x-0.5" />
     </Link>
   );
 }
@@ -141,10 +140,10 @@ function IconBubble({
   children: React.ReactNode;
 }) {
   const tones = {
-    sand: 'bg-[#eee4d5] text-[#8b6841] dark:bg-[#514332] dark:text-[#e7c890]',
-    sage: 'bg-[#e3eee5] text-[#477760] dark:bg-[#314a3a] dark:text-[#b8d8c1]',
-    blue: 'bg-[#e2eaed] text-[#52717a] dark:bg-[#33454c] dark:text-[#bcd3d8]',
-    stone: 'bg-[#ece8de] text-[#6e7169] dark:bg-[#3c443d] dark:text-[#c6d0c6]',
+    sand: 'bg-[var(--warning-soft)] text-[var(--warning)]',
+    sage: 'bg-[var(--primary-soft)] text-[var(--primary-text)]',
+    blue: 'bg-[var(--secondary)] text-[var(--secondary-foreground)]',
+    stone: 'bg-[var(--muted)] text-[var(--muted-foreground)]',
   };
 
   return (

@@ -33,14 +33,13 @@ export function CalendarThresholdSetting({
     <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)]">
       <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
         <div className="max-w-xl">
-          <p className="text-sm font-medium text-[var(--accent)]">Calendar</p>
-          <div className="mt-1 flex items-baseline gap-3">
+          <div className="flex items-baseline gap-3">
             <h2 className="font-semibold text-[var(--card-foreground)]">
-              Failure threshold
+              Calendar failure threshold
             </h2>
             <output
               htmlFor="calendar-failure-threshold"
-              className="rounded-full bg-[#f1d89e] px-2.5 py-1 text-sm font-semibold tabular-nums text-[#705722] dark:bg-[#806d42] dark:text-[#fff8e7]"
+              className="rounded-full bg-[var(--warning-soft)] px-2.5 py-1 text-sm font-semibold tabular-nums text-[var(--warning)]"
             >
               {threshold}%
             </output>

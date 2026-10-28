@@ -35,6 +35,16 @@
   --hero-muted: #d4e7dc;
   --hero-action: #fffaf1;
   --hero-action-foreground: #315648;
+  /* Planner block palette (decision 3): 8 named colours tokenised per theme so blocks
+   * read on dark + peach. Light = the original planner hexes. */
+  --planner-sage: #6c9a7d;
+  --planner-forest: #356859;
+  --planner-sky: #5e9aad;
+  --planner-blue: #557bb0;
+  --planner-violet: #806baa;
+  --planner-rose: #b76f7d;
+  --planner-amber: #b1833f;
+  --planner-clay: #a46550;
 }
 
 .dark {
@@ -70,6 +80,15 @@
   --hero-muted: #b9d3c4;
   --hero-action: #edf2ec;
   --hero-action-foreground: #1d3a31;
+  /* Planner palette — lifted for legibility on the dark surface. */
+  --planner-sage: #8fc3a2;
+  --planner-forest: #6ba588;
+  --planner-sky: #83bccf;
+  --planner-blue: #86a7d6;
+  --planner-violet: #a996d0;
+  --planner-rose: #d4969f;
+  --planner-amber: #d1a564;
+  --planner-clay: #c88a74;
 }
 
 /*
@@ -110,6 +129,15 @@
   --hero-muted: #b9c9b8;
   --hero-action: #99b898;
   --hero-action-foreground: #1f2a22;
+  /* Planner palette — lifted for legibility on the peach-blossom grey surface. */
+  --planner-sage: #99b898;
+  --planner-forest: #7fab93;
+  --planner-sky: #83bccf;
+  --planner-blue: #86a7d6;
+  --planner-violet: #a996d0;
+  --planner-rose: #d4969f;
+  --planner-amber: #d1a564;
+  --planner-clay: #c88a74;
 }
 
 html {
@@ -372,6 +400,35 @@ select,
   background-color: var(--background) !important;
   color: var(--foreground) !important;
   box-shadow: inset 0 1px rgb(255 255 255 / 8%);
+}
+
+/*
+ * .field-input — the one shared text-input look across the app (plan rule 6). Labels sit above;
+ * inline errors go under the field in the markup. `.planner-input` is kept as an alias so the
+ * planner's existing fields need no churn; new screens use `.field-input`.
+ */
+.field-input,
+.planner-input {
+  min-height: 2.75rem;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--background);
+  padding: 0.6rem 0.75rem;
+  color: var(--foreground);
+  font-size: 0.875rem;
+}
+
+.field-input::placeholder {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
+
+.field-input:focus-visible,
+.planner-input:focus-visible {
+  border-color: var(--ring);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 25%, transparent);
 }
 
 .cozy-form input::placeholder,

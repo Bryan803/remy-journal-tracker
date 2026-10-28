@@ -7,6 +7,7 @@ import { addCalendarDays, dateKeyFromDate } from '@/lib/calendar-date';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 import { getWeeklyQuotaProgress } from '@/lib/habits/scheduling';
 import { DeleteHabitButton, HabitTodayProgress } from '@/components/habits';
+import { buttonClass } from '@/components/ui';
 import type { Habit, HabitCompletion, Category, Profile } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
@@ -100,10 +101,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
             )}
           </div>
           <div className="flex flex-wrap gap-2 sm:justify-end">
-            <Link
-              href={`/habits/${habitData.id}/edit`}
-              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[var(--secondary)] px-4 text-sm font-semibold text-[var(--foreground)] transition-colors hover:bg-[#e1dacd] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-            >
+            <Link href={`/habits/${habitData.id}/edit`} className={buttonClass('secondary', 'md')}>
               Edit habit
             </Link>
             <DeleteHabitButton habitId={habitData.id} habitName={habitData.name} />
@@ -135,8 +133,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
       {habitData.type === 'tracker' && habitData.tracker_mode === 'number' ? <section className="mb-8 grid grid-cols-2 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 sm:grid-cols-5"><StatCard label="Logged days" value={stats.loggedDays ?? 0} /><StatCard label="Latest" value={formatTrackedValue(stats.latestValue, habitData.target_unit)} /><StatCard label="Average" value={formatTrackedValue(stats.averageValue, habitData.target_unit)} /><StatCard label="Minimum" value={formatTrackedValue(stats.minimumValue, habitData.target_unit)} /><StatCard label="Maximum" value={formatTrackedValue(stats.maximumValue, habitData.target_unit)} /></section> : habitData.type === 'tracker' && <section className="mb-8 grid grid-cols-2 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 sm:grid-cols-4"><StatCard label="Logged days" value={stats.loggedDays ?? 0} /><StatCard label={habitData.tracker_positive_label || 'Yes'} value={stats.positiveResponses ?? 0} /><StatCard label={habitData.tracker_negative_label || 'No'} value={stats.negativeResponses ?? 0} /><StatCard label="Positive rate" value={stats.positiveResponseRate === null ? '—' : `${stats.positiveResponseRate}%`} /></section>}
 
       <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
-        <p className="text-sm font-medium text-[var(--accent)]">Today</p>
-        <h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">
+        <h2 className="text-xl font-semibold text-[var(--card-foreground)]">
           Today&apos;s Progress
         </h2>
         <HabitTodayProgress
@@ -149,8 +146,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
 
       {(habitData.target_value || habitData.target_time) && (
         <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
-          <p className="text-sm font-medium text-[var(--accent)]">Goal</p>
-          <h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">
+          <h2 className="text-xl font-semibold text-[var(--card-foreground)]">
             Target
           </h2>
           {habitData.target_time ? (
@@ -176,8 +172,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
       )}
 
       <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
-        <p className="text-sm font-medium text-[var(--accent)]">Rhythm</p>
-        <h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">
+        <h2 className="text-xl font-semibold text-[var(--card-foreground)]">
           Schedule
         </h2>
         <p className="mt-3 text-[var(--muted-foreground)]">
@@ -186,10 +181,9 @@ export default async function HabitDetailPage({ params }: PageProps) {
       </section>
 
       <section className="rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
-        <p className="text-sm font-medium text-[var(--accent)]">History</p>
-        <h2 className="mt-1 text-xl font-semibold text-[var(--card-foreground)]">Full statistics and entries</h2>
+        <h2 className="text-xl font-semibold text-[var(--card-foreground)]">Full statistics and entries</h2>
         <p className="mt-2 text-sm leading-6 text-[var(--muted-foreground)]">Review this habit&apos;s trends, saved values, completion times, and entry notes in one place.</p>
-        <Link href={`/stats?scope=habit:${habitData.id}`} className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl bg-[var(--primary)] px-4 text-sm font-semibold text-[var(--primary-foreground)] shadow-sm hover:bg-[var(--primary-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">View habit statistics</Link>
+        <Link href={`/stats?scope=habit:${habitData.id}`} className={`mt-4 ${buttonClass('primary', 'md')}`}>View habit statistics</Link>
       </section>
     </div>
   );
@@ -214,7 +208,7 @@ function StatCard({
         {label}
       </div>
       <div className="flex items-baseline gap-1">
-        <span className="text-2xl font-semibold tracking-tight text-[#477760] dark:text-[#b8d8c1]">{value}</span>
+        <span className="text-2xl font-semibold tracking-tight text-[var(--primary-text)]">{value}</span>
         {detail && <span className="text-xs text-[var(--muted-foreground)]">{detail}</span>}
       </div>
     </div>

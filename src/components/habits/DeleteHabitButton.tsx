@@ -38,13 +38,9 @@ export function DeleteHabitButton({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setIsOpen(true)}
-        className="min-h-11 px-3 py-2 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 dark:border-red-900/70 dark:text-red-300 dark:hover:bg-red-900/20 transition-colors"
-      >
+      <Button type="button" variant="danger" onClick={() => setIsOpen(true)}>
         Delete
-      </button>
+      </Button>
 
       <Modal
         isOpen={isOpen}
@@ -52,16 +48,27 @@ export function DeleteHabitButton({
         title="Delete habit?"
         size="sm"
       >
-        <p className="text-sm text-gray-600 dark:text-gray-300">
-          Delete <span className="font-semibold">{habitName}</span>? This cannot
+        <p className="text-sm text-[var(--muted-foreground)]">
+          Delete <span className="font-semibold text-[var(--foreground)]">{habitName}</span>? This cannot
           be undone.
         </p>
         {error && (
-          <p className="mt-3 text-sm text-red-600 dark:text-red-400" role="alert">
+          <p className="mt-3 text-sm text-[var(--danger)]" role="alert">
             {error}
           </p>
         )}
-        <ModalFooter className="flex-col-reverse sm:flex-row">
+        <ModalFooter
+          danger={
+            <Button
+              type="button"
+              variant="danger"
+              onClick={handleDelete}
+              isLoading={isPending}
+            >
+              Delete habit
+            </Button>
+          }
+        >
           <Button
             type="button"
             variant="secondary"
@@ -69,14 +76,6 @@ export function DeleteHabitButton({
             disabled={isPending}
           >
             Cancel
-          </Button>
-          <Button
-            type="button"
-            variant="danger"
-            onClick={handleDelete}
-            isLoading={isPending}
-          >
-            Delete habit
           </Button>
         </ModalFooter>
       </Modal>

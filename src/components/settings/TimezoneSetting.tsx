@@ -41,8 +41,7 @@ export function TimezoneSetting({ initialTimeZone }: { initialTimeZone: string }
     <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)]">
       <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-[var(--accent)]">Calendar</p>
-          <label htmlFor="profile-timezone" className="mt-1 block font-semibold text-[var(--card-foreground)]">Time zone</label>
+          <label htmlFor="profile-timezone" className="block font-semibold text-[var(--card-foreground)]">Time zone</label>
           <p id="profile-timezone-help" className="mt-2 text-sm leading-6 text-[var(--muted-foreground)]">Sets when a new day begins for habits, tasks, Planner, and statistics.</p>
           <Select
             id="profile-timezone"

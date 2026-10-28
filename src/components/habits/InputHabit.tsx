@@ -8,7 +8,7 @@ import {
   uploadJournalImage,
 } from '@/lib/storage/journal';
 import { CameraIcon, CheckCircleIcon, PlusIcon } from './icons';
-import { Button } from '@/components/ui';
+import { Button, buttonClass } from '@/components/ui';
 import { NoteToggle } from '@/components/entry-notes/EntryCardHeader';
 import { EntryNoteEditor } from '@/components/entry-notes/EntryNoteEditor';
 
@@ -184,8 +184,9 @@ export function InputHabit({
                 className="w-full max-h-48 object-cover rounded-lg"
               />
               <button
+                type="button"
                 onClick={handleRemoveImage}
-                className="absolute right-2 top-2 rounded-full bg-[var(--danger)] p-1 text-[var(--primary-foreground)] transition-opacity hover:opacity-90"
+                className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--card)] text-[var(--danger)] transition-colors hover:bg-[var(--danger-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                 aria-label="Remove image"
               >
                 <svg
@@ -215,9 +216,10 @@ export function InputHabit({
 
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={isUploading}
-              className="flex items-center gap-2 rounded-xl bg-[var(--secondary)] px-3 py-2 text-sm text-[var(--secondary-foreground)] transition-colors hover:brightness-95 disabled:opacity-50"
+              className={buttonClass('secondary', 'sm')}
             >
               <CameraIcon className="w-5 h-5" />
               {isUploading ? 'Uploading...' : 'Add Image'}

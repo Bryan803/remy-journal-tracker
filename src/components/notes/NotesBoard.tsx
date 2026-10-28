@@ -6,6 +6,7 @@ import { format } from 'date-fns';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { deleteNote, saveNote, setNoteStatus } from '@/actions/notes';
+import { Button } from '@/components/ui';
 import type { Note, NoteType } from '@/types/database';
 
 type NoteStatus = 'active' | 'completed';
@@ -154,7 +155,7 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
   return (
     <div className="mx-auto max-w-5xl px-1 py-3 sm:px-2 sm:py-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
-        <div><p className="mb-2 text-sm font-medium text-[var(--muted-foreground)]">A place to come back to</p><h1 className="text-4xl font-semibold tracking-tight [text-wrap:balance]">Notes</h1><p className="mt-3 max-w-prose text-sm leading-6 text-[var(--muted-foreground)]">Keep ideas nearby, with reminders when timing matters.</p></div>
+        <div><h1 className="text-4xl font-semibold tracking-tight [text-wrap:balance]">Notes</h1><p className="mt-3 max-w-prose text-sm leading-6 text-[var(--muted-foreground)]">Keep ideas nearby, with reminders when timing matters.</p></div>
         <p className="text-sm text-[var(--muted-foreground)] tabular-nums">{sections.notes.length} notes · {sections.activeReminders.length} active reminders</p>
       </header>
 
@@ -163,7 +164,7 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
           <div className="flex gap-1" aria-label="Quick add type">{(['regular', 'reminder'] as const).map((value) => <button key={value} type="button" aria-pressed={quickType === value} onClick={() => setQuickType(value)} className={`min-h-11 rounded-xl px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${quickType === value ? 'bg-[var(--primary-soft)] text-[var(--foreground)]' : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)]'}`}>{value === 'regular' ? 'Note' : 'Reminder'}</button>)}</div>
           <label className="min-w-0 flex-1 basis-48"><span className="sr-only">Quick note title</span><input maxLength={200} required value={quickTitle} onChange={(event) => setQuickTitle(event.target.value)} placeholder="Capture an idea…" className="min-h-11 w-full rounded-xl bg-[var(--background)] px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]" /></label>
           {quickType === 'reminder' && <label className="basis-full sm:basis-auto"><span className="sr-only">Quick reminder date and time</span><input required type="datetime-local" value={quickReminderAt} onChange={(event) => setQuickReminderAt(event.target.value)} className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-sm" /></label>}
-          <button disabled={pending || !quickTitle.trim() || (quickType === 'reminder' && !quickReminderAt)} className="min-h-11 rounded-xl bg-[var(--primary)] px-4 text-sm font-semibold text-[var(--primary-foreground)] focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:opacity-50">{pending ? 'Adding…' : 'Add'}</button>
+          <Button type="submit" size="sm" disabled={pending || !quickTitle.trim() || (quickType === 'reminder' && !quickReminderAt)}>{pending ? 'Adding…' : 'Add'}</Button>
         </div>
       </form>
       {message && <p role="status" className="mt-3 text-sm text-[var(--muted-foreground)]">{message}</p>}
@@ -215,7 +216,7 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
               type="checkbox"
               checked={isPrivate}
               onChange={(event) => setIsPrivate(event.target.checked)}
-              className="mt-1 accent-[#6f96a3]"
+              className="mt-1"
             />
             <span>
               <span className="font-medium">Private note</span>
@@ -227,17 +228,13 @@ export function NotesBoard({ initialNotes }: { initialNotes: Note[] }) {
           </label>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button
+          <Button
             onClick={submit}
-            disabled={
-              pending ||
-              !title.trim() ||
-              (type === 'reminder' && !reminderAt)
-            }
-            className="rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-semibold text-[var(--primary-foreground)] shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:scale-95 disabled:opacity-50"
+            isLoading={pending}
+            disabled={pending || !title.trim() || (type === 'reminder' && !reminderAt)}
           >
             {editingId ? 'Save changes' : 'Add note'}
-          </button>
+          </Button>
         </div>
       </details>
 
@@ -360,7 +357,7 @@ function NoteCard({
         </div>
         <div className="flex shrink-0 gap-1">
           <button onClick={() => onEdit(note)} aria-label={`Edit ${note.title}`} className="min-h-11 rounded-lg px-2 text-sm font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Edit</button>
-          <button onClick={() => onDelete(note.id)} aria-label={`Delete ${note.title}`} className="min-h-11 rounded-lg px-2 text-sm text-[#a34f4f] transition-all hover:bg-[#f6e4e1] active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] dark:text-[#e7a4a0] dark:hover:bg-[#4b2d2b]">Delete</button>
+          <button onClick={() => onDelete(note.id)} aria-label={`Delete ${note.title}`} className="min-h-11 rounded-lg px-2 text-sm text-[var(--danger)] transition-all hover:bg-[var(--danger-soft)] active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Delete</button>
         </div>
       </div>
       {note.body && (
@@ -368,7 +365,7 @@ function NoteCard({
           {note.body}
         </p>
       )}
-      {isLong && <button type="button" aria-expanded={expanded} aria-controls={bodyId} onClick={() => setExpanded((value) => !value)} className="mt-2 min-h-11 rounded-lg pr-3 text-sm font-semibold text-[#477760] hover:text-[#294f43] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] dark:text-[#9bc7b4]">{expanded ? 'Show less' : 'Show more'}</button>}
+      {isLong && <button type="button" aria-expanded={expanded} aria-controls={bodyId} onClick={() => setExpanded((value) => !value)} className="mt-2 min-h-11 rounded-lg pr-3 text-sm font-semibold text-[var(--primary-text)] hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">{expanded ? 'Show less' : 'Show more'}</button>}
       {note.type === 'reminder' && (
         <div className="mt-4 flex flex-wrap gap-2">
           {status === 'active' ? (
