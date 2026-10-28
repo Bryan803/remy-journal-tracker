@@ -39,9 +39,9 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  // Pre-hydration fallback for the browser chrome, keyed to the OS scheme. Once the client knows the
-  // exact next-themes value, <ThemeColorMeta> overrides this with the precise theme colour (including
-  // peach blossom, which a media query can't distinguish from dark).
+  // Match the browser chrome to the app surface. next-themes is class-based, so this keys off the
+  // OS scheme (the closest signal available at the document level): paper in light, charcoal in dark
+  // (which also covers the peach-blossom dark surface).
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: '#f6f3ed' },
     { media: '(prefers-color-scheme: dark)', color: '#171b18' },

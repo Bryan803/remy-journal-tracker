@@ -9,7 +9,7 @@ import { useRef, useState, useTransition, type DragEvent, type FormEvent } from 
 import { createTask, deleteTask, importTasks, promoteTask, reorderTasks, suggestTasks, updateTask } from '@/actions/tasks';
 import { moveTask } from '@/lib/tasks';
 import { parseTaskList, serializeTaskList, type TaskListFormat } from '@/lib/tasks/io';
-import { Button, Modal, ModalFooter, ConfirmModal, buttonClass } from '@/components/ui';
+import { Button, Modal, ModalFooter, buttonClass } from '@/components/ui';
 import { ActionMenu } from '@/components/ui/ActionMenu';
 import type { DayTaskType, Task } from '@/types/database';
 
