@@ -23,8 +23,7 @@ export default function ForgotPasswordPage() {
   return (
     <main className="grid min-h-dvh place-items-center bg-[radial-gradient(circle_at_top_right,var(--ambient-glow),transparent_30rem),var(--background)] p-5">
       <form onSubmit={submit} className="w-full max-w-md rounded-3xl border border-[var(--border)] bg-[var(--card)] p-7 shadow-[0_24px_65px_rgb(45_72_59_/_0.16)] sm:p-9">
-        <p className="text-sm font-medium text-[var(--accent)]">Account recovery</p>
-        <h1 className="mt-1 text-3xl font-semibold">Reset your password</h1>
+        <h1 className="text-3xl font-semibold">Reset your password</h1>
         <p className="mt-3 text-sm leading-6 text-[var(--muted-foreground)]">Enter your email and we’ll send a recovery link.</p>
         <label className="mt-6 block text-sm font-medium">Email<input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" className="mt-1.5 min-h-12 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]" placeholder="you@example.com" /></label>
         <Button type="submit" fullWidth isLoading={pending} className="mt-4">Send recovery link</Button>

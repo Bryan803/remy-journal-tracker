@@ -11,7 +11,7 @@ import {
   type PrivateItemKind,
 } from '@/actions/private-items';
 import { getMarkdownPreview } from '@/lib/utils/markdown';
-import { Button, Modal, ModalFooter } from '@/components/ui';
+import { Button, Modal, ModalFooter, buttonClass } from '@/components/ui';
 import type { NoteType } from '@/types/database';
 
 export interface PrivateHabitItem {
@@ -216,16 +216,13 @@ export function PrivateItems({
         <p className="text-sm text-[var(--muted-foreground)]">
           Delete <strong>{deleteTarget?.label}</strong>? This cannot be undone.
         </p>
-        <ModalFooter>
+        <ModalFooter danger={<Button variant="danger" onClick={confirmDelete} isLoading={pending}>Delete</Button>}>
           <Button
             variant="secondary"
             onClick={() => setDeleteTarget(null)}
             disabled={pending}
           >
             Cancel
-          </Button>
-          <Button variant="danger" onClick={confirmDelete} isLoading={pending}>
-            Delete
           </Button>
         </ModalFooter>
       </Modal>
@@ -271,7 +268,7 @@ function PrivateCard({
   return (
     <article className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)]">
       {eyebrow && (
-        <p className="mb-1 text-xs font-medium text-[#806d49] dark:text-[#d9c48b]">
+        <p className="mb-1 text-xs font-medium text-[var(--muted-foreground)]">
           {eyebrow}
         </p>
       )}
@@ -294,10 +291,7 @@ function ActionLink({
   children: ReactNode;
 }) {
   return (
-    <Link
-      href={href}
-      className="rounded-xl bg-[var(--primary)] px-3 py-1.5 text-sm font-medium text-[var(--primary-foreground)] shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:translate-y-0"
-    >
+    <Link href={href} className={buttonClass('primary', 'sm')}>
       {children}
     </Link>
   );
@@ -311,22 +305,16 @@ function CardButton({
   children: ReactNode;
 }) {
   return (
-    <button
-      onClick={onClick}
-      className="rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-3 py-1.5 text-sm font-medium text-[var(--secondary-foreground)] shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:translate-y-0"
-    >
+    <Button type="button" variant="secondary" size="sm" onClick={onClick}>
       {children}
-    </button>
+    </Button>
   );
 }
 
 function DeleteButton({ onClick }: { onClick: () => void }) {
   return (
-    <button
-      onClick={onClick}
-      className="rounded-xl border border-[#e8c7c2] px-3 py-1.5 text-sm font-medium text-[#a34f4f] transition-all hover:bg-[#f6e4e1] active:scale-95 dark:border-[#68413e] dark:text-[#e7a4a0] dark:hover:bg-[#4b2d2b]"
-    >
+    <Button type="button" variant="danger" size="sm" onClick={onClick}>
       Delete
-    </button>
+    </Button>
   );
 }

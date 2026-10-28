@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import type { Habit, HabitCompletion, Category } from '@/types/database';
 import { getHabitsDueOnDate, getWeeklyQuotaProgress, isHabitAvailableOnDate } from '@/lib/habits/scheduling';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
@@ -31,22 +31,28 @@ export function TodayHabitList({ habits, completions, dateKey, todayKey, timeZon
   const completionMap = useMemo(() => new Map(localCompletions.filter((item) => item.completed_date === dateKey).map((item) => [item.habit_id, item])), [localCompletions, dateKey]);
   const planningOnly = Boolean(todayKey && dateKey > todayKey);
   const groups = useMemo(() => {
-    const map = new Map<string, { name: string; color: string; habits: HabitWithCategory[] }>();
+    const map = new Map<string, { id: string; name: string; color: string; habits: HabitWithCategory[] }>();
     for (const habit of [...dueHabits, ...weeklyHabits]) {
       const key = habit.category_id ?? 'uncategorized';
-      const group = map.get(key) ?? { name: habit.categories?.name ?? 'Uncategorized', color: habit.categories?.color ?? '#8a877e', habits: [] };
+      const group = map.get(key) ?? { id: key, name: habit.categories?.name ?? 'Uncategorized', color: habit.categories?.color ?? 'var(--muted-foreground)', habits: [] };
       if (!group.habits.some((item) => item.id === habit.id)) group.habits.push(habit);
       map.set(key, group);
     }
     return [...map.entries()].sort(([, a], [, b]) => a.name.localeCompare(b.name));
   }, [dueHabits, weeklyHabits]);
 
+  // Groups open by default when the day is light to read at a glance (≤2 groups or ≤8 due habits);
+  // a denser day starts collapsed. Either way, each group's open/closed state is remembered per
+  // category id in localStorage.
+  const dueCount = dueHabits.length + weeklyHabits.length;
+  const defaultOpen = groups.length <= 2 || dueCount <= 8;
+
   const update = (completion?: HabitCompletion) => updateCompletion(completion, setLocalCompletions, onUpdate);
   const renderHabit = (habit: HabitWithCategory) => {
     const key = `${habit.id}:${dateKey}`;
     if (planningOnly) return <PlannedHabit key={key} habit={habit} />;
     const completion = completionMap.get(habit.id) ?? null;
-    const props = { habit, completion, dateKey, onUpdate: update };
+    const props = { habit, completion, dateKey, onUpdate: update, flat: true as const };
     let control;
     switch (habit.type) {
       case 'yes_no': control = <YesNoHabit {...props} />; break;
@@ -61,9 +67,9 @@ export function TodayHabitList({ habits, completions, dateKey, todayKey, timeZon
 
   if (groups.length === 0) return <div data-testid="today-habits" className="py-8 text-center text-[var(--muted-foreground)]"><p>No habits scheduled for this day.</p><p className="mt-1 text-sm">Add some habits to get started.</p></div>;
 
-  return <div data-testid="today-habits" className="space-y-3">
+  return <div data-testid="today-habits">
     <h2 className="sr-only">{heading}</h2>
-    {planningOnly && <p className="rounded-xl bg-[var(--secondary)] px-3 py-2 text-sm text-[var(--muted-foreground)]">Future habits are shown for planning. Results can be recorded on or after the scheduled day.</p>}
+    {planningOnly && <p className="mb-3 rounded-xl bg-[var(--secondary)] px-3 py-2 text-sm text-[var(--muted-foreground)]">Future habits are shown for planning. Results can be recorded on or after the scheduled day.</p>}
     {groups.map(([key, group]) => {
       const daily = group.habits.filter((habit) => habit.schedule_type !== 'times_per_week');
       const weekly = group.habits.filter((habit) => habit.schedule_type === 'times_per_week');
@@ -76,28 +82,63 @@ export function TodayHabitList({ habits, completions, dateKey, todayKey, timeZon
       const weeklyTarget = weeklyProgress.reduce((sum, item) => sum + item.target, 0);
       const incomplete = daily.filter((habit) => !isHabitCompletionComplete(habit, completionMap.get(habit.id)));
       const completed = daily.filter((habit) => isHabitCompletionComplete(habit, completionMap.get(habit.id)));
-      return <details key={key} className="group rounded-2xl border border-[var(--border)] bg-[var(--card)]">
-        <summary className="interaction-target flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-2xl px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">
-          <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: group.color }} />
-          <span className="min-w-0 flex-1 truncate font-semibold">{group.name}</span>
-          <span className="shrink-0 text-right text-xs font-medium text-[var(--muted-foreground)]">{daily.length ? `${dailyComplete}/${daily.length} today` : ''}{daily.length && weeklyTarget ? ' · ' : ''}{weeklyTarget ? `${weeklyDone}/${weeklyTarget} this week` : ''}</span>
-          <span aria-hidden="true" className="text-[var(--muted-foreground)] transition-transform group-open:rotate-180">⌄</span>
-        </summary>
-        <div className="space-y-3 border-t border-[var(--border)] p-3">
-          {incomplete.map(renderHabit)}
-          {completed.length > 0 && <><div className="flex items-center gap-2 pt-1"><span className="h-px flex-1 bg-[var(--border)]" /><span className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Completed today</span><span className="h-px flex-1 bg-[var(--border)]" /></div>{completed.map(renderHabit)}</>}
-          {weekly.length > 0 && <><div className="flex items-center gap-2 pt-1"><span className="h-px flex-1 bg-[var(--border)]" /><span className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Weekly quota</span><span className="h-px flex-1 bg-[var(--border)]" /></div>{weekly.map((habit) => {
-            const progress = getWeeklyQuotaProgress(habit, localCompletions, dateKey, timeZone)!;
-            return <div key={`weekly:${habit.id}`}><p className="mb-1.5 px-1 text-xs font-medium text-[var(--muted-foreground)]">{progress.completed}/{progress.target} this week</p>{renderHabit(habit)}</div>;
-          })}</>}
-        </div>
-      </details>;
+      const count = `${daily.length ? `${dailyComplete} of ${daily.length} today` : ''}${daily.length && weeklyTarget ? ' · ' : ''}${weeklyTarget ? `${weeklyDone} of ${weeklyTarget} this week` : ''}`;
+      return <HabitGroup key={key} id={group.id} name={group.name} color={group.color} count={count} defaultOpen={defaultOpen}>
+        {incomplete.map(renderHabit)}
+        {completed.map(renderHabit)}
+        {weekly.length > 0 && <><div className="flex items-center gap-2 pt-2"><span className="h-px flex-1 bg-[var(--border)]" /><span className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Weekly quota</span><span className="h-px flex-1 bg-[var(--border)]" /></div>{weekly.map((habit) => {
+          const progress = getWeeklyQuotaProgress(habit, localCompletions, dateKey, timeZone)!;
+          return <div key={`weekly:${habit.id}`}><p className="mb-1 px-1 text-xs font-medium text-[var(--muted-foreground)] tabular-nums">{progress.completed} / {progress.target} this week</p>{renderHabit(habit)}</div>;
+        })}</>}
+      </HabitGroup>;
     })}
   </div>;
 }
 
+/**
+ * HabitGroup — one category band inside the habits card. Flattened: no bordered card around the
+ * rows, only a top rule and a collapsible header. Open/closed state is remembered per category id
+ * in localStorage; absent a stored value it falls back to `defaultOpen` (a light day stays open).
+ */
+function HabitGroup({ id, name, color, count, defaultOpen, children }: { id: string; name: string; color: string; count: string; defaultOpen: boolean; children: ReactNode }) {
+  const storageKey = `remy_home_group_${id}`;
+  const [open, setOpen] = useState(defaultOpen);
+
+  // Read the remembered open/closed state after mount (deferred to avoid a hydration mismatch and a
+  // synchronous setState in the effect body). Absent a stored value, the light-day default stands.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const stored = window.localStorage.getItem(storageKey);
+        if (stored === 'open') setOpen(true);
+        else if (stored === 'closed') setOpen(false);
+      } catch {
+        // Ignore unavailable storage.
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [storageKey]);
+
+  const toggle = () => setOpen((value) => {
+    const next = !value;
+    try { window.localStorage.setItem(storageKey, next ? 'open' : 'closed'); } catch { /* ignore */ }
+    return next;
+  });
+
+  const panelId = `home-group-${id}`;
+  return <div className="border-t border-[var(--border)] first:border-t-0">
+    <button type="button" onClick={toggle} aria-expanded={open} aria-controls={panelId} className="interaction-target flex min-h-11 w-full items-center gap-2.5 px-1 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-lg">
+      <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+      <span className="min-w-0 flex-1 truncate font-semibold">{name}</span>
+      {count && <span className="shrink-0 text-xs text-[var(--muted-foreground)] tabular-nums">{count}</span>}
+      <svg aria-hidden="true" className={`h-4 w-4 shrink-0 text-[var(--muted-foreground)] transition-transform ${open ? '' : 'rotate-180'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M6 15l6-6 6 6" /></svg>
+    </button>
+    {open && <div id={panelId} className="space-y-1 pb-2">{children}</div>}
+  </div>;
+}
+
 function PlannedHabit({ habit }: { habit: HabitWithCategory }) {
-  return <article className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4"><div className="flex items-center gap-2">{habit.categories && <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: habit.categories.color }} />}<p className="min-w-0 flex-1 truncate font-medium">{habit.name}</p><span className="rounded-full border border-[var(--border)] px-2.5 py-1 text-xs font-semibold text-[var(--muted-foreground)]">Planned</span></div>{habit.description && <p className="mt-1 text-sm text-[var(--muted-foreground)]">{habit.description}</p>}</article>;
+  return <article className="flex items-center gap-2 rounded-xl px-2 py-3"><div className="flex min-w-0 flex-1 items-center gap-2">{habit.categories && <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: habit.categories.color }} />}<div className="min-w-0"><p className="min-w-0 truncate font-medium">{habit.name}</p>{habit.description && <p className="truncate text-sm text-[var(--muted-foreground)]">{habit.description}</p>}</div></div><span className="shrink-0 rounded-full border border-[var(--border)] px-2.5 py-1 text-xs font-semibold text-[var(--muted-foreground)]">Planned</span></article>;
 }
 
 function updateCompletion(completion: HabitCompletion | undefined, setCompletions: Dispatch<SetStateAction<HabitCompletion[]>>, onUpdate?: (completion?: HabitCompletion) => void) {

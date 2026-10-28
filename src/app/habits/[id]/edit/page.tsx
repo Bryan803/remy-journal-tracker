@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { getHabitById } from '@/actions/habits';
 import { getCategories } from '@/actions/categories';
-import { HabitForm } from '@/components/habits';
+import { HabitForm, DeleteHabitButton } from '@/components/habits';
+import { buttonClass } from '@/components/ui';
 import type { Habit } from '@/types/database';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 
@@ -29,24 +30,23 @@ export default async function EditHabitPage({ params }: EditHabitPageProps) {
   if (habitData.is_private && !(await isPrivacyUnlocked())) redirect('/private');
 
   return (
-    <div className="cozy-form max-w-2xl mx-auto px-4 py-8">
-      <Link
-        href={`/habits/${id}`}
-        className="inline-flex min-h-11 items-center text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-      >
-        ← Back to habit
+    <div className="mx-auto max-w-2xl px-4 py-8">
+      <Link href={`/habits/${id}`} className={buttonClass('ghost', 'sm')}>
+        <span aria-hidden="true">←</span> Back to habit
       </Link>
-      <div className="mt-4 mb-8">
+      <div className="mb-8 mt-4">
         <h1 className="text-3xl font-semibold text-[var(--foreground)]">
-          Edit Habit
+          Edit habit
         </h1>
         <p className="mt-1 text-[var(--muted-foreground)]">
-          Update the details and schedule for {habitData.name}
+          Update the details and schedule for {habitData.name}.
         </p>
       </div>
-      <div className="rounded-3xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_16px_42px_rgb(48_61_52_/_0.08)] sm:p-6">
-        <HabitForm habit={habitData} categories={categories || []} />
-      </div>
+      <HabitForm
+        habit={habitData}
+        categories={categories || []}
+        dangerZone={<DeleteHabitButton habitId={habitData.id} habitName={habitData.name} />}
+      />
     </div>
   );
 }

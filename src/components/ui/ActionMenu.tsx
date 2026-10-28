@@ -47,7 +47,7 @@ export function ActionMenu({ label = 'More actions', items, disabled }: { label?
               role="menuitem"
               disabled={item.disabled}
               onClick={() => select(item)}
-              className={`flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:bg-[var(--secondary)] disabled:opacity-50 ${item.destructive ? 'text-[#a33f3f] dark:text-[#f0aaaa]' : 'text-[var(--foreground)]'}`}
+              className={`flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:bg-[var(--secondary)] disabled:opacity-50 ${item.destructive ? 'text-[var(--danger)]' : 'text-[var(--foreground)]'}`}
             >
               {item.label}
             </button>

@@ -94,7 +94,7 @@ function OccurrenceCard({ item, dateKey, orientation, onOpen, onReschedule, rend
     }}
     onKeyDown={(event) => {
       if (event.key === 'Escape') { cancelDrag(); return; }
-      if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); onOpen(item); }
+      if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); event.stopPropagation(); onOpen(item); }
     }}
     onClick={(event) => { event.stopPropagation(); if (!draggable && event.target === event.currentTarget) onOpen(item); }}
     aria-label={`${item.title}, ${dateKey} at ${item.startTime}${item.providerLabel ? `, from ${item.providerLabel}, read only` : ''}${item.hasConflict ? ', conflicts with another item' : ''}${draggable ? ', drag to reschedule' : ''}`}

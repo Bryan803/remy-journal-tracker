@@ -8,6 +8,7 @@ import {
   deleteJournalImage,
 } from '@/lib/storage/journal';
 import { addAttachment, removeAttachment } from '@/actions/journal';
+import { buttonClass } from '@/components/ui';
 import { Spinner } from '@/components/ui/Spinner';
 import { useToast } from '@/components/ui/Toast';
 
@@ -157,13 +158,13 @@ export function AttachmentGrid({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">
+        <h3 className="text-sm font-medium text-[var(--foreground)]">
           Attachments
         </h3>
         <button
           onClick={() => fileInputRef.current?.click()}
           disabled={isUploading}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-50 transition-colors"
+          className={buttonClass('secondary', 'sm')}
         >
           {isUploading ? (
             <>
@@ -189,8 +190,8 @@ export function AttachmentGrid({
       />
 
       {allImages.length === 0 ? (
-        <div className="flex items-center justify-center py-8 border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-lg">
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+        <div className="flex items-center justify-center py-8 border-2 border-dashed border-[var(--border)] rounded-lg">
+          <p className="text-sm text-[var(--muted-foreground)]">
             No attachments yet
           </p>
         </div>
@@ -199,7 +200,7 @@ export function AttachmentGrid({
           {allImages.map((item, index) => (
             <div
               key={item.type === 'saved' ? item.data.id : `pending-${index}`}
-              className="relative group aspect-square rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-800"
+              className="relative group aspect-square rounded-lg overflow-hidden bg-[var(--secondary)]"
             >
               {signedUrls[item.type === 'saved' ? item.data.url : item.url] ? (
                 // User-uploaded URLs are short-lived, authenticated signed URLs.
@@ -218,7 +219,7 @@ export function AttachmentGrid({
                   <Spinner size="sm" />
                 </div>
               )}
-              <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors" />
+              <div className="absolute inset-0 bg-[color:color-mix(in_srgb,var(--foreground)_0%,transparent)] transition-colors group-hover:bg-[color:color-mix(in_srgb,var(--foreground)_30%,transparent)]" />
               <button
                 onClick={() =>
                   item.type === 'saved'
@@ -226,17 +227,17 @@ export function AttachmentGrid({
                     : handleDeletePending(item.url)
                 }
                 disabled={item.type === 'saved' && deletingId === item.data.id}
-                className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-full opacity-0 group-hover:opacity-100 hover:bg-red-600 disabled:opacity-50 transition-all"
+                className="absolute top-2 right-2 flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--card)] text-[var(--danger)] opacity-0 transition-all hover:bg-[var(--danger-soft)] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:opacity-50 group-hover:opacity-100"
                 aria-label="Delete attachment"
               >
                 {item.type === 'saved' && deletingId === item.data.id ? (
-                  <Spinner size="sm" className="text-white" />
+                  <Spinner size="sm" />
                 ) : (
                   <TrashIcon className="w-4 h-4" />
                 )}
               </button>
               {item.type === 'pending' && (
-                <span className="absolute bottom-2 left-2 px-2 py-0.5 text-xs font-medium bg-yellow-500 text-white rounded">
+                <span className="absolute bottom-2 left-2 rounded px-2 py-0.5 text-xs font-medium bg-[var(--warning-soft)] text-[var(--warning)]">
                   Pending
                 </span>
               )}

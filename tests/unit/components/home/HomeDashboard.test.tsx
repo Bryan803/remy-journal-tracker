@@ -37,10 +37,10 @@ describe('HomeDashboard', () => {
     render(<HomeDashboard userId="user" habits={[]} initialCompletions={[]} initialCalendarRange={range} hasJournalEntry={false} reminders={[]} dayTasks={[]} dateKey="2026-08-18" todayKey="2026-08-18" timeZone="Asia/Jakarta" quote={{ excerpt: 'A long thought '.repeat(30), author: 'Author', source: 'Book' }} />);
     const toggle = screen.getByRole('button', { name: 'Show more' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(document.getElementById('home-hero-title')!.className).toContain('line-clamp-4');
+    expect(document.getElementById('home-hero-title')!.className).toContain('line-clamp-2');
     fireEvent.click(toggle);
     expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
-    expect(document.getElementById('home-hero-title')!.className).not.toContain('line-clamp-4');
+    expect(document.getElementById('home-hero-title')!.className).not.toContain('line-clamp-2');
   });
 
   it('shows the highest-ranked backlog tasks with a link to the full view', () => {

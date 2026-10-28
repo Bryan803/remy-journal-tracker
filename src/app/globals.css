@@ -10,6 +10,7 @@
   --primary-foreground: #ffffff;
   --primary-hover: #294f43;
   --primary-soft: #e5f0e8;
+  --primary-text: #356859;
   --accent: #6c8777;
   --secondary: #ece8de;
   --secondary-foreground: #3f4d43;
@@ -24,6 +25,26 @@
   --danger: #a34f4f;
   --danger-soft: #f6e4e1;
   --ambient-glow: rgb(205 226 211 / 35%);
+  /* Completed habit/task rows, the Home hero and its text. */
+  --done: #356859;
+  --done-soft: #edf6ee;
+  --done-border: #a8cbb3;
+  --done-muted-foreground: #56655a;
+  --hero: #355e51;
+  --hero-foreground: #ffffff;
+  --hero-muted: #d4e7dc;
+  --hero-action: #fffaf1;
+  --hero-action-foreground: #315648;
+  /* Planner block palette (decision 3): 8 named colours tokenised per theme so blocks
+   * read on dark + peach. Light = the original planner hexes. */
+  --planner-sage: #6c9a7d;
+  --planner-forest: #356859;
+  --planner-sky: #5e9aad;
+  --planner-blue: #557bb0;
+  --planner-violet: #806baa;
+  --planner-rose: #b76f7d;
+  --planner-amber: #b1833f;
+  --planner-clay: #a46550;
 }
 
 .dark {
@@ -35,6 +56,7 @@
   --primary-foreground: #ffffff;
   --primary-hover: #5b8a70;
   --primary-soft: #2e4738;
+  --primary-text: #a8cfb6;
   --accent: #a8c9b5;
   --secondary: #303a32;
   --secondary-foreground: #e5ece4;
@@ -49,44 +71,78 @@
   --danger: #e7a4a0;
   --danger-soft: #4b2d2b;
   --ambient-glow: rgb(78 111 91 / 22%);
+  --done: #a8cfb6;
+  --done-soft: #263d2d;
+  --done-border: #4d765c;
+  --done-muted-foreground: #a9b9ac;
+  --hero: #24453a;
+  --hero-foreground: #edf2ec;
+  --hero-muted: #b9d3c4;
+  --hero-action: #edf2ec;
+  --hero-action-foreground: #1d3a31;
+  /* Planner palette — lifted for legibility on the dark surface. */
+  --planner-sage: #8fc3a2;
+  --planner-forest: #6ba588;
+  --planner-sky: #83bccf;
+  --planner-blue: #86a7d6;
+  --planner-violet: #a996d0;
+  --planner-rose: #d4969f;
+  --planner-amber: #d1a564;
+  --planner-clay: #c88a74;
 }
 
 /*
- * Peach blossom — a third theme alongside light and dark, adapted from
- * monkeytype's `peach_blossom` palette (bg #292929, main #99b898, sub #616161,
- * subAlt #2a363b, text #fecea8, error #ff6961, errorExtra #e84a5f).
- * Deliberate deviation: monkeytype's `sub` (#616161) on `bg` is ~2.35:1 and
- * fails WCAG AA, so it is kept only for borders/dividers while muted text uses
- * a lightened peach-grey (#b9a99a, ~6.4:1). This theme has a dark background,
- * so it also opts into the `dark` custom-variant above.
+ * Peach blossom — a third theme: a dark theme in monkeytype's peach_blossom colours, but mostly
+ * neutral grey (#292929) and sage (#99b898). The peach (#fecea8) is kept for page titles only.
+ * Opts into the `dark` custom-variant above because its background is dark.
  */
 .peach-blossom {
   --background: #292929;
-  --foreground: #fecea8;
-  --card: #2a363b;
-  --card-foreground: #fecea8;
+  --foreground: #e5e5e2;
+  --card: #303030;
+  --card-foreground: #e5e5e2;
   --primary: #99b898;
   --primary-foreground: #1f2a22;
   --primary-hover: #aac6a9;
-  --primary-soft: #33413a;
+  --primary-soft: #35413a;
+  --primary-text: #99b898;
   --accent: #99b898;
-  --secondary: #2a363b;
-  --secondary-foreground: #fecea8;
-  --muted: #323232;
-  --muted-foreground: #b9a99a;
-  --border: #616161;
+  --secondary: #383838;
+  --secondary-foreground: #e5e5e2;
+  --muted: #333333;
+  --muted-foreground: #a8a8a4;
+  --border: #474747;
   --ring: #99b898;
   --success: #99b898;
-  --success-soft: #33413a;
+  --success-soft: #33403a;
   --warning: #e0b080;
   --warning-soft: #3a3126;
   --danger: #ff6961;
-  --danger-soft: #4a2b2a;
-  --ambient-glow: rgb(254 206 168 / 12%);
+  --danger-soft: #3d2423;
+  --ambient-glow: rgb(153 184 152 / 8%);
+  --done: #99b898;
+  --done-soft: #33403a;
+  --done-border: #5e7a62;
+  --done-muted-foreground: #a8b5a7;
+  --hero: #34403a;
+  --hero-foreground: #e5e5e2;
+  --hero-muted: #b9c9b8;
+  --hero-action: #99b898;
+  --hero-action-foreground: #1f2a22;
+  /* Planner palette — lifted for legibility on the peach-blossom grey surface. */
+  --planner-sage: #99b898;
+  --planner-forest: #7fab93;
+  --planner-sky: #83bccf;
+  --planner-blue: #86a7d6;
+  --planner-violet: #a996d0;
+  --planner-rose: #d4969f;
+  --planner-amber: #d1a564;
+  --planner-clay: #c88a74;
 }
 
 html {
   scroll-behavior: smooth;
+  accent-color: var(--primary);
 }
 
 body {
@@ -98,8 +154,7 @@ body {
   min-height: 100vh;
 }
 
-h1,
-h2 {
+h1 {
   font-family: var(--font-fraunces), Georgia, 'Times New Roman', serif;
   font-optical-sizing: auto;
   letter-spacing: -0.02em;
@@ -107,6 +162,12 @@ h2 {
   text-wrap: balance;
 }
 
+/* Peach blossom = grey + sage; peach itself only on page titles. */
+.peach-blossom h1 {
+  color: #fecea8;
+}
+
+h2,
 h3 {
   font-family: var(--font-plus-jakarta-sans), system-ui, sans-serif;
   letter-spacing: -0.015em;
@@ -341,6 +402,35 @@ select,
   box-shadow: inset 0 1px rgb(255 255 255 / 8%);
 }
 
+/*
+ * .field-input — the one shared text-input look across the app (plan rule 6). Labels sit above;
+ * inline errors go under the field in the markup. `.planner-input` is kept as an alias so the
+ * planner's existing fields need no churn; new screens use `.field-input`.
+ */
+.field-input,
+.planner-input {
+  min-height: 2.75rem;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--background);
+  padding: 0.6rem 0.75rem;
+  color: var(--foreground);
+  font-size: 0.875rem;
+}
+
+.field-input::placeholder {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
+
+.field-input:focus-visible,
+.planner-input:focus-visible {
+  border-color: var(--ring);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 25%, transparent);
+}
+
 .cozy-form input::placeholder,
 .cozy-form textarea::placeholder {
   color: var(--muted-foreground) !important;
@@ -366,51 +456,53 @@ select option {
   transition: transform 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
 }
 
-.cozy-form button:not([role='radio']):hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 14px rgb(48 61 52 / 12%);
+@media (hover: hover) {
+  .cozy-form button:not([role='radio']):hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 14px rgb(48 61 52 / 12%);
+  }
 }
 
 .cozy-form input[type='checkbox'],
 .cozy-form input[type='radio'] {
-  accent-color: #6f96a3;
+  accent-color: var(--primary);
 }
 
 .cozy-form .border-green-500 {
-  border-color: #7e9fac !important;
+  border-color: var(--ring) !important;
 }
 
 .cozy-form .bg-green-50,
 .cozy-form .bg-green-500 {
-  background-color: #e7f0f2 !important;
+  background-color: var(--primary-soft) !important;
 }
 
 .cozy-form .bg-green-500 {
-  background-color: #6f96a3 !important;
-  color: #ffffff !important;
+  background-color: var(--primary) !important;
+  color: var(--primary-foreground) !important;
 }
 
 .cozy-form .text-green-700,
 .cozy-form .text-green-600 {
-  color: #527b8a !important;
+  color: var(--primary) !important;
 }
 
 .cozy-form input:focus,
 .cozy-form select:focus,
 .cozy-form textarea:focus {
-  border-color: #7e9fac !important;
+  border-color: var(--ring) !important;
   outline: none;
-  box-shadow: 0 0 0 3px rgb(126 159 172 / 22%) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 25%, transparent) !important;
 }
 
 .dark .cozy-form [class*='dark:bg-green-900'],
 .peach-blossom .cozy-form [class*='dark:bg-green-900'] {
-  background-color: #2c4149 !important;
+  background-color: var(--primary-soft) !important;
 }
 
 .dark .cozy-form [class*='dark:text-green'],
 .peach-blossom .cozy-form [class*='dark:text-green'] {
-  color: #b9d5dd !important;
+  color: var(--accent) !important;
 }
 
 .cozy-form .text-gray-900,

@@ -1,6 +1,4 @@
 .planner-schedule { --planner-days: 7; min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 1rem; background: var(--card); }
-.planner-input { min-height: 2.75rem; width: 100%; border: 1px solid var(--border); border-radius: .75rem; background: var(--background); padding: .6rem .75rem; color: var(--foreground); font-size: .875rem; }
-.planner-input:focus-visible { border-color: var(--ring); }
 .planner-day-headings { display: grid; grid-template-columns: 3.5rem repeat(var(--planner-days), minmax(5.5rem, 1fr)); min-width: calc(3.5rem + var(--planner-days) * 5.5rem); border-bottom: 1px solid var(--border); background: var(--card); position: sticky; top: 0; z-index: 20; }
 .planner-time-corner { border-right: 1px solid var(--border); }
 .planner-day-heading { min-height: 3.5rem; padding: .4rem; border-right: 1px solid var(--border); color: var(--muted-foreground); }
@@ -47,7 +45,7 @@
 .planner-time-row { position: relative; min-height: 5.5rem; cursor: crosshair; background-image: repeating-linear-gradient(to right, transparent 0, transparent 15px, color-mix(in srgb, var(--border) 45%, transparent) 16px), repeating-linear-gradient(to right, transparent 0, transparent 63px, var(--border) 64px); }
 .planner-now-line-horizontal { position: absolute; top: 0; bottom: 0; z-index: 10; border-left: 2px solid var(--danger); pointer-events: none; }
 .planner-now-line-horizontal span { top: 0; translate: -50% 0; }
-[data-color="sage"] { --planner-color: #6c9a7d; } [data-color="forest"] { --planner-color: #356859; } [data-color="sky"] { --planner-color: #5e9aad; } [data-color="blue"] { --planner-color: #557bb0; } [data-color="violet"] { --planner-color: #806baa; } [data-color="rose"] { --planner-color: #b76f7d; } [data-color="amber"] { --planner-color: #b1833f; } [data-color="clay"] { --planner-color: #a46550; }
+[data-color="sage"] { --planner-color: var(--planner-sage); } [data-color="forest"] { --planner-color: var(--planner-forest); } [data-color="sky"] { --planner-color: var(--planner-sky); } [data-color="blue"] { --planner-color: var(--planner-blue); } [data-color="violet"] { --planner-color: var(--planner-violet); } [data-color="rose"] { --planner-color: var(--planner-rose); } [data-color="amber"] { --planner-color: var(--planner-amber); } [data-color="clay"] { --planner-color: var(--planner-clay); }
 @media (max-width: 767px) {
   .planner-day-headings, .planner-all-day { display: none; }
   .planner-mobile-all-day { display: grid; grid-template-columns: 3.25rem minmax(0, 1fr); min-height: 2.75rem; border-bottom: 1px solid var(--border); }

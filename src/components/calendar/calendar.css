@@ -111,7 +111,9 @@
 .calendar-legend__low { border-color: var(--calendar-low-border); background: var(--calendar-low-bg); }
 .calendar-legend__neutral { border-color: var(--border); background: var(--calendar-neutral-bg); }
 
-.dark .habit-calendar {
+/* Both dark-background themes need the dark tones; peach previously fell back to the light pinks. */
+.dark .habit-calendar,
+.peach-blossom .habit-calendar {
   --calendar-progress-start: #66572c;
   --calendar-progress-end: #286b45;
   --calendar-low-bg: #4b2b29;

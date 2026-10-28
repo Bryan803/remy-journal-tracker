@@ -71,13 +71,13 @@ export function Modal({
             <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
               <h2
                 id="modal-title"
-                className="text-lg font-semibold text-[var(--foreground)]"
+                className="font-sans-ui text-lg font-semibold text-[var(--foreground)]"
               >
                 {title}
               </h2>
               <button
                 onClick={onClose}
-                className="flex h-11 w-11 items-center justify-center rounded-xl text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+                className="flex h-11 w-11 items-center justify-center rounded-xl text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                 aria-label="Close modal"
               >
                 <CloseIcon className="w-5 h-5" />
@@ -116,15 +116,18 @@ function CloseIcon({ className }: { className?: string }) {
 
 interface ModalFooterProps {
   children: ReactNode;
+  /** Destructive action, pinned to the left of the footer, apart from Cancel/primary (plan rule 1). */
+  danger?: ReactNode;
   className?: string;
 }
 
-export function ModalFooter({ children, className = '' }: ModalFooterProps) {
+export function ModalFooter({ children, danger, className = '' }: ModalFooterProps) {
   return (
     <div
-      className={`mt-4 -mx-6 -mb-6 flex items-center justify-end gap-3 rounded-b-3xl border-t border-[var(--border)] bg-[var(--secondary)] px-6 py-4 pt-4 ${className}`}
+      className={`mt-4 -mx-6 -mb-6 flex flex-wrap items-center gap-3 rounded-b-3xl border-t border-[var(--border)] bg-[var(--secondary)] px-6 py-4 ${danger ? 'justify-between' : 'justify-end'} ${className}`}
     >
-      {children}
+      {danger && <div className="flex items-center gap-3">{danger}</div>}
+      <div className="flex items-center gap-3">{children}</div>
     </div>
   );
 }

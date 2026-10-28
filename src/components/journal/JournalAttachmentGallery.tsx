@@ -80,7 +80,7 @@ export function JournalAttachmentGallery({
     <section aria-labelledby="journal-attachments-heading">
       <h2
         id="journal-attachments-heading"
-        className="mb-3 text-sm font-medium text-gray-700 dark:text-gray-300"
+        className="mb-3 text-sm font-medium text-[var(--foreground)]"
       >
         Attachments
       </h2>
@@ -88,13 +88,13 @@ export function JournalAttachmentGallery({
         {attachments.map((attachment) => (
           <figure
             key={attachment.id}
-            className="aspect-square overflow-hidden rounded-lg bg-gray-100 dark:bg-gray-800"
+            className="aspect-square overflow-hidden rounded-lg bg-[var(--secondary)]"
           >
             {signedUrls[attachment.url] ? (
               <button
                 type="button"
                 onClick={() => setActiveIndex(attachments.indexOf(attachment))}
-                className="h-full w-full cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-inset focus:ring-green-500"
+                className="h-full w-full cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[var(--ring)]"
                 aria-label={`Open image ${attachments.indexOf(attachment) + 1} of ${attachments.length}`}
               >
                 {/* User uploads use short-lived URLs from the private storage bucket. */}

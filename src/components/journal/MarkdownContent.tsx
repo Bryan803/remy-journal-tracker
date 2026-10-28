@@ -35,7 +35,7 @@ export function MarkdownContent({ source }: MarkdownContentProps) {
             return (
               <a
                 href={href}
-                className="text-green-700 underline decoration-green-500/50 underline-offset-2 hover:text-green-800 dark:text-green-400 dark:hover:text-green-300"
+                className="text-[var(--primary-text)] underline decoration-[color:color-mix(in_srgb,var(--primary-text)_50%,transparent)] underline-offset-2 hover:opacity-80"
                 target={isExternal ? '_blank' : undefined}
                 rel={isExternal ? 'noopener noreferrer' : undefined}
               >
@@ -44,7 +44,7 @@ export function MarkdownContent({ source }: MarkdownContentProps) {
             );
           },
           blockquote: ({ children }) => (
-            <blockquote className="my-5 border-l-4 border-gray-300 pl-4 text-gray-600 dark:border-gray-600 dark:text-gray-300">
+            <blockquote className="my-5 border-l-4 border-[var(--border)] pl-4 text-[var(--muted-foreground)]">
               {children}
             </blockquote>
           ),
@@ -62,7 +62,7 @@ export function MarkdownContent({ source }: MarkdownContentProps) {
                 className={
                   isBlock
                     ? `${className} text-sm`
-                    : 'rounded bg-gray-100 px-1.5 py-0.5 text-sm dark:bg-gray-800'
+                    : 'rounded bg-[var(--secondary)] px-1.5 py-0.5 text-sm'
                 }
               >
                 {children}
@@ -70,12 +70,12 @@ export function MarkdownContent({ source }: MarkdownContentProps) {
             );
           },
           pre: ({ children }) => (
-            <pre className="my-5 overflow-x-auto rounded-lg bg-gray-950 p-4 text-gray-100">
+            <pre className="my-5 overflow-x-auto rounded-lg bg-[var(--secondary)] p-4 text-[var(--foreground)]">
               {children}
             </pre>
           ),
           hr: () => (
-            <hr className="my-8 border-gray-200 dark:border-gray-700" />
+            <hr className="my-8 border-[var(--border)]" />
           ),
           table: ({ children }) => (
             <div className="my-5 overflow-x-auto">
@@ -85,12 +85,12 @@ export function MarkdownContent({ source }: MarkdownContentProps) {
             </div>
           ),
           th: ({ children }) => (
-            <th className="border border-gray-300 bg-gray-100 px-3 py-2 text-left font-semibold dark:border-gray-700 dark:bg-gray-800">
+            <th className="border border-[var(--border)] bg-[var(--secondary)] px-3 py-2 text-left font-semibold">
               {children}
             </th>
           ),
           td: ({ children }) => (
-            <td className="border border-gray-300 px-3 py-2 dark:border-gray-700">
+            <td className="border border-[var(--border)] px-3 py-2">
               {children}
             </td>
           ),

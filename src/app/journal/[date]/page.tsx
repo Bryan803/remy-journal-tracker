@@ -4,6 +4,7 @@ import { isMatch } from 'date-fns';
 import { createClient } from '@/lib/supabase/server';
 import type { JournalEntry } from '@/types/database';
 import { isPrivacyUnlocked } from '@/lib/privacy';
+import { buttonClass } from '@/components/ui';
 import {
   JournalDateNavigation,
   JournalEntryView,
@@ -60,10 +61,7 @@ export default async function JournalEntryPage({ params }: PageProps) {
   return (
     <div className="max-w-3xl mx-auto px-4 py-8">
       <div className="flex items-center justify-between mb-6">
-        <Link
-          href="/journal"
-          className="inline-flex items-center gap-1 text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
-        >
+        <Link href="/journal" className={buttonClass('ghost', 'sm')}>
           <ChevronLeftIcon className="w-5 h-5" />
           Back to Journal
         </Link>

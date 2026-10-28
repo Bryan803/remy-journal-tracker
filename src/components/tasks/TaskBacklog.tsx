@@ -9,7 +9,8 @@ import { useRef, useState, useTransition, type DragEvent, type FormEvent } from 
 import { createTask, deleteTask, importTasks, promoteTask, reorderTasks, suggestTasks, updateTask } from '@/actions/tasks';
 import { moveTask } from '@/lib/tasks';
 import { parseTaskList, serializeTaskList, type TaskListFormat } from '@/lib/tasks/io';
-import { Button, Modal, ModalFooter } from '@/components/ui';
+import { Button, Modal, ModalFooter, buttonClass } from '@/components/ui';
+import { ActionMenu } from '@/components/ui/ActionMenu';
 import type { DayTaskType, Task } from '@/types/database';
 
 export function TaskBacklog({ initialTasks, todayKey }: { initialTasks: Task[]; todayKey: string }) {
@@ -21,11 +22,9 @@ export function TaskBacklog({ initialTasks, todayKey }: { initialTasks: Task[]; 
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: 'error' | 'status'; text: string; viewDate?: string } | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const [exportOpen, setExportOpen] = useState(false);
   const [pending, startTransition] = useTransition();
 
   const exportBacklog = (format: TaskListFormat) => {
-    setExportOpen(false);
     const text = serializeTaskList(tasks.map((task) => ({ name: task.name, effort: task.effort })), format);
     const extension = format === 'md' ? 'md' : format;
     const blob = new Blob([text], { type: format === 'csv' ? 'text/csv' : 'text/plain' });
@@ -71,17 +70,16 @@ export function TaskBacklog({ initialTasks, todayKey }: { initialTasks: Task[]; 
   return <>
     <section aria-labelledby="task-backlog-heading" className="rounded-3xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_10px_30px_rgb(48_61_52_/_0.06)] sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><p className="text-sm font-medium text-[#6c8777]">Undated tasks</p><h1 id="task-backlog-heading" className="mt-1 text-2xl font-semibold">Task backlog</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--muted-foreground)]">Keep loose tasks here, easiest at the top. Drag a task or use the arrow buttons to set its position.</p></div>
+        <div><h1 id="task-backlog-heading" className="text-2xl font-semibold">Task backlog</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--muted-foreground)]">Keep loose tasks here, easiest at the top. Drag a task or use the arrow buttons to set its position.</p></div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/tasks/history" className="inline-flex min-h-11 items-center px-3 text-sm font-medium text-[var(--muted-foreground)]">History</Link>
-          <div className="relative">
-            <Button type="button" variant="secondary" aria-haspopup="menu" aria-expanded={exportOpen} disabled={tasks.length === 0} onClick={() => setExportOpen((open) => !open)}>Export</Button>
-            {exportOpen && <div role="menu" className="absolute right-0 z-10 mt-1 w-40 rounded-xl border border-[var(--border)] bg-[var(--card)] p-1 shadow-lg">
-              {([['txt', 'Plain text (.txt)'], ['md', 'Markdown (.md)'], ['csv', 'Spreadsheet (.csv)']] as const).map(([format, label]) => <button key={format} type="button" role="menuitem" onClick={() => exportBacklog(format)} className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-[var(--secondary)]">{label}</button>)}
-            </div>}
-          </div>
-          <Button type="button" variant="secondary" onClick={() => setImportOpen(true)}>Import</Button>
+          <Link href="/tasks/history" className={buttonClass('ghost', 'sm')}>History</Link>
           <Button type="button" variant="secondary" disabled={pending || tasks.length < 2} onClick={() => startTransition(async () => { const result = await suggestTasks(); if (result.data) setTasks(result.data); report(result.error, 'Unpinned tasks sorted by effort and age.'); })}>Suggest order</Button>
+          <Button type="button" variant="secondary" onClick={() => setImportOpen(true)}>Import</Button>
+          <ActionMenu label="Export backlog" items={[
+            { label: 'Export as text (.txt)', onSelect: () => exportBacklog('txt'), disabled: tasks.length === 0 },
+            { label: 'Export as Markdown (.md)', onSelect: () => exportBacklog('md'), disabled: tasks.length === 0 },
+            { label: 'Export as spreadsheet (.csv)', onSelect: () => exportBacklog('csv'), disabled: tasks.length === 0 },
+          ]} />
         </div>
       </div>
 
@@ -91,7 +89,7 @@ export function TaskBacklog({ initialTasks, todayKey }: { initialTasks: Task[]; 
         <Button type="submit" disabled={!name.trim()} isLoading={pending}>Add task</Button>
       </form>
 
-      {message && <p className={`mt-4 rounded-xl px-3 py-2 text-sm ${message.kind === 'error' ? 'bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-200' : 'bg-[var(--primary-soft)] text-[var(--primary)]'}`} role={message.kind === 'error' ? 'alert' : 'status'}>{message.text}{message.viewDate && <> · <Link href={`/?date=${message.viewDate}`} className="font-semibold underline underline-offset-2">View</Link></>}</p>}
+      {message && <p className={`mt-4 rounded-xl px-3 py-2 text-sm ${message.kind === 'error' ? 'border border-[color:color-mix(in_srgb,var(--danger)_40%,transparent)] bg-[var(--danger-soft)] text-[var(--danger)]' : 'bg-[var(--primary-soft)] text-[var(--primary-text)]'}`} role={message.kind === 'error' ? 'alert' : 'status'}>{message.text}{message.viewDate && <> · <Link href={`/?date=${message.viewDate}`} className="font-semibold underline underline-offset-2">View</Link></>}</p>}
 
       {tasks.length === 0 ? <p className="mt-6 rounded-2xl border border-dashed border-[var(--border)] px-4 py-10 text-center text-sm text-[var(--muted-foreground)]">Your backlog is clear.</p> : <ol className="mt-6 space-y-3">{tasks.map((task, index) => <li key={task.id} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (draggedId) move(draggedId, index); setDraggedId(null); }}>
         <article className={`rounded-2xl border bg-[var(--background)] p-3 transition-colors ${draggedId === task.id ? 'border-[var(--primary)] opacity-60' : 'border-[var(--border)]'}`}>

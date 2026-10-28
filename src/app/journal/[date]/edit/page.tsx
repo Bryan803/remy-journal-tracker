@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { isMatch } from 'date-fns';
 import { createClient } from '@/lib/supabase/server';
 import { JournalDateNavigation, JournalEditor } from '@/components/journal';
+import { buttonClass } from '@/components/ui';
 import type { JournalEntry, JournalTemplate } from '@/types/database';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 
@@ -61,10 +62,7 @@ export default async function JournalEditPage({ params }: PageProps) {
   return (
     <div className="max-w-3xl mx-auto px-4 py-8">
       <div className="flex items-center justify-between mb-6">
-        <Link
-          href={entry ? `/journal/${date}` : '/journal'}
-          className="inline-flex items-center gap-1 text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
-        >
+        <Link href={entry ? `/journal/${date}` : '/journal'} className={buttonClass('ghost', 'sm')}>
           <ChevronLeftIcon className="w-5 h-5" />
           {entry ? 'Back to Entry' : 'Back to Journal'}
         </Link>
