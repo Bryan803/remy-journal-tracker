@@ -78,7 +78,7 @@ export function YesNoHabit({
       data-testid={`habit-yesno-${habit.id}`}
       className={`min-w-0 transition-[background-color,border-color] ${
         flat
-          ? `rounded-2xl p-2 ${isCompleted ? 'bg-[var(--done-soft)]' : ''}`
+          ? `rounded-2xl border p-3 ${isCompleted ? 'border-[var(--done-border)] bg-[var(--done-soft)]' : 'border-[var(--border)]'}`
           : `rounded-2xl border p-4 ${
               isCompleted
                 ? 'border-[var(--done-border)] bg-[var(--done-soft)]'

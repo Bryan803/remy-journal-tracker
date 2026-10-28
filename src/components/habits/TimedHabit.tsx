@@ -197,7 +197,7 @@ export function TimedHabit({
       data-testid={`habit-timed-${habit.id}`}
       className={`transition-all ${
         flat
-          ? `rounded-2xl p-2 ${isCompleted ? 'bg-[var(--done-soft)]' : ''}`
+          ? `rounded-2xl border p-3 ${isCompleted ? 'border-[var(--done-border)] bg-[var(--done-soft)]' : 'border-[var(--border)]'}`
           : `rounded-2xl border p-4 ${
               isCompleted
                 ? 'border-[var(--done-border)] bg-[var(--done-soft)]'

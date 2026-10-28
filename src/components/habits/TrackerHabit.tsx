@@ -18,7 +18,7 @@ interface TrackerHabitProps {
 
 // Flat rows drop the bordered card; the bordered card is kept elsewhere (e.g. habit detail).
 const shellClass = (flat: boolean) =>
-  flat ? 'rounded-2xl p-2' : 'rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4';
+  flat ? 'rounded-2xl border border-[var(--border)] p-3' : 'rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4';
 
 export function TrackerHabit({ habit, completion, dateKey, onUpdate, flat = false }: TrackerHabitProps) {
   if (habit.tracker_mode === 'number') {

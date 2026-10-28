@@ -75,7 +75,7 @@ export function CountHabit({ habit, completion, dateKey, onUpdate, flat = false 
       data-testid={`habit-count-${habit.id}`}
       className={`transition-all ${
         flat
-          ? `rounded-2xl p-2 ${isCompleted ? 'bg-[var(--done-soft)]' : ''}`
+          ? `rounded-2xl border p-3 ${isCompleted ? 'border-[var(--done-border)] bg-[var(--done-soft)]' : 'border-[var(--border)]'}`
           : `rounded-2xl border p-4 ${isCompleted ? 'border-[var(--done-border)] bg-[var(--done-soft)]' : 'border-[var(--border)] bg-[var(--card)]'}`
       }`}
       aria-busy={isPending || undefined}

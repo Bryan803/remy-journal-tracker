@@ -18,9 +18,10 @@ const variantStyles: Record<ButtonVariant, string> = {
   secondary:
     'border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:bg-[var(--muted)] focus:ring-[var(--ring)]',
   ghost:
-    'bg-transparent text-[var(--primary)] shadow-none hover:bg-[var(--primary-soft)] focus:ring-[var(--ring)]',
+    'bg-transparent text-[var(--primary-text)] shadow-none hover:bg-[var(--primary-soft)] focus:ring-[var(--ring)]',
   danger:
-    'bg-[var(--danger)] text-white hover:brightness-90 focus:ring-[var(--danger)]',
+    // Tinted, not solid: solid pink/red with white text was unreadable on the dark themes.
+    'border border-[color:color-mix(in_srgb,var(--danger)_45%,transparent)] bg-[var(--danger-soft)] text-[var(--danger)] hover:brightness-110 focus:ring-[var(--danger)]',
 };
 
 const sizeStyles: Record<ButtonSize, string> = {
