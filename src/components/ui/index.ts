@@ -1,9 +1,13 @@
-export { Button, buttonClass } from './Button';
-export type { ButtonVariant, ButtonSize } from './Button';
+export { Button } from './Button';
+// buttonClass + its types come from the plain (non-client) module so Server Components can use them
+// without crossing the 'use client' boundary (which throws at request time in production).
+export { buttonClass } from './buttonClass';
+export type { ButtonVariant, ButtonSize } from './buttonClass';
 
 export { Card, CardHeader, CardTitle, CardContent } from './Card';
 
 export { Modal, ModalFooter } from './Modal';
+export { ConfirmModal } from './ConfirmModal';
 
 export { Spinner, FullPageSpinner } from './Spinner';
 

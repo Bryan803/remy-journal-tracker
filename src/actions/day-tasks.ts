@@ -142,8 +142,11 @@ export async function updateDayTask(taskId: string, input: UpdateDayTaskInput) {
 export async function updateDayTaskProgress(taskId: string, dateKey: string, value: number) {
   const { supabase, userId, error: authError } = await authenticatedClient();
   if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
-  try { await requireEditableTaskDate(supabase, userId, dateKey); } catch (error) { return { data: null, error: error as Error }; }
-  const result = await getOwnedTask(supabase, userId, taskId);
+  const [editable, result] = await Promise.all([
+    requireEditableTaskDate(supabase, userId, dateKey).then(() => null).catch((error: Error) => error),
+    getOwnedTask(supabase, userId, taskId),
+  ]);
+  if (editable) return { data: null, error: editable };
   const task = result.data as DayTask | null;
   if (result.error || !task || task.type !== 'track') return { data: null, error: result.error ?? new Error('Tracking task not found') };
   const currentValue = Math.max(0, Math.round(value * 100) / 100);
@@ -160,8 +163,11 @@ export async function completeDayTaskAtTime(taskId: string, dateKey: string, com
   const { supabase, userId, error: authError } = await authenticatedClient();
   if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(completedTime)) return { data: null, error: new Error('Enter a valid time.') };
-  try { await requireEditableTaskDate(supabase, userId, dateKey); } catch (error) { return { data: null, error: error as Error }; }
-  const result = await getOwnedTask(supabase, userId, taskId);
+  const [editable, result] = await Promise.all([
+    requireEditableTaskDate(supabase, userId, dateKey).then(() => null).catch((error: Error) => error),
+    getOwnedTask(supabase, userId, taskId),
+  ]);
+  if (editable) return { data: null, error: editable };
   const task = result.data as DayTask | null;
   if (result.error || !task || task.type !== 'time') return { data: null, error: result.error ?? new Error('Time task not found') };
   const submittedAt = new Date().toISOString();
@@ -171,11 +177,17 @@ export async function completeDayTaskAtTime(taskId: string, dateKey: string, com
 export async function setDayTaskCompleted(taskId: string, dateKey: string, completed: boolean) {
   const { supabase, userId, error: authError } = await authenticatedClient();
   if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
-  try { await requireEditableTaskDate(supabase, userId, dateKey); } catch (error) { return { data: null, error: error as Error }; }
-  const result = await getOwnedTask(supabase, userId, taskId);
+  // The editable-date check (needs the profile tz), the owned-task read and the prior state are
+  // independent — run them in one round-trip instead of four serial hops (cuts tap latency,
+  // especially cross-region on hosted Supabase).
+  const [editable, result, previous] = await Promise.all([
+    requireEditableTaskDate(supabase, userId, dateKey).then(() => null).catch((error: Error) => error),
+    getOwnedTask(supabase, userId, taskId),
+    effectiveState(supabase, userId, taskId, dateKey),
+  ]);
+  if (editable) return { data: null, error: editable };
   const task = result.data as DayTask | null;
   if (result.error || !task || task.type !== 'yes_no') return { data: null, error: result.error ?? new Error('Yes/no task not found') };
-  const previous = await effectiveState(supabase, userId, taskId, dateKey);
   const submittedAt = new Date().toISOString();
   return saveState(supabase, task, dateKey, {
     current_value: previous?.current_value ?? null,

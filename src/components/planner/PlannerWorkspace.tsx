@@ -27,7 +27,7 @@ import {
 import { addCalendarDays, formatCalendarDateKey } from '@/lib/calendar-date';
 import { planBlockSave, type BlockEditScope } from '@/lib/planner/block-editor';
 import { recordCompletion } from '@/lib/habits/completions';
-import { Button, Modal, ModalFooter } from '@/components/ui';
+import { Button, Modal, ModalFooter, ConfirmModal } from '@/components/ui';
 import { DateChips } from '@/components/ui/DateChips';
 import { StatusMark } from '@/components/ui/StatusMark';
 import { NumberStepper } from '@/components/ui/NumberStepper';
@@ -492,6 +492,7 @@ function CalendarManager({ isOpen, calendars, onClose, onChanged }: { isOpen: bo
   const [editName, setEditName] = useState('');
   const [editColor, setEditColor] = useState<PlannerCalendar['color_token']>('sage');
   const [editPrivate, setEditPrivate] = useState(false);
+  const [deletingCalendar, setDeletingCalendar] = useState<PlannerCalendar | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const inputFor = (calendar: PlannerCalendar, overrides: Partial<PlannerCalendarInput> = {}): PlannerCalendarInput => ({
@@ -524,7 +525,7 @@ function CalendarManager({ isOpen, calendars, onClose, onChanged }: { isOpen: bo
     setEditingId(calendar.id); setEditName(calendar.name); setEditColor(calendar.color_token); setEditPrivate(calendar.is_private); setError(null);
   };
 
-  return <Modal isOpen={isOpen} onClose={onClose} title="Calendars" size="lg"><div className="space-y-4">
+  return <><Modal isOpen={isOpen} onClose={onClose} title="Calendars" size="lg"><div className="space-y-4">
     <div className="space-y-2">{calendars.map((calendar, index) => <section key={calendar.id} className="rounded-xl border border-[var(--border)] p-3" aria-label={`${calendar.name} calendar`}>
       {editingId === calendar.id ? <div className="space-y-3">
         <Field label="Calendar name"><input value={editName} onChange={(event) => setEditName(event.target.value)} maxLength={80} className="planner-input" /></Field>
@@ -537,13 +538,16 @@ function CalendarManager({ isOpen, calendars, onClose, onChanged }: { isOpen: bo
           <Button variant="ghost" aria-label={`Move ${calendar.name} up`} disabled={pending || index === 0} onClick={() => move(index, -1)}>Move up</Button>
           <Button variant="ghost" aria-label={`Move ${calendar.name} down`} disabled={pending || index === calendars.length - 1} onClick={() => move(index, 1)}>Move down</Button>
           <Button variant="ghost" disabled={pending} onClick={() => beginEdit(calendar)}>Edit</Button>
-          <Button variant="danger" disabled={pending || calendars.length <= 1} onClick={() => { if (window.confirm(`Delete ${calendar.name}? Its planner events will also be deleted.`)) run(() => deletePlannerCalendar(calendar.id)); }}>Delete</Button>
+          <Button variant="danger" disabled={pending || calendars.length <= 1} onClick={() => setDeletingCalendar(calendar)}>Delete</Button>
         </div>
       </>}
     </section>)}</div>
     <fieldset className="rounded-xl bg-[var(--secondary)] p-4"><legend className="px-1 text-sm font-semibold">New calendar</legend><div className="mt-2 space-y-3"><Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="planner-input" /></Field><Field label="Color"><Select value={color} onChange={(e) => setColor(e.target.value as PlannerCalendar['color_token'])} className="planner-input">{colorOptions.map((item) => <option key={item.token} value={item.token}>{item.label}</option>)}</Select></Field><label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={isPrivate} onChange={(e) => setPrivate(e.target.checked)} /> Private calendar</label><Button isLoading={pending} onClick={() => run(() => createPlannerCalendar({ name, colorToken: color, isPrivate, position: calendars.length }), () => setName(''))}>Create calendar</Button></div></fieldset>
     {error && <p role="alert" className="rounded-xl bg-[var(--danger-soft)] p-3 text-sm text-[var(--danger)]">{error}</p>}
-  </div><ModalFooter><Button variant="secondary" onClick={onClose}>Done</Button></ModalFooter></Modal>;
+  </div><ModalFooter><Button variant="secondary" onClick={onClose}>Done</Button></ModalFooter></Modal>
+  <ConfirmModal open={Boolean(deletingCalendar)} title="Delete calendar?" pending={pending} onClose={() => setDeletingCalendar(null)} onConfirm={() => { const target = deletingCalendar; if (!target) return; run(() => deletePlannerCalendar(target.id), () => setDeletingCalendar(null)); }}>
+    Delete <span className="font-semibold text-[var(--foreground)]">{deletingCalendar?.name}</span>? Its planner events will also be deleted.
+  </ConfirmModal></>;
 }
 
 function DailyLogPanel({ data, onChanged }: { data: PlannerWeekData; onChanged?: () => void }) {

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { ThemeProvider } from '@/components/layout/ThemeProvider';
+import { ThemeColorMeta } from '@/components/layout/ThemeColorMeta';
 import { AppShell } from '@/components/layout/AppShell';
 import { ToastProvider } from '@/components/ui/Toast';
 import { Plus_Jakarta_Sans, Fraunces } from 'next/font/google';
@@ -38,9 +39,9 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  // Match the browser chrome to the app surface. next-themes is class-based, so this keys off the
-  // OS scheme (the closest signal available at the document level): paper in light, charcoal in dark
-  // (which also covers the peach-blossom dark surface).
+  // Pre-hydration fallback for the browser chrome, keyed to the OS scheme. Once the client knows the
+  // exact next-themes value, <ThemeColorMeta> overrides this with the precise theme colour (including
+  // peach blossom, which a media query can't distinguish from dark).
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: '#f6f3ed' },
     { media: '(prefers-color-scheme: dark)', color: '#171b18' },
@@ -59,6 +60,7 @@ export default function RootLayout({
       </head>
       <body className={`${plusJakartaSans.variable} ${fraunces.variable} min-h-screen antialiased`}>
         <ThemeProvider>
+          <ThemeColorMeta />
           <ToastProvider>
             <AppShell>{children}</AppShell>
           </ToastProvider>

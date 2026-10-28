@@ -9,7 +9,7 @@ import { useRef, useState, useTransition, type DragEvent, type FormEvent } from 
 import { createTask, deleteTask, importTasks, promoteTask, reorderTasks, suggestTasks, updateTask } from '@/actions/tasks';
 import { moveTask } from '@/lib/tasks';
 import { parseTaskList, serializeTaskList, type TaskListFormat } from '@/lib/tasks/io';
-import { Button, Modal, ModalFooter, buttonClass } from '@/components/ui';
+import { Button, Modal, ModalFooter, ConfirmModal, buttonClass } from '@/components/ui';
 import { ActionMenu } from '@/components/ui/ActionMenu';
 import type { DayTaskType, Task } from '@/types/database';
 
@@ -19,6 +19,7 @@ export function TaskBacklog({ initialTasks, todayKey }: { initialTasks: Task[]; 
   const [effort, setEffort] = useState('');
   const [editing, setEditing] = useState<Task | null>(null);
   const [promoting, setPromoting] = useState<Task | null>(null);
+  const [deleting, setDeleting] = useState<Task | null>(null);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: 'error' | 'status'; text: string; viewDate?: string } | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -101,12 +102,15 @@ export function TaskBacklog({ initialTasks, todayKey }: { initialTasks: Task[]; 
               <button type="button" disabled={pending || index === tasks.length - 1} onClick={() => move(task.id, index + 1)} aria-label={`Move ${task.name} down`} className="interaction-target min-h-11 rounded-xl px-3 text-sm font-semibold text-[var(--muted-foreground)] hover:bg-[var(--secondary)] disabled:opacity-40">↓</button>
               <Button type="button" size="sm" variant="secondary" aria-label={`Schedule ${task.name}`} onClick={() => setPromoting(task)}>Schedule</Button>
               <Button type="button" size="sm" variant="ghost" aria-label={`Edit ${task.name}`} onClick={() => setEditing(task)}>Edit</Button>
-              <Button type="button" size="sm" variant="ghost" aria-label={`Delete ${task.name}`} disabled={pending} onClick={() => { if (!window.confirm(`Delete “${task.name}”?`)) return; startTransition(async () => { const result = await deleteTask(task.id); if (!result.error) setTasks((current) => current.filter((item) => item.id !== task.id)); report(result.error, 'Task deleted.'); }); }}>Delete</Button>
+              <Button type="button" size="sm" variant="ghost" aria-label={`Delete ${task.name}`} disabled={pending} onClick={() => setDeleting(task)}>Delete</Button>
             </div>
           </div>}
         </article>
       </li>)}</ol>}
     </section>
+    <ConfirmModal open={Boolean(deleting)} title="Delete task?" pending={pending} onClose={() => setDeleting(null)} onConfirm={() => { const target = deleting; if (!target) return; startTransition(async () => { const result = await deleteTask(target.id); if (!result.error) setTasks((current) => current.filter((item) => item.id !== target.id)); setDeleting(null); report(result.error, 'Task deleted.'); }); }}>
+      Delete <span className="font-semibold text-[var(--foreground)]">{deleting?.name}</span>? This cannot be undone.
+    </ConfirmModal>
     <PromoteTaskModal task={promoting} todayKey={todayKey} pending={pending} onClose={() => setPromoting(null)} onPromote={(input) => { if (!promoting) return; startTransition(async () => { const result = await promoteTask(promoting.id, input); if (result.data) { setTasks((current) => current.filter((item) => item.id !== promoting.id)); setPromoting(null); } report(result.error, result.error ? '' : `Added to ${formatCalendarDateKey(input.taskDate, { weekday: 'short', day: 'numeric', month: 'short' })}`, result.error ? undefined : input.taskDate); }); }} />
     <BacklogImportModal isOpen={importOpen} pending={pending} existingNames={tasks.map((task) => task.name)} onClose={() => setImportOpen(false)} onImport={(items) => startTransition(async () => {
       const result = await importTasks(items);
