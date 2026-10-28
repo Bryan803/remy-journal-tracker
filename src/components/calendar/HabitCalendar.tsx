@@ -179,16 +179,16 @@ export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, r
 
   return (
     <section className="habit-calendar" data-testid="habit-calendar" aria-label="Calendar" aria-busy={loadingRange === visibleRangeKey || undefined}>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl bg-[var(--secondary)] p-1" role="group" aria-label="Calendar view">
+      <div className="mb-4 flex flex-nowrap items-center justify-between gap-2">
+        <div className="inline-flex shrink-0 rounded-xl bg-[var(--secondary)] p-1" role="group" aria-label="Calendar view">
           {(['month', 'week', 'day'] as CalendarView[]).map((item) => (
-            <button key={item} type="button" aria-pressed={view === item} onClick={() => changeState(selectedDate, item)} className={`interaction-target min-h-11 rounded-lg px-3 text-sm font-semibold capitalize ${view === item ? 'bg-[var(--card)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{item[0].toUpperCase() + item.slice(1)}</button>
+            <button key={item} type="button" aria-pressed={view === item} onClick={() => changeState(selectedDate, item)} className={`interaction-target min-h-11 rounded-lg px-2.5 text-sm font-semibold capitalize sm:px-3 ${view === item ? 'bg-[var(--card)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{item[0].toUpperCase() + item.slice(1)}</button>
           ))}
         </div>
-        <div className="flex items-center gap-1" aria-label={`${view} navigation`}>
-          <button type="button" aria-label={`Previous ${view}`} onPointerEnter={() => prefetchRange(stepCalendarDate(selectedDate, view, -1))} onFocus={() => prefetchRange(stepCalendarDate(selectedDate, view, -1))} onClick={() => changeState(stepCalendarDate(selectedDate, view, -1))} className="interaction-target h-11 w-11 rounded-xl text-xl">‹</button>
-          <Link data-testid="calendar-navigation-label" href={`/day/${selectedDate}`} className="interaction-target inline-flex min-h-11 min-w-32 items-center justify-center rounded-xl px-2 text-center text-sm font-semibold">{navigationLabel}</Link>
-          <button type="button" aria-label={`Next ${view}`} onPointerEnter={() => prefetchRange(stepCalendarDate(selectedDate, view, 1))} onFocus={() => prefetchRange(stepCalendarDate(selectedDate, view, 1))} onClick={() => changeState(stepCalendarDate(selectedDate, view, 1))} className="interaction-target h-11 w-11 rounded-xl text-xl">›</button>
+        <div className="flex min-w-0 items-center gap-1" aria-label={`${view} navigation`}>
+          <button type="button" aria-label={`Previous ${view}`} onPointerEnter={() => prefetchRange(stepCalendarDate(selectedDate, view, -1))} onFocus={() => prefetchRange(stepCalendarDate(selectedDate, view, -1))} onClick={() => changeState(stepCalendarDate(selectedDate, view, -1))} className="interaction-target h-11 w-11 shrink-0 rounded-xl text-xl">‹</button>
+          <Link data-testid="calendar-navigation-label" href={`/day/${selectedDate}`} className="interaction-target inline-flex min-h-11 min-w-0 flex-1 items-center justify-center truncate rounded-xl px-1 text-center text-sm font-semibold sm:min-w-32">{navigationLabel}</Link>
+          <button type="button" aria-label={`Next ${view}`} onPointerEnter={() => prefetchRange(stepCalendarDate(selectedDate, view, 1))} onFocus={() => prefetchRange(stepCalendarDate(selectedDate, view, 1))} onClick={() => changeState(stepCalendarDate(selectedDate, view, 1))} className="interaction-target h-11 w-11 shrink-0 rounded-xl text-xl">›</button>
         </div>
       </div>
 
