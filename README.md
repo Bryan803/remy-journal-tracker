@@ -1,10 +1,62 @@
 # re;my — Habit tracker, journal, and planner
 
-A personal productivity app built with Next.js 16, React 19, TypeScript,
-Tailwind CSS 4, and Supabase. PostgreSQL Row Level Security scopes data to its
-owner; journal images use private storage and signed URLs.
+> A calm, private place to keep your habits, your plans, and the moments you
+> want to remember — all in one app, on any device.
 
-## Features
+---
+
+## Overview
+
+**re;my** is a personal productivity web app that brings together the things
+most people juggle across several apps:
+
+- **Habits** — the routines you want to keep (drink water, read, meditate,
+  wake up on time) and a gentle record of how they're going.
+- **Tasks** — a simple backlog of to-dos you can schedule onto any day.
+- **A planner** — a day/week calendar for events, task sessions, and habit time,
+  with reminders.
+- **A journal** — a quiet space to write, with Markdown, images, and reusable
+  prompts.
+- **Notes & reminders** — quick captures and nudges for later.
+- **Statistics** — streaks, completion rates, and "how am I actually doing?"
+  at a glance.
+
+### What makes it nice to use
+
+- **Everything in one home.** Open the app and today is right there: the habits
+  you can log, the tasks due, and a calendar of your day — no switching apps.
+- **Private by default.** Your data is yours. Each account only ever sees its
+  own information, journal images live in private storage, and especially
+  personal habits, entries, and notes can be hidden behind a PIN.
+- **Three themes, carefully made.** Light (warm paper), dark, and a soft
+  "peach blossom" theme — each one tuned so text stays readable and nothing
+  looks like an afterthought.
+- **Works on your phone.** Responsive layouts, bottom navigation, 44px tap
+  targets, and installable as an app (PWA) with optional push reminders.
+- **Gentle, not guilt-trippy.** Missed days aren't screaming red by default;
+  you set your own "what counts as off-track" threshold.
+- **Your data stays portable.** Export a full backup, or bring in an existing
+  habit list — nothing is locked in.
+
+### Who it's for
+
+Anyone who wants a single, private, good-looking home for the small daily
+practices and reflections that add up over time — without a subscription,
+a social feed, or an app that nags.
+
+> **Note:** re;my is a self-hosted app you run with your own free Supabase
+> database. It isn't a hosted service you sign up for — see
+> [Local setup](#local-setup) below to run your own copy.
+
+---
+
+## In detail
+
+Built with **Next.js 16, React 19, TypeScript, Tailwind CSS 4, and Supabase**.
+PostgreSQL Row Level Security scopes every row to its owner; journal images use
+private storage with short-lived signed URLs.
+
+### Features
 
 - **Habits:** Yes/No, Count, Timed, Clock time, Input, and Tracker (choice or
   signed number). Daily, specific-weekday, weekly-quota, and interval schedules;
@@ -24,7 +76,18 @@ owner; journal images use private storage and signed URLs.
 - **Data:** section-based YAML backup/restore, legacy habit JSON/CSV exports,
   backlog TXT/Markdown/CSV exchange, and task-history JSON exchange.
 
-## Connect an external calendar
+### Design system
+
+The whole app shares one visual language ("D skin"): colours come only from CSS
+custom-property tokens defined per theme in `src/app/globals.css` (`:root`,
+`.dark`, `.peach-blossom`), so every surface works in light, dark, and peach
+blossom. Fraunces is used for page titles and the Home quote; Plus Jakarta Sans
+everywhere else. One `Button` component covers five roles (primary, secondary,
+ghost, danger, icon), destructive actions are confirmed in modals, inputs share
+a single `.field-input` class, and targets meet 44px with visible focus rings
+and ≥4.5:1 contrast in all three themes.
+
+### Connect an external calendar
 
 Open **Settings → Planner & daily logs → Connected accounts**
 (`/settings/planner`). Connect **Google Calendar** or **Microsoft Outlook**,
@@ -41,7 +104,7 @@ hosted setup.
 Connections import read-only events into Planner. Provider writes, automatic
 background refresh, Apple/iCloud CalDAV, and ICS import/export are not implemented.
 
-## Local setup
+### Local setup
 
 Requires Node **24.x** (`>=24.0.0 <25`), npm, and a Supabase project.
 `.nvmrc` selects Node 24 when using nvm.
@@ -77,23 +140,28 @@ npm run dev
 Open <http://localhost:3000>. Keep `.env.local`, `.env.e2e.local`, OAuth secrets,
 and saved browser sessions out of version control.
 
-## Main routes
+### Main routes
 
 | Route | Purpose |
 | --- | --- |
 | `/` | Home, selected-date progress, and day tasks |
 | `/habits` | Habit directory and management |
+| `/habits/[id]` · `/habits/new` · `/habits/[id]/edit` | Habit detail, create, and edit |
 | `/tasks` | Task backlog and file import/export |
 | `/tasks/history` | Deleted, moved, and completed task history |
+| `/day/[date]` | A single day: habits, tasks, reminders, and journal |
 | `/planner` | Day/Week schedule and daily logs |
 | `/journal` | Journal search and entries |
+| `/journal/[date]` · `/journal/[date]/edit` | Read and edit a day's entry |
 | `/notes` | Notes and reminders |
+| `/private` | PIN-protected habits, entries, and notes |
 | `/stats` | Statistics and scoped habit entry logs |
 | `/settings` | Time zone, themes, privacy, and settings links |
 | `/settings/planner` | External calendar accounts and daily-log templates |
 | `/settings/data` | YAML backup/restore and legacy data exports/import |
+| `/login` · `/forgot-password` · `/reset-password` | Authentication |
 
-## Backup and restore
+### Backup and restore
 
 In **Settings → Data management**, choose sections under **Full backup** and
 select **Download YAML backup**. Private items can be included only while
@@ -111,7 +179,7 @@ storage paths, not image bytes; it excludes calendar connections and the Private
 PIN. Image objects must already belong to the restoring account, so this is
 not a standalone image archive or a cross-account storage transfer.
 
-## Development and verification
+### Development and verification
 
 | Command | Purpose |
 | --- | --- |
@@ -126,31 +194,33 @@ not a standalone image archive or a cross-account storage transfer.
 | `npm run audit:prod` | Audit production dependencies |
 | `npm run verify` | Lint, typecheck, unit tests, build, and production audit |
 
-Verification on 2026-10-01 passed **85 unit files / 465 tests**, TypeScript,
-production build, and the production audit with zero vulnerabilities. Lint has
-one existing login-navigation warning; some component tests emit React `act`
-warnings. These checks do not establish authenticated browser coverage.
+`npm run verify` currently passes clean: ESLint (0 errors, 0 warnings),
+TypeScript, **87 unit files / 489 tests**, the production build, and the
+production audit with zero vulnerabilities. Some component tests emit React
+`act` warnings. These checks do not establish authenticated browser coverage.
 
 Playwright runs public desktop/mobile checks by default. Add the dedicated
 account credentials in [E2E testing](docs/e2e-testing.md) to include signed-in
 journeys. CI runs quality and public browser checks on PRs and main; authenticated
 CI requires a manual workflow dispatch.
 
-## Code layout
+### Code layout
 
 - `src/app/`: routes and page loading.
 - `src/actions/`: authenticated server actions.
-- `src/components/`: feature UI and shared controls.
+- `src/components/`: feature UI and shared controls (`components/ui/` holds the
+  shared `Button`, `Modal`, `Select`, and related primitives).
 - `src/lib/`: habit, calendar, planner, statistics, storage, and backup logic.
 - `src/types/`: application and database types.
 - `supabase/migrations/`: schema, constraints, RLS, and RPC migrations.
 - `tests/unit/` and `tests/e2e/`: Vitest and Playwright coverage.
 - `proxy.ts`: session refresh and route protection.
 
-## Documentation
+### Documentation
 
 - [Supabase setup](docs/supabase-setup.md)
 - [Journal storage setup](docs/supabase-storage-setup.md)
+- [Verify database setup](docs/verify-database-setup.md)
 - [Schema overview](docs/schema.md)
 - [External calendar setup](docs/calendar-integrations.md)
 - [E2E testing](docs/e2e-testing.md)
