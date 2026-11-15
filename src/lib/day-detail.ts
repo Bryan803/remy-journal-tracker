@@ -8,6 +8,9 @@ import { isPrivacyUnlocked } from '@/lib/privacy';
 import { applyDayTaskStatesAsOf } from '@/lib/day-tasks/state';
 import type { Category, DayTask, DayTaskAssignmentEvent, DayTaskState, Habit, HabitCompletion, JournalEntry, Note, Profile } from '@/types/database';
 
+/** The break covering the selected date, for the mark/remove controls. */
+export interface DayBreakRecord { id: string; start: string; end: string; label: string | null }
+
 export type DayDetailHabit = Habit & { categories: Category | null };
 
 export interface DayDetailData {
@@ -26,6 +29,13 @@ export interface DayDetailData {
   progress: ReturnType<typeof calculateDailyProgress>;
   /** Break day keys around this date (lateness lookback through the end of its week), sorted. */
   breakDays: string[];
+  /** The break covering `dateKey`, or null when the date is not on a break. */
+  breakRecord: DayBreakRecord | null;
+}
+
+export function coveringBreak(breaks: readonly { id: string; start_date: string; end_date: string; label: string | null }[], dateKey: string): DayBreakRecord | null {
+  const found = breaks.find((item) => item.start_date <= dateKey && dateKey <= item.end_date);
+  return found ? { id: found.id, start: found.start_date, end: found.end_date, label: found.label } : null;
 }
 
 /** The single server-side source for normalized selected-day data. */
@@ -77,6 +87,6 @@ export async function loadDayDetail(dateKey: string): Promise<DayDetailData> {
     userId, dateKey, todayKey, timeZone, habits: applicableHabits, completions, assignedTasks, carryoverTasks,
     reminders: (remindersResult.data ?? []) as Note[], overdueReminders: (overdueResult.data ?? []) as Note[],
     journalEntry: visibleJournalEntry, journalLocked: Boolean(journalEntry?.is_private && !unlocked), progress,
-    breakDays: [...breaks.days].sort(),
+    breakDays: [...breaks.days].sort(), breakRecord: coveringBreak(breaks.breaks, dateKey),
   };
 }

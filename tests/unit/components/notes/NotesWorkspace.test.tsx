@@ -437,6 +437,47 @@ describe('NotesWorkspace fix round', () => {
     expect(window.history.length).toBe(before);
   });
 
+  // L3c
+  function controllableViewport(initialDesktop: boolean) {
+    let desktop = initialDesktop;
+    const listeners = new Set<() => void>();
+    window.matchMedia = ((query: string) => ({
+      get matches() { return query.includes('min-width: 1024px') ? desktop : false; },
+      media: query,
+      addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+    })) as unknown as typeof window.matchMedia;
+    return (next: boolean) => { desktop = next; act(() => listeners.forEach((fn) => fn())); };
+  }
+
+  it('rotating to a phone clears the auto-opened default note and shows the list', () => {
+    const resize = controllableViewport(true);
+    renderWorkspace();
+    expect(screen.getByRole('textbox', { name: 'Note title' })).toHaveValue('Soup that worked');
+    resize(false);
+    expect(screen.queryByRole('textbox', { name: 'Note title' })).not.toBeInTheDocument();
+    expect(document.getElementById('notes-fab')).not.toBeNull();
+  });
+
+  it('rotating to a phone keeps a note the user chose', () => {
+    const resize = controllableViewport(true);
+    renderWorkspace();
+    fireEvent.click(within(notesList()).getByRole('button', { name: /Gift ideas/ }));
+    resize(false);
+    expect(screen.getByRole('textbox', { name: 'Note title' })).toHaveValue('Gift ideas');
+  });
+
+  it('rotating to a phone keeps a note deep-linked with ?note=', () => {
+    const resize = controllableViewport(true);
+    render(
+      <ToastProvider>
+        <NotesWorkspace initialNotes={[soup, gifts]} timeZone={TZ} todayKey={TODAY} initialNoteId="note-gifts" />
+      </ToastProvider>,
+    );
+    resize(false);
+    expect(screen.getByRole('textbox', { name: 'Note title' })).toHaveValue('Gift ideas');
+  });
+
   it('phone does not preselect a note', () => {
     renderWorkspace();
     expect(screen.queryByRole('textbox', { name: 'Note title' })).not.toBeInTheDocument();

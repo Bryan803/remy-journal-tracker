@@ -8,6 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type WheelEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { lockScroll } from '@/lib/ui/scroll-lock';
 
 export interface LightboxImage {
@@ -180,7 +181,8 @@ export function ImageLightbox({
   const canGoPrevious = activeIndex > 0;
   const canGoNext = activeIndex < images.length - 1;
 
-  return (
+  // Portaled to the body, like Modal, so no page-level stacking context can put it under the bottom nav.
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -311,7 +313,8 @@ export function ImageLightbox({
           <PlusIcon className="h-5 w-5" />
         </button>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

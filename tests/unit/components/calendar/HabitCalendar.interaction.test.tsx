@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HabitCalendar } from '@/components/calendar/HabitCalendar';
 import { loadCalendarRange } from '@/actions/calendar';
@@ -111,5 +111,26 @@ describe('HabitCalendar break days', () => {
   it('adds an "On break" legend entry', () => {
     render(<HabitCalendar initialRangeData={breakRange} todayKey="2026-08-19" completionUpdates={[]} />);
     expect(screen.getByText('On break')).toBeInTheDocument();
+  });
+});
+
+describe('HabitCalendar day view weekly target', () => {
+  const weekly = { id: 'w1', user_id: 'u', category_id: null, name: 'Gym', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'times_per_week', schedule_config: { times: 5 }, is_active: true, created_at: '2026-08-01T00:00:00.000Z', updated_at: '' };
+  const base = { ...monthRange, habits: [weekly] };
+
+  beforeEach(() => {
+    query = 'view=day&date=2026-08-19';
+    window.history.replaceState(null, '', `/?${query}`);
+    vi.mocked(loadCalendarRange).mockReset();
+  });
+
+  it('loads the whole Monday week and counts the week\'s other break days toward the target', async () => {
+    const dayOnly = { ...base, startDateKey: '2026-08-19', endDateKey: '2026-08-19', breakDays: [] } as unknown as CalendarRangeData;
+    const fullWeek = { ...base, startDateKey: '2026-08-17', endDateKey: '2026-08-23', breakDays: ['2026-08-17', '2026-08-18', '2026-08-20', '2026-08-21'] } as unknown as CalendarRangeData;
+    vi.mocked(loadCalendarRange).mockResolvedValue(fullWeek);
+    render(<HabitCalendar initialRangeData={dayOnly} todayKey="2026-08-19" completionUpdates={[]} />);
+
+    await waitFor(() => expect(loadCalendarRange).toHaveBeenCalledWith('2026-08-17', '2026-08-23'));
+    expect(await screen.findByText(/Weekly 0\/3/)).toBeInTheDocument();
   });
 });

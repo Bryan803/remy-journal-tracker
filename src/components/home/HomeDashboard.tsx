@@ -177,6 +177,11 @@ export function HomeDashboard({
           setCompletions((items) => [...items.filter((item) => item.id !== completion.id && !(item.habit_id === completion.habit_id && item.completed_date === completion.completed_date)), completion]);
         }}
       />
+      {!currentBreak && (
+        <div className="mt-1 px-1">
+          <Link href="/settings/breaks?add=1" className="interaction-target inline-flex min-h-11 items-center text-sm text-[var(--muted-foreground)] underline-offset-4 hover:text-[var(--card-foreground)] hover:underline">Take a break</Link>
+        </div>
+      )}
     </Card>
   );
 

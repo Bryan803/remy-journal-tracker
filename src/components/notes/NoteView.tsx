@@ -153,7 +153,7 @@ export function NoteView({
         </div>
       </div>
 
-      <label className="-mt-1 grid">
+      <label className="-mt-1 grid border-b border-[var(--border)] pb-4">
         <span className="sr-only">Note title</span>
         <AutoTextarea
           value={title}
@@ -168,7 +168,7 @@ export function NoteView({
               (event.currentTarget.closest('article')?.querySelector('[data-note-body]') as HTMLElement | null)?.focus();
             }
           }}
-          className={`font-display w-full bg-transparent py-0.5 text-[1.75rem] font-[560] leading-tight text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] lg:text-[2rem] ${fieldFocus}`}
+          className={`font-display w-full bg-transparent py-0.5 text-[1.75rem] font-[650] leading-tight text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] lg:text-[2rem] ${fieldFocus}`}
         />
       </label>
       <label className="grid">

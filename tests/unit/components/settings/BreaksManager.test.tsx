@@ -4,6 +4,8 @@ import { BreaksManager } from '@/components/settings/BreaksManager';
 import { createBreak, deleteBreak, updateBreak } from '@/actions/breaks';
 import type { UserBreak } from '@/types/database';
 
+const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }));
 vi.mock('@/actions/breaks', () => ({ createBreak: vi.fn(), updateBreak: vi.fn(), deleteBreak: vi.fn() }));
 
 const make = (id: string, start_date: string, end_date: string, label: string | null = null): UserBreak => ({ id, user_id: 'u', start_date, end_date, label, created_at: '', updated_at: '' });
@@ -18,6 +20,35 @@ describe('BreaksManager', () => {
     expect(screen.getByText('Trip with friends')).toBeVisible();
     const pastSection = screen.getByText(/Past breaks \(1\)/).closest('details')!;
     expect(pastSection).not.toHaveAttribute('open');
+  });
+
+  it('opens the add form with today as the dates and focuses the start date when startOpen', () => {
+    render(<BreaksManager initialBreaks={[]} todayKey="2026-11-15" startOpen />);
+    const dialog = screen.getByRole('dialog', { name: 'Add a break' });
+    const start = within(dialog).getByLabelText('Start date');
+    expect(start).toHaveValue('2026-11-15');
+    expect(within(dialog).getByLabelText('End date')).toHaveValue('2026-11-15');
+    expect(start).toHaveFocus();
+  });
+
+  it('returns focus to Add a break and drops ?add=1 when the auto-opened dialog closes', () => {
+    render(<BreaksManager initialBreaks={[]} todayKey="2026-11-15" startOpen />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add a break' })).toHaveFocus();
+    expect(replace).toHaveBeenCalledWith('/settings/breaks', { scroll: false });
+  });
+
+  it('does not touch the URL when a dialog opened by the button closes', () => {
+    render(<BreaksManager initialBreaks={[]} todayKey="2026-11-15" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a break' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('stays closed without startOpen', () => {
+    render(<BreaksManager initialBreaks={[]} todayKey="2026-11-15" />);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('shows a calm empty state', () => {
@@ -84,6 +115,39 @@ describe('BreaksManager', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't delete this break. Please try again.");
     expect(screen.getByText('Trip with friends')).toBeInTheDocument();
+  });
+
+  // L3a
+  async function failDelete() {
+    vi.mocked(deleteBreak).mockResolvedValue({ error: new Error('down') });
+    fireEvent.click(screen.getByRole('button', { name: /^Delete Trip with friends/ }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+    await screen.findByRole('alert');
+  }
+
+  it('clears a stale delete error when the add form opens', async () => {
+    render(<BreaksManager initialBreaks={[upcoming]} todayKey="2026-11-15" />);
+    await failDelete();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a break' }));
+    expect(screen.queryByText("Couldn't delete this break. Please try again.")).not.toBeInTheDocument();
+  });
+
+  it('clears a stale delete error when another delete starts', async () => {
+    render(<BreaksManager initialBreaks={[upcoming]} todayKey="2026-11-15" />);
+    await failDelete();
+    fireEvent.click(screen.getByRole('button', { name: /^Delete Trip with friends/ }));
+    expect(screen.queryByText("Couldn't delete this break. Please try again.")).not.toBeInTheDocument();
+  });
+
+  it('clears a stale delete error after a later successful save', async () => {
+    vi.mocked(updateBreak).mockResolvedValue({ data: { ...upcoming, end_date: '2026-11-25' }, error: null });
+    render(<BreaksManager initialBreaks={[upcoming]} todayKey="2026-11-15" />);
+    await failDelete();
+    fireEvent.click(screen.getByRole('button', { name: /^Edit Trip with friends/ }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save break' }));
+    await waitFor(() => expect(updateBreak).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByText("Couldn't delete this break. Please try again.")).not.toBeInTheDocument();
   });
 
   it('shows an error state instead of the empty state when breaks could not load', () => {

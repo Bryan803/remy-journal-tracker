@@ -4,6 +4,8 @@ import { DayDetailWorkspace } from '@/components/day/DayDetailWorkspace';
 import type { DayDetailData } from '@/lib/day-detail';
 
 vi.mock('@/actions/day-tasks', () => ({ createDayTask: vi.fn(), updateDayTask: vi.fn(), updateDayTaskProgress: vi.fn(), updateDayTaskNote: vi.fn(), completeDayTaskAtTime: vi.fn(), setDayTaskCompleted: vi.fn(), deleteDayTask: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock('@/actions/breaks', () => ({ markBreakDay: vi.fn(), unmarkBreakDay: vi.fn() }));
 vi.mock('@/components/habits', () => ({ TodayHabitList: () => <div /> }));
 
 const task = (id: string, name: string, task_date: string) => ({ id, user_id: 'u', name, task_date, type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' });

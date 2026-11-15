@@ -15,9 +15,9 @@
   --secondary: #ece8de;
   --secondary-foreground: #3f4d43;
   --muted: #f2eee6;
-  --muted-foreground: #68786d;
+  --muted-foreground: #5d6b61;
   --border: #e4ddd1;
-  --ring: #6c9a8b;
+  --ring: #628c7e;
   --success: #477760;
   --success-soft: #edf6ee;
   --warning: #806d49;
@@ -345,7 +345,7 @@ h3 {
 }
 
 .animate-rise-in {
-  animation: rise-in 0.6s cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation: rise-in 0.6s cubic-bezier(0.32, 0.72, 0, 1) backwards;
 }
 
 /* Microscopic uppercase label that precedes major headings. */
