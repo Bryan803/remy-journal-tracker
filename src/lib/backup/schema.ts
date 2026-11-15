@@ -8,7 +8,7 @@ export const backupTables = {
   backlog: ['tasks'], task_history: ['task_history'], notes: ['notes'],
   journal: ['journal_entries', 'journal_attachments'],
   planner: ['planner_calendars', 'planner_events', 'planner_event_exceptions', 'planner_blocks', 'planner_block_exceptions', 'planner_log_templates', 'planner_log_weekday_defaults', 'planner_day_logs'],
-  quotes: ['quotes'], journal_templates: ['journal_templates'],
+  quotes: ['quotes'], journal_templates: ['journal_templates'], breaks: ['user_breaks'],
 } as const;
 export type BackupSection = keyof typeof backupTables;
 export const backupSections = Object.keys(backupTables) as BackupSection[];
@@ -39,6 +39,7 @@ const columns: Record<string, string> = {
   planner_day_logs: `${common} log_date template_id template_name template_snapshot values is_private`,
   quotes: `${common} excerpt author source is_enabled`,
   journal_templates: `${common} name description content is_favorite is_default`,
+  user_breaks: `${common} start_date end_date label`,
 };
 export function tableColumns(table: string) { return columns[table].split(' '); }
 export function cleanRow(table: string, row: BackupRow): BackupRow {
@@ -68,7 +69,7 @@ const required: Record<string, string> = {
   planner_calendars: 'name color_token', planner_events: 'calendar_id title start_date is_all_day', planner_event_exceptions: 'event_id original_date',
   planner_blocks: 'source_type start_date start_time duration_minutes', planner_block_exceptions: 'block_id original_date',
   planner_log_templates: 'name fields', planner_log_weekday_defaults: 'weekday template_id', planner_day_logs: 'log_date template_name template_snapshot values',
-  quotes: 'excerpt', journal_templates: 'name content',
+  quotes: 'excerpt', journal_templates: 'name content', user_breaks: 'start_date end_date',
 };
 function object(value: unknown): value is BackupRow { return value !== null && typeof value === 'object' && !Array.isArray(value); }
 function safeJson(value: unknown, depth = 0): boolean {

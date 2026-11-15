@@ -42,4 +42,34 @@ describe('buildPlannerOccurrences', () => {
     });
     expect(items).toEqual([expect.objectContaining({ kind: 'external', startTime: '08:00', durationMinutes: 90, isReadOnly: true, providerLabel: 'Google Calendar' })]);
   });
+
+  it('hides habit blocks on break days but keeps task blocks and events', () => {
+    const daily = { id: 'daily', user_id: 'user', category_id: null, name: 'Stretch', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, created_at: '2026-08-01T00:00:00Z', updated_at: '' } satisfies Habit;
+    const weekly = { ...daily, id: 'weekly', name: 'Exercise', schedule_type: 'times_per_week', schedule_config: { times: 2 } } satisfies Habit;
+    const habitBlock = (id: string, habitId: string, quota: number[] = []): PlannerBlock => ({ id, user_id: 'user', source_type: 'habit', task_id: null, habit_id: habitId, start_date: '2026-08-24', start_time: '07:00', duration_minutes: 30, reminder_offsets: [], quota_weekdays: quota, is_enabled: true, created_at: '', updated_at: '' });
+    const taskBlock: PlannerBlock = { id: 'task-block', user_id: 'user', source_type: 'task', task_id: 'task', habit_id: null, start_date: '2026-08-25', start_time: '09:00', duration_minutes: 60, reminder_offsets: [], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' };
+    const items = buildPlannerOccurrences({
+      calendars: [calendar], events: [event], eventExceptions: [], blocks: [habitBlock('d', 'daily'), habitBlock('w', 'weekly', [2, 4]), taskBlock], blockExceptions: [], tasks: [], habits: [daily, weekly], notes: [],
+      rangeStart: '2026-08-24', rangeEnd: '2026-08-30', timeZone: 'UTC', breakDays: new Set(['2026-08-25', '2026-08-26']),
+    });
+    const datesOf = (kind: string, id?: string) => items.filter((item) => item.kind === kind && (!id || item.sourceId === id)).map((item) => item.dateKey);
+    expect(datesOf('habit', 'd')).toEqual(['2026-08-24', '2026-08-27', '2026-08-28', '2026-08-29', '2026-08-30']);
+    expect(datesOf('habit', 'w')).toEqual(['2026-08-27']);
+    expect(datesOf('task')).toEqual(['2026-08-25']);
+    expect(datesOf('event')).toContain('2026-08-25');
+  });
+
+  it('judges a moved habit block by its final date: moved onto a break day hides it, moved off one shows it (M8)', () => {
+    const daily = { id: 'daily', user_id: 'user', category_id: null, name: 'Stretch', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, created_at: '2026-08-01T00:00:00Z', updated_at: '' } satisfies Habit;
+    const block: PlannerBlock = { id: 'd', user_id: 'user', source_type: 'habit', task_id: null, habit_id: 'daily', start_date: '2026-08-24', start_time: '07:00', duration_minutes: 30, reminder_offsets: [], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' };
+    const move = (id: string, original_date: string, moved_date: string) => ({ id, user_id: 'user', block_id: 'd', original_date, moved_date, start_time: null, duration_minutes: null, is_skipped: false, created_at: '', updated_at: '' });
+    const items = buildPlannerOccurrences({
+      calendars: [], events: [], eventExceptions: [], blocks: [block],
+      // 24 Aug (normal) moved onto 25 Aug (break); 26 Aug (break) moved off to 28 Aug.
+      blockExceptions: [move('m1', '2026-08-24', '2026-08-25'), move('m2', '2026-08-26', '2026-08-28')],
+      tasks: [], habits: [daily], notes: [],
+      rangeStart: '2026-08-24', rangeEnd: '2026-08-28', timeZone: 'UTC', breakDays: new Set(['2026-08-25', '2026-08-26']),
+    });
+    expect(items.map((item) => item.dateKey)).toEqual(['2026-08-27', '2026-08-28', '2026-08-28']);
+  });
 });

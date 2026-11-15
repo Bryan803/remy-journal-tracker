@@ -1,18 +1,20 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { format } from 'date-fns';
 import { HabitCalendar } from '@/components/calendar';
 import { TodayHabitList } from '@/components/habits';
-import { Card } from '@/components/ui';
+import { Button, Card, ConfirmModal, LateBadge, buttonClass, useToast } from '@/components/ui';
+import { endBreakToday } from '@/actions/breaks';
 import { DayTaskList } from '@/components/day-tasks';
 import { ReminderCueStrip } from '@/components/planner/ReminderCueStrip';
 import { getHabitsDueOnDate } from '@/lib/habits/scheduling';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
-import { formatCalendarDateKey } from '@/lib/calendar-date';
+import { dateKeyFromTimestamp, formatCalendarDateKey } from '@/lib/calendar-date';
+import { breakAwareDaysLate } from '@/lib/breaks';
 import type { CalendarRangeData } from '@/lib/calendar-range';
-import type { Category, DayTask, Habit, HabitCompletion, Note, Quote, Task } from '@/types/database';
+import type { Category, DayTask, Habit, HabitCompletion, Note, Quote, Task, UserBreak } from '@/types/database';
 import type { PlannerReminderCue } from '@/types/planner';
 
 type HabitWithCategory = Habit & { categories?: Category | null };
@@ -31,7 +33,14 @@ interface HomeDashboardProps {
   quote?: Pick<Quote, 'excerpt' | 'author' | 'source'> | null;
   plannerCues?: PlannerReminderCue[];
   backlogTasks?: Task[];
+  lateHistory?: HabitCompletion[];
+  /** The break that includes today, if any (shows the On break card). */
+  activeBreak?: Pick<UserBreak, 'id' | 'start_date' | 'end_date' | 'label'> | null;
+  /** Break days from the lateness lookback through today; the calendar range adds the visible range's own. */
+  breakDays?: readonly string[];
 }
+
+type ActiveBreak = NonNullable<HomeDashboardProps['activeBreak']>;
 
 export function HomeDashboard({
   userId,
@@ -46,6 +55,9 @@ export function HomeDashboard({
   quote,
   plannerCues = [],
   backlogTasks = [],
+  lateHistory,
+  activeBreak = null,
+  breakDays,
 }: HomeDashboardProps) {
   const [completions, setCompletions] = useState(initialCompletions);
   const [homeDayTasks, setHomeDayTasks] = useState(dayTasks);
@@ -53,6 +65,40 @@ export function HomeDashboard({
   const [homeRange, setHomeRange] = useState(initialCalendarRange);
   const [carryoverTasks, setCarryoverTasks] = useState(initialCalendarRange.signalsByDate[dateKey]?.carryoverTasks ?? []);
   const [calendarRefreshKey, setCalendarRefreshKey] = useState(0);
+  const [currentBreak, setCurrentBreak] = useState<ActiveBreak | null>(activeBreak);
+  const [lookbackBreakDays, setLookbackBreakDays] = useState<readonly string[]>(breakDays ?? []);
+  const homeBreakDays = useMemo(
+    () => [...new Set([...lookbackBreakDays, ...(homeRange.breakDays ?? [])])].sort(),
+    [lookbackBreakDays, homeRange.breakDays]
+  );
+  const breakSet = useMemo(() => new Set(homeBreakDays), [homeBreakDays]);
+  const onBreakDay = breakSet.has(activeDate);
+  // Ending a break frees today onward; drop those days locally while the calendar reloads from the server.
+  const handleBreakEnded = (ended: ActiveBreak) => {
+    const freed = (day: string) => day < todayKey || day > ended.end_date;
+    setCurrentBreak(null);
+    setLookbackBreakDays((days) => days.filter(freed));
+    setHomeRange((range) => ({ ...range, breakDays: range.breakDays?.filter(freed) }));
+    setCalendarRefreshKey((value) => value + 1);
+    // The card (and the button that opened its confirm) is gone: land on today's habits, now due again.
+    // Done in an effect after the card has unmounted (see below), so the closing confirm's focus return to the
+    // vanished opener can't run after it and drop focus on <body>.
+    focusHabitsAfterBreak.current = true;
+  };
+  const focusHabitsAfterBreak = useRef(false);
+  useEffect(() => {
+    if (currentBreak || !focusHabitsAfterBreak.current) return;
+    focusHabitsAfterBreak.current = false;
+    const focusHeading = () => {
+      // The habits card renders in both layouts; focus the one that is displayed.
+      const headings = Array.from(document.querySelectorAll<HTMLElement>('[data-home-habits-heading]'));
+      (headings.find((heading) => heading.getClientRects().length > 0) ?? headings[0])?.focus();
+    };
+    focusHeading();
+    // A dialog closing in the same commit may still move focus; settle once more on the next frame if it was lost.
+    const frame = requestAnimationFrame(() => { if (document.activeElement === document.body || !document.activeElement) focusHeading(); });
+    return () => cancelAnimationFrame(frame);
+  }, [currentBreak]);
   const today = useMemo(() => new Date(), []);
   const isToday = activeDate === todayKey;
   const selectedDateLabel = formatCalendarDateKey(activeDate, {
@@ -60,8 +106,8 @@ export function HomeDashboard({
   });
   const selectedHasJournal = homeRange.signalsByDate[activeDate]?.hasJournal ?? (activeDate === dateKey && hasJournalEntry);
   const dueToday = useMemo(
-    () => getHabitsDueOnDate(homeRange.habits, activeDate, timeZone),
-    [homeRange.habits, activeDate, timeZone]
+    () => getHabitsDueOnDate(homeRange.habits, activeDate, timeZone, breakSet),
+    [homeRange.habits, activeDate, timeZone, breakSet]
   );
   const completedToday = useMemo(() => {
     const completionByHabit = new Map(
@@ -72,8 +118,9 @@ export function HomeDashboard({
     return dueToday.filter((habit) => isHabitCompletionComplete(habit, completionByHabit.get(habit.id))).length;
   }, [dueToday, completions, activeDate]);
 
-  const completionLabel =
-    dueToday.length === 0
+  const completionLabel = onBreakDay
+    ? 'On break · habits are paused'
+    : dueToday.length === 0
       ? 'A slow day, by design'
       : `${completedToday} of ${dueToday.length} habits complete`;
   const welcomeMessage = [
@@ -99,17 +146,21 @@ export function HomeDashboard({
   const reminderCards = (reminders.length > 0 || plannerCues.length > 0) ? (
     <>
       {plannerCues.length > 0 && <ReminderCueStrip cues={plannerCues} openHref={`/planner?date=${activeDate}&orientation=vertical`} headingId="home-reminder-cues-heading" />}
-      {reminders.length > 0 && <RemindersCard reminders={reminders} />}
+      {reminders.length > 0 && <RemindersCard reminders={reminders} asOfDate={activeDate} timeZone={timeZone} breakDays={breakSet} />}
     </>
   ) : null;
 
   const habitsCard = (
     <Card padding="lg">
       <div className="mb-2 flex items-center justify-between gap-3 px-1">
-        <h2 className="text-lg font-semibold text-[var(--card-foreground)]">Today’s habits</h2>
-        <span className="rounded-full bg-[var(--primary-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--success)] tabular-nums">
-          {dueToday.length === 0 ? 'Open day' : `${completedToday}/${dueToday.length}`}
-        </span>
+        <h2 data-home-habits-heading="" tabIndex={-1} className="text-lg font-semibold text-[var(--card-foreground)] focus:outline-none">Today’s habits</h2>
+        {onBreakDay ? (
+          <span className="rounded-full bg-[var(--secondary)] px-2.5 py-1 text-xs font-semibold text-[var(--muted-foreground)]">On break</span>
+        ) : (
+          <span className="rounded-full bg-[var(--primary-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--success)] tabular-nums">
+            {dueToday.length === 0 ? 'Open day' : `${completedToday}/${dueToday.length}`}
+          </span>
+        )}
       </div>
       <TodayHabitList
         key={activeDate}
@@ -119,6 +170,8 @@ export function HomeDashboard({
         todayKey={todayKey}
         timeZone={timeZone}
         userId={userId}
+        lateHistory={lateHistory}
+        breakDays={homeBreakDays}
         onUpdate={(completion) => {
           if (!completion) return;
           setCompletions((items) => [...items.filter((item) => item.id !== completion.id && !(item.habit_id === completion.habit_id && item.completed_date === completion.completed_date)), completion]);
@@ -174,7 +227,7 @@ export function HomeDashboard({
   );
 
   const carryoverCard = carryoverTasks.length > 0 ? (
-    <Card padding="lg"><DayTaskList key={`carryover:${activeDate}`} initialTasks={carryoverTasks} date={activeDate} todayKey={todayKey} heading="From earlier days" showAdd={false} showAssignment onTasksChange={(tasks) => { setCarryoverTasks(tasks); setCalendarRefreshKey((value) => value + 1); }} /></Card>
+    <Card padding="lg"><DayTaskList key={`carryover:${activeDate}`} initialTasks={carryoverTasks} date={activeDate} todayKey={todayKey} heading="From earlier days" showAdd={false} showAssignment lateAsOf={activeDate} breakDays={homeBreakDays} onTasksChange={(tasks) => { setCarryoverTasks(tasks); setCalendarRefreshKey((value) => value + 1); }} /></Card>
   ) : null;
 
   const slimEmptyRight = !reminderCards && dueToday.length === 0 ? (
@@ -208,6 +261,8 @@ export function HomeDashboard({
         </div>
       </section>
 
+      {currentBreak && <div className="mt-6"><HomeBreakCard activeBreak={currentBreak} todayKey={todayKey} onEnded={handleBreakEnded} /></div>}
+
       {/* Below xl: stacked hero → reminders → habits → one-day → carryover → calendar → backlog. */}
       <div className="mt-6 space-y-6 xl:hidden">
         {reminderCards}
@@ -236,8 +291,54 @@ export function HomeDashboard({
   );
 }
 
-function RemindersCard({ reminders }: { reminders: Note[] }) {
-  return <Card padding="lg"><p className="text-sm font-medium text-[var(--warning)]">Reminders</p><h2 className="mt-1 text-xl font-semibold">Keep in mind</h2><div className="mt-4 space-y-3">{reminders.slice(0, 5).map((reminder) => <Link key={reminder.id} href="/notes" className="block rounded-xl bg-[var(--secondary)] p-3"><p className="font-medium">{reminder.title}</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">{reminder.reminder_at && format(new Date(reminder.reminder_at), 'd MMMM yyyy, HH:mm')}</p></Link>)}</div></Card>;
+/**
+ * HomeBreakCard: a calm note while today is inside a break. "End break" confirms, then ends the break as of
+ * yesterday (a break that started today is removed), and the card steps aside.
+ */
+function HomeBreakCard({ activeBreak, todayKey, onEnded }: { activeBreak: ActiveBreak; todayKey: string; onEnded: (ended: ActiveBreak) => void }) {
+  const headingId = useId();
+  const { addToast } = useToast();
+  const [confirming, setConfirming] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const sameYear = activeBreak.end_date.slice(0, 4) === todayKey.slice(0, 4);
+  const until = activeBreak.end_date === todayKey
+    ? 'On break today'
+    : `On break until ${formatCalendarDateKey(activeBreak.end_date, sameYear ? { weekday: 'long', day: 'numeric', month: 'long' } : { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`;
+  const startsToday = activeBreak.start_date >= todayKey;
+  const endBreak = () => startTransition(async () => {
+    const result = await endBreakToday(activeBreak.id);
+    if (result.error) {
+      addToast(result.error.message, 'error');
+      setConfirming(false);
+      return;
+    }
+    setConfirming(false);
+    addToast('Break ended. Welcome back.', 'success');
+    onEnded(activeBreak);
+  });
+
+  return (
+    <Card padding="lg" className="border-dashed">
+      <section aria-labelledby={headingId} className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h2 id={headingId} className="text-lg font-semibold text-[var(--card-foreground)]">{until}</h2>
+          {activeBreak.label && <p className="mt-0.5 break-words text-sm font-medium text-[var(--card-foreground)]">{activeBreak.label}</p>}
+          <p className="mt-1 text-sm text-[var(--muted-foreground)]">Habits are paused and nothing turns late while you’re away.</p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <Button variant="secondary" onClick={() => setConfirming(true)}>End break</Button>
+          <Link href="/settings/breaks" className={buttonClass('ghost', 'md')}>Manage breaks</Link>
+        </div>
+      </section>
+      <ConfirmModal open={confirming} title="End this break?" confirmLabel="End break" pending={pending} onConfirm={endBreak} onClose={() => setConfirming(false)}>
+        {startsToday ? 'This break starts today, so it will be removed. Today’s habits are due again.' : 'The break will end yesterday. Today’s habits are due again.'}
+      </ConfirmModal>
+    </Card>
+  );
+}
+
+function RemindersCard({ reminders, asOfDate, timeZone, breakDays }: { reminders: Note[]; asOfDate: string; timeZone: string; breakDays: ReadonlySet<string> }) {
+  return <Card padding="lg"><p className="text-sm font-medium text-[var(--warning)]">Reminders</p><h2 className="mt-1 text-xl font-semibold">Keep in mind</h2><div className="mt-4 space-y-3">{reminders.slice(0, 5).map((reminder) => <Link key={reminder.id} href="/notes" className="block rounded-xl bg-[var(--secondary)] p-3"><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="min-w-0 font-medium">{reminder.title}</p>{reminder.reminder_at && <LateBadge days={breakAwareDaysLate(dateKeyFromTimestamp(reminder.reminder_at, timeZone), asOfDate, breakDays)} className="shrink-0" />}</div><p className="mt-1 text-xs text-[var(--muted-foreground)]">{reminder.reminder_at && format(new Date(reminder.reminder_at), 'd MMMM yyyy, HH:mm')}</p></Link>)}</div></Card>;
 }
 
 function PencilIcon({ className }: { className?: string }) {

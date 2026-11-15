@@ -16,8 +16,8 @@ import './calendar.css';
 export { getCalendarDays, getCalendarVisibleRange, parseCalendarUrlState, stepCalendarDate, type CalendarView } from '@/lib/calendar-view';
 export type { CalendarDayStatus } from '@/lib/calendar-tone';
 
-export function getCalendarDayStatus(percentage: number | null, isFuture: boolean, isToday = false, failureThreshold = 65): CalendarDayStatus {
-  return getCalendarTone(percentage, { isFuture, isToday, failureThreshold }).status;
+export function getCalendarDayStatus(percentage: number | null, isFuture: boolean, isToday = false, failureThreshold = 65, isBreak = false): CalendarDayStatus {
+  return getCalendarTone(percentage, { isFuture, isToday, isBreak, failureThreshold }).status;
 }
 export { getCalendarStatusLabel } from '@/lib/calendar-tone';
 
@@ -139,16 +139,20 @@ export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, r
     if (available) onDateSelect?.(dateKey, available);
   };
 
+  const breakDays = useMemo(() => new Set(rangeData.breakDays ?? []), [rangeData.breakDays]);
   const progressFor = (dateKey: string) => calculateDailyProgress({
     dateKey,
     timeZone: rangeData.timeZone,
     habits: rangeData.habits,
     completions,
     dayTasks: rangeData.signalsByDate[dateKey]?.assignedTasks ?? [],
+    breakDays,
   });
+  // Break days (future ones too) read "On break" whatever their progress.
   const toneFor = (dateKey: string) => getCalendarTone(progressFor(dateKey).completionPercentage, {
     isFuture: dateKey > todayKey,
     isToday: dateKey === todayKey,
+    isBreak: breakDays.has(dateKey),
     failureThreshold: rangeData.failureThreshold,
   });
   const signalsFor = (dateKey: string): CalendarDaySignals => rangeData.signalsByDate[dateKey] ?? { assignedTasks: [], carryoverTasks: [], carryoverCount: 0, hasJournal: false, hasReminder: false };
@@ -162,11 +166,13 @@ export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, r
     ].filter(Boolean) as string[];
   };
   const weeklyLabelFor = (dateKey: string) => {
-    const progress = rangeData.habits.flatMap((habit) => {
-      const quota = getWeeklyQuotaProgress(habit, completions, dateKey, rangeData.timeZone);
+    const quotas = rangeData.habits.flatMap((habit) => {
+      const quota = getWeeklyQuotaProgress(habit, completions, dateKey, rangeData.timeZone, breakDays);
       return quota ? [quota] : [];
     });
-    if (!progress.length) return null;
+    if (!quotas.length) return null;
+    const progress = quotas.filter((item) => !item.isBreakWeek);
+    if (!progress.length) return 'Weekly on break';
     return `Weekly ${progress.reduce((sum, item) => sum + item.completed, 0)}/${progress.reduce((sum, item) => sum + item.target, 0)}`;
   };
   const toneStyle = (dateKey: string): CSSProperties => {
@@ -209,6 +215,7 @@ export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, r
         <LegendSwatch className="calendar-legend__gradient" label={`${rangeData.failureThreshold}% through complete`} />
         <LegendSwatch className="calendar-legend__low" label={`Under ${rangeData.failureThreshold}%`} />
         <LegendSwatch className="calendar-legend__neutral" label="Upcoming or no applicable items" />
+        {breakDays.size > 0 && <LegendSwatch className="calendar-tone--break" label="On break" />}
       </div>
     </section>
   );
@@ -229,7 +236,7 @@ function MonthGrid({ start, end, selectedDate, todayKey, onSelect, progressFor, 
     <div className="calendar-month" role="grid" aria-label={formatCalendarDateKey(selectedDate, { month: 'long', year: 'numeric' })}>
       {dates.map((dateKey) => {
         const progress = progressFor(dateKey); const tone = toneFor(dateKey); const indicators = indicatorLabelsFor(dateKey);
-        const label = `${formatCalendarDateKey(dateKey, { weekday: 'long', day: 'numeric', month: 'long' })}. ${getCalendarStatusLabel(tone.status, threshold)}. ${progress.completionPercentage === null ? 'No applicable items' : `${progress.completionRate}% complete`}${indicators.length ? `. ${indicators.join(', ')}` : ''}`;
+        const label = `${formatCalendarDateKey(dateKey, { weekday: 'long', day: 'numeric', month: 'long' })}. ${getCalendarStatusLabel(tone.status, threshold)}${tone.status === 'break' ? '' : `. ${progress.completionPercentage === null ? 'No applicable items' : `${progress.completionRate}% complete`}`}${indicators.length ? `. ${indicators.join(', ')}` : ''}`;
         return <button key={dateKey} type="button" role="gridcell" aria-label={label} aria-selected={dateKey === selectedDate} aria-current={dateKey === todayKey ? 'date' : undefined} onClick={() => onSelect(dateKey)} style={toneStyle(dateKey)} className={`calendar-month__day calendar-tone--${tone.status} ${dateKey.slice(0, 7) !== selectedMonth ? 'calendar-month__day--neighbor' : ''}`}>
           <span className="calendar-month__number">{Number(dateKey.slice(8))}</span>
           <span className="calendar-month__percent">{progress.completionPercentage === null ? '—' : `${progress.completionRate}%`}</span>
@@ -246,7 +253,7 @@ function CalendarSummary({ dateKey, selectedDate, todayKey, progress, tone, styl
   const className = `calendar-summary calendar-tone--${tone.status} ${dateKey === selectedDate ? 'calendar-summary--selected' : ''}`;
   const content = <>
     <div className="min-w-0"><p className="truncate text-sm font-semibold">{formatCalendarDateKey(dateKey, { weekday: 'short', day: 'numeric', month: 'short' })}{dateKey === todayKey ? ' · Today' : ''}</p><p className="truncate text-xs opacity-80">{getCalendarStatusLabel(tone.status, threshold)}{indicators.length ? ` · ${indicators.join(', ')}` : ''}</p></div>
-    <div className="shrink-0 text-right tabular-nums"><p className="font-semibold">{progress.completionPercentage === null ? '—' : `${progress.completionRate}%`}</p><p className="text-xs opacity-80">{progress.completed}/{progress.scheduled}{weeklyLabel ? ` · ${weeklyLabel}` : ''}</p></div>
+    <div className="shrink-0 text-right tabular-nums"><p className="font-semibold">{progress.completionPercentage === null ? '—' : `${progress.completionRate}%`}</p><p className="text-xs opacity-80">{tone.status === 'break' ? weeklyLabel ?? '' : `${progress.completed}/${progress.scheduled}${weeklyLabel ? ` · ${weeklyLabel}` : ''}`}</p></div>
   </>;
   return href ? <Link href={href} style={style} aria-current={dateKey === todayKey ? 'date' : undefined} className={className}>{content}</Link> : <div style={style} aria-current={dateKey === todayKey ? 'date' : undefined} className={className}>{content}</div>;
 }

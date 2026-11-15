@@ -5,9 +5,10 @@ import { createClient } from '@/lib/supabase/server';
 import type { CreateDayTaskInput } from '@/actions/day-tasks';
 import { assertDateKey } from '@/lib/calendar-date';
 import { suggestTaskOrder } from '@/lib/tasks';
+import { normalizeTags, TASK_PRIORITIES, type TaskPriority } from '@/lib/tasks/fields';
 import type { DayTask, Task } from '@/types/database';
 
-export interface TaskInput { name: string; effort?: number | null }
+export interface TaskInput { name: string; effort?: number | null; due_date?: string | null; tags?: string[] | string; priority?: TaskPriority }
 
 async function authenticatedClient() {
   const supabase = await createClient();
@@ -20,7 +21,21 @@ function validateTask(input: TaskInput) {
   const effort = input.effort == null ? null : Number(input.effort);
   if (!name || name.length > 200) throw new Error('Task names must be between 1 and 200 characters.');
   if (effort !== null && (!Number.isInteger(effort) || effort < 1 || effort > 5)) throw new Error('Effort must be a whole number from 1 to 5.');
-  return { name, effort };
+  const priority = input.priority ?? 'normal';
+  if (!TASK_PRIORITIES.includes(priority)) throw new Error('Priority must be low, normal or high.');
+  const due_date = input.due_date || null;
+  if (due_date !== null) {
+    try { assertDateKey(due_date); } catch { throw new Error('Enter a valid due date.'); }
+  }
+  const tags = normalizeTags(input.tags ?? []);
+  return { name, effort, due_date, tags, priority };
+}
+
+/** Update payload: validates like validateTask but keeps only the optional fields the caller sent (defaults are create-only). */
+function validateTaskUpdate(input: TaskInput) {
+  const { name, ...values } = validateTask(input);
+  const optional = (Object.keys(values) as (keyof typeof values)[]).filter((key) => input[key] !== undefined);
+  return { name, ...Object.fromEntries(optional.map((key) => [key, values[key]])) } as { name: string } & Partial<typeof values>;
 }
 
 function refreshTasks() {
@@ -45,7 +60,7 @@ export async function updateTask(taskId: string, input: TaskInput) {
   const { supabase, userId, error: authError } = await authenticatedClient();
   if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
   let values;
-  try { values = validateTask(input); } catch (error) { return { data: null, error: error as Error }; }
+  try { values = validateTaskUpdate(input); } catch (error) { return { data: null, error: error as Error }; }
   const result = await (supabase as any).from('tasks').update(values).eq('id', taskId).eq('user_id', userId).select().single();
   if (!result.error) refreshTasks();
   return { data: result.data as Task | null, error: result.error };
@@ -103,7 +118,7 @@ export async function promoteTask(taskId: string, input: Omit<CreateDayTaskInput
   return { data: result.data as DayTask | null, error: result.error };
 }
 
-export interface ImportTaskItem { name: string; effort: number | null }
+export interface ImportTaskItem { name: string; effort: number | null; due_date?: string | null; tags?: string[] | string; priority?: TaskPriority }
 export interface ImportTasksResult { inserted: number; skipped: number; invalid: number; tasks: Task[] }
 
 /**
@@ -124,7 +139,7 @@ export async function importTasks(items: ImportTaskItem[]): Promise<{ data: Impo
 
   let invalid = 0;
   let skipped = 0;
-  const rows: Array<{ user_id: string; name: string; effort: number | null; rank: number }> = [];
+  const rows: Array<ReturnType<typeof validateTask> & { user_id: string; rank: number }> = [];
   for (const item of items) {
     let values;
     try { values = validateTask(item); } catch { invalid += 1; continue; }
@@ -132,7 +147,7 @@ export async function importTasks(items: ImportTaskItem[]): Promise<{ data: Impo
     if (seen.has(key)) { skipped += 1; continue; }
     seen.add(key);
     maxRank += 1;
-    rows.push({ user_id: userId, name: values.name, effort: values.effort, rank: maxRank });
+    rows.push({ user_id: userId, ...values, rank: maxRank });
   }
 
   let inserted: Task[] = [];

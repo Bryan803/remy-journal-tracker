@@ -11,6 +11,17 @@ const habit = (overrides = {}) => ({
 const completion = (overrides = {}): HabitCompletion => ({ id: 'completion-1', habit_id: 'habit-1', completed_date: '2026-08-01', completed: false, value: 12, input_text: null, input_image_url: null, created_at: '2026-08-01T09:00:00Z', ...overrides });
 
 describe('statistics analytics model', () => {
+  it('leaves break days unscheduled and marks them in the daily series', () => {
+    const model = buildStatisticsAnalyticsModel({
+      habits: [habit()], completions: [completion()], dayTasks: [],
+      range: { preset: '7', startDateKey: '2026-08-01', endDateKey: '2026-08-07' }, scope: { kind: 'all' }, timeZone: 'UTC',
+      breakDays: new Set(['2026-08-02', '2026-08-03']),
+    });
+    expect(model.totalScheduled).toBe(5);
+    expect(model.daily.find((day) => day.date === '2026-08-02')?.isBreak).toBe(true);
+    expect(model.habits[0].totalScheduled).toBe(5);
+  });
+
   it('keeps habit trends separate from day tasks and provides target and category aggregates', () => {
     const model = buildStatisticsAnalyticsModel({
       habits: [habit()],

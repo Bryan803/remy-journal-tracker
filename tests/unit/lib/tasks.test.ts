@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { moveTask, suggestTaskOrder } from '@/lib/tasks';
 import type { Task } from '@/types/database';
 
-const task = (id: string, effort: number | null, rank: number, createdAt: string, manual = false): Task => ({ id, user_id: 'user', name: id, effort, rank, is_manually_ranked: manual, created_at: createdAt, updated_at: createdAt });
+const task = (id: string, effort: number | null, rank: number, createdAt: string, manual = false): Task => ({ id, user_id: 'user', name: id, effort, rank, is_manually_ranked: manual, due_date: null, tags: [], priority: 'normal', created_at: createdAt, updated_at: createdAt });
 
 describe('task backlog ordering', () => {
   it('sorts unpinned tasks by effort then age while preserving manual slots', () => {

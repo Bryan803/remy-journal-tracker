@@ -16,3 +16,30 @@ describe('weekly quota progress', () => {
     expect(result).toMatchObject({ weekStart: '2026-08-17', weekEnd: '2026-08-23', completed: 2, target: 3, isMet: false });
   });
 });
+
+describe('weekly quota with break days', () => {
+  // Week of Monday 2026-08-24 .. Sunday 2026-08-30; habit predates it.
+  const older: Habit = { ...habit, created_at: '2026-08-01T03:00:00Z' };
+  const days = (start: number, end: number) => new Set(Array.from({ length: end - start + 1 }, (_, i) => `2026-08-${String(start + i).padStart(2, '0')}`));
+
+  it('quota 3×/week with 4 break days → target 3', () => {
+    expect(getWeeklyQuotaProgress(older, [], '2026-08-26', 'UTC', days(24, 27))).toMatchObject({ target: 3, isMet: false, isBreakWeek: false });
+  });
+
+  it('quota 3×/week with 5 break days → target 2', () => {
+    expect(getWeeklyQuotaProgress(older, [completion('2026-08-29'), completion('2026-08-30')], '2026-08-26', 'UTC', days(24, 28))).toMatchObject({ target: 2, completed: 2, isMet: true });
+  });
+
+  it('full-break week → skipped', () => {
+    expect(getWeeklyQuotaProgress(older, [], '2026-08-26', 'UTC', days(24, 30))).toMatchObject({ target: 0, remaining: 0, isMet: true, isBreakWeek: true });
+  });
+
+  it('counts completions logged on break days', () => {
+    expect(getWeeklyQuotaProgress(older, [completion('2026-08-24'), completion('2026-08-29')], '2026-08-26', 'UTC', days(24, 28))).toMatchObject({ target: 2, completed: 2, isMet: true });
+  });
+
+  it('caps the target by the days left after the habit’s first day', () => {
+    const lateStart: Habit = { ...habit, created_at: '2026-08-29T03:00:00Z' };
+    expect(getWeeklyQuotaProgress(lateStart, [], '2026-08-29', 'UTC')).toMatchObject({ target: 2 });
+  });
+});

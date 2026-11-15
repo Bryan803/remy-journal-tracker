@@ -310,3 +310,44 @@ describe('statistics range helpers', () => {
     expect(stats).toMatchObject({ assigned: 3, completed: 2, sameDayCompleted: 1, carriedOver: 2, completedLate: 1, averageDaysLate: 2, openCarryover: 1, oldestOpenCarryoverDays: 2 });
   });
 });
+
+describe('break days', () => {
+  const range = (start: string, end: string) => { const out: string[] = []; for (let d = new Date(`${start}T00:00:00Z`); dateKey(d) <= end; d = new Date(d.getTime() + 86_400_000)) out.push(dateKey(d)); return out; };
+  const doneOn = (dates: string[]) => dates.map((date) => createMockCompletion({ id: date, completed_date: date }));
+
+  it('streak survives a 3-day break', () => {
+    const habit = createMockHabit();
+    const completions = doneOn([...range('2024-03-01', '2024-03-05'), ...range('2024-03-09', '2024-03-10')]);
+    const breaks = new Set(range('2024-03-06', '2024-03-08'));
+    expect(calculateStreakForKey(habit, completions, '2024-03-10', 'UTC')).toEqual({ current: 2, longest: 5 });
+    expect(calculateStreakForKey(habit, completions, '2024-03-10', 'UTC', breaks)).toEqual({ current: 7, longest: 7 });
+  });
+
+  it('all-break week skipped in weekly streak', () => {
+    const weekly = createMockHabit({ schedule_type: 'times_per_week', schedule_config: { times: 2 }, created_at: '2024-03-04T00:00:00Z' });
+    // Weeks: Mon 03-04 (met), Mon 03-11 (all break, nothing logged), Mon 03-18 (met).
+    const completions = doneOn(['2024-03-04', '2024-03-05', '2024-03-18', '2024-03-19']);
+    const breaks = new Set(range('2024-03-11', '2024-03-17'));
+    expect(calculateStreakForKey(weekly, completions, '2024-03-24', 'UTC')).toEqual({ current: 1, longest: 1 });
+    expect(calculateStreakForKey(weekly, completions, '2024-03-24', 'UTC', breaks)).toEqual({ current: 2, longest: 2 });
+  });
+
+  it('weekly habit stats skip an all-break week', () => {
+    const weekly = createMockHabit({ schedule_type: 'times_per_week', schedule_config: { times: 2 }, created_at: '2024-03-04T00:00:00Z' });
+    const completions = doneOn(['2024-03-04', '2024-03-05']);
+    const breaks = new Set(range('2024-03-11', '2024-03-17'));
+    expect(calculateHabitStatsForKey(weekly, completions, '2024-03-04', '2024-03-17', 'UTC', breaks)).toMatchObject({ totalScheduled: 1, totalCompleted: 1, completionRate: 100 });
+  });
+
+  it('daily habit stats do not schedule break days', () => {
+    const habit = createMockHabit();
+    const breaks = new Set(range('2024-03-02', '2024-03-03'));
+    expect(calculateHabitStatsForKey(habit, doneOn(['2024-03-01']), '2024-03-01', '2024-03-03', 'UTC', breaks)).toMatchObject({ totalScheduled: 1, totalCompleted: 1 });
+  });
+
+  it('daily stats mark break days as break, not scheduled', () => {
+    const habit = createMockHabit();
+    const stats = calculateDailyStatsForKey([habit], [], '2024-03-01', '2024-03-02', 'UTC', [], new Set(['2024-03-02']));
+    expect(stats.map((day) => [day.date, day.scheduled, day.isBreak])).toEqual([['2024-03-01', 1, false], ['2024-03-02', 0, true]]);
+  });
+});

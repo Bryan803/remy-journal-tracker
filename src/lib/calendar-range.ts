@@ -19,6 +19,8 @@ export interface CalendarRangeData {
   habits: Habit[];
   completions: HabitCompletion[];
   signalsByDate: Record<string, CalendarDaySignals>;
+  /** The user's break days inside the range (sorted date keys; an array so it crosses the server/client boundary). */
+  breakDays?: string[];
 }
 
 export interface CalendarRangeRows {
@@ -29,6 +31,7 @@ export interface CalendarRangeRows {
   assignmentEvents: DayTaskAssignmentEvent[];
   journalDates: readonly string[];
   reminderDates: readonly string[];
+  breakDays?: readonly string[];
 }
 
 /**
@@ -66,7 +69,8 @@ export function createCalendarRangeData(
     };
   }
 
-  return { startDateKey, endDateKey, timeZone, failureThreshold, habits: rows.habits, completions: rows.completions, signalsByDate };
+  const breakDays = [...new Set(rows.breakDays ?? [])].filter((day) => day >= startDateKey && day <= endDateKey).sort();
+  return { startDateKey, endDateKey, timeZone, failureThreshold, habits: rows.habits, completions: rows.completions, signalsByDate, breakDays };
 }
 
 /** Converts reminder timestamps into profile-local DATE keys for a visible range. */

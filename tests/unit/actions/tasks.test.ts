@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createTask, importTasks, promoteTask } from '@/actions/tasks';
+import { createTask, importTasks, promoteTask, updateTask } from '@/actions/tasks';
 
 const from = vi.fn();
 const rpc = vi.fn();
@@ -26,6 +26,73 @@ describe('task action validation', () => {
     expect((await createTask({ name: 'Task', effort: 1.5 })).error?.message).toMatch(/whole number/);
     expect((await createTask({ name: 'Task', effort: 6 })).error?.message).toMatch(/whole number/);
     expect(from).not.toHaveBeenCalled();
+  });
+
+  it('rejects tag >32 chars', async () => {
+    expect((await createTask({ name: 'Task', tags: ['x'.repeat(33)] })).error?.message).toMatch(/32/);
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it('rejects bad priority', async () => {
+    expect((await createTask({ name: 'Task', priority: 'urgent' as never })).error?.message).toMatch(/priority/i);
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it('rejects bad due date', async () => {
+    expect((await createTask({ name: 'Task', due_date: '2026-02-31' })).error?.message).toMatch(/due date/i);
+    expect((await createTask({ name: 'Task', due_date: 'tomorrow' })).error?.message).toMatch(/due date/i);
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it('createTask defaults priority to normal', async () => {
+    const insert = vi.fn(() => ({ select: () => ({ single: async () => ({ data: { id: 'x' }, error: null }) }) }));
+    from.mockImplementation(() => ({
+      select: () => ({ eq: () => ({ order: () => ({ limit: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }) }),
+      insert,
+    }));
+    await createTask({ name: 'Task' });
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ priority: 'normal', tags: [], due_date: null }));
+  });
+});
+
+describe('updateTask writes only the fields it was given', () => {
+  beforeEach(() => from.mockReset());
+  const capture = () => {
+    const update = vi.fn<(values: Record<string, unknown>) => unknown>(() => {
+      const chain = { eq: () => chain, select: () => ({ single: async () => ({ data: { id: 't' }, error: null }) }) };
+      return chain;
+    });
+    from.mockImplementation(() => ({ update }));
+    return () => update.mock.calls[0][0];
+  };
+
+  it('update without tags leaves tags untouched', async () => {
+    const written = capture();
+    await updateTask('t', { name: 'Task', priority: 'high' });
+    expect(written()).not.toHaveProperty('tags');
+    expect(written()).toMatchObject({ name: 'Task', priority: 'high' });
+  });
+
+  it('update without due_date leaves due_date untouched', async () => {
+    const written = capture();
+    await updateTask('t', { name: 'Task', tags: ['a'] });
+    expect(written()).not.toHaveProperty('due_date');
+    expect(written()).toMatchObject({ tags: ['a'] });
+  });
+
+  it('update without priority leaves priority untouched', async () => {
+    const written = capture();
+    await updateTask('t', { name: 'Task', due_date: '2026-10-01' });
+    expect(written()).not.toHaveProperty('priority');
+    expect(written()).not.toHaveProperty('effort');
+    expect(written()).toEqual({ name: 'Task', due_date: '2026-10-01' });
+  });
+
+  it('explicit null/empty values still clear fields, and present fields are validated', async () => {
+    const written = capture();
+    await updateTask('t', { name: 'Task', effort: null, due_date: null, tags: [] });
+    expect(written()).toEqual({ name: 'Task', effort: null, due_date: null, tags: [] });
+    expect((await updateTask('t', { name: 'Task', priority: 'urgent' as never })).error?.message).toMatch(/priority/i);
   });
 });
 
@@ -61,5 +128,25 @@ describe('importTasks', () => {
     const rows = (insert.mock.calls as unknown as Array<Array<Array<{ rank: number }>>>)[0][0];
     expect(rows).toHaveLength(2);
     expect(rows.map((row) => row.rank)).toEqual([5, 6]);
+  });
+
+  it('importTasks persists tags/priority/due_date', async () => {
+    const select = vi.fn().mockResolvedValue({ data: [], error: null });
+    const insertSelect = vi.fn().mockResolvedValue({ data: [], error: null });
+    const insert = vi.fn(() => ({ select: insertSelect }));
+    from.mockImplementation(() => ({ select: vi.fn(() => ({ eq: select })), insert }));
+
+    const result = await importTasks([
+      { name: 'A', effort: null, tags: 'Home; Work', priority: 'high', due_date: '2026-12-01' },
+      { name: 'B', effort: 2, tags: ['x'.repeat(33)] }, // invalid tag
+      { name: 'C', effort: null, priority: 'bogus' as never }, // invalid priority
+      { name: 'D', effort: null, due_date: 'nope' }, // invalid date
+      { name: 'E', effort: null }, // defaults
+    ]);
+
+    expect(result.data).toMatchObject({ invalid: 3 });
+    const rows = (insert.mock.calls as unknown as Array<Array<Array<Record<string, unknown>>>>)[0][0];
+    expect(rows[0]).toMatchObject({ name: 'A', tags: ['home', 'work'], priority: 'high', due_date: '2026-12-01' });
+    expect(rows[1]).toMatchObject({ name: 'E', tags: [], priority: 'normal', due_date: null });
   });
 });

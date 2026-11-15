@@ -4,6 +4,7 @@ import {
   reminderDateKeys,
   type CalendarRangeData,
 } from '@/lib/calendar-range';
+import { loadUserBreaks } from '@/lib/breaks/server';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 import type { createClient } from '@/lib/supabase/server';
 import type {
@@ -101,6 +102,7 @@ export async function loadCalendarRangeForUser({
     assignmentEventsResult,
     journalsResult,
     remindersResult,
+    loadedBreaks,
   ] = await Promise.all([
     habitsQuery,
     supabase
@@ -129,6 +131,7 @@ export async function loadCalendarRangeForUser({
       .order('effective_at'),
     journalsQuery,
     remindersQuery,
+    loadUserBreaks(supabase, userId, startDateKey, endDateKey),
   ]);
 
   const visibleHabits = (habitsResult.data ?? []) as Habit[];
@@ -155,6 +158,7 @@ export async function loadCalendarRangeForUser({
         endDateKey,
         timeZone
       ),
+      breakDays: [...loadedBreaks.days],
     }
   );
 }

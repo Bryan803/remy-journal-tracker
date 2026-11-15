@@ -274,6 +274,16 @@ export interface PlannerWeekData {
   dayLogTemplate: PlannerLogTemplate | null;
   logTemplates: PlannerLogTemplate[];
   privateLogNotice: boolean;
+  /**
+   * Late habit blocks by block id, computed with the push nudge rules (src/lib/planner/block-lateness.ts):
+   * runStart = this block's undone run start, lateSince = the habit's (N = daysLate(lateSince, today)).
+   * On-time blocks are absent; the whole field is absent when history was not loaded.
+   */
+  habitBlockLateness?: Record<string, { runStart: string; lateSince: string }>;
+  /** Task-block task ids complete as of today (latest day_task_states rule), for late badges. Absent when not loaded. */
+  completedBlockTaskIds?: string[];
+  /** Break day keys from the lateness lookback through the week's end (late badges skip them). */
+  breakDays?: string[];
 }
 
 export interface PlannerReminderCue {

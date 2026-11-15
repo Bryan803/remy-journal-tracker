@@ -8,6 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type WheelEvent,
 } from 'react';
+import { lockScroll } from '@/lib/ui/scroll-lock';
 
 export interface LightboxImage {
   id: string;
@@ -77,8 +78,7 @@ export function ImageLightbox({
   useEffect(() => {
     previousFocusRef.current = document.activeElement as HTMLElement | null;
     closeButtonRef.current?.focus();
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockScroll();
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -93,7 +93,7 @@ export function ImageLightbox({
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = originalOverflow;
+      unlockScroll();
       previousFocusRef.current?.focus();
     };
   }, [activeIndex, changeImage, images.length, onClose]);

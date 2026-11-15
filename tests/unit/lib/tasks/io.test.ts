@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseTaskList, serializeTaskList } from '@/lib/tasks/io';
+import { detectTaskListFormat, parseTaskList, serializeTaskList } from '@/lib/tasks/io';
 
 describe('parseTaskList', () => {
   it('txt: reads effort after the last pipe only when it is an integer 1–5', () => {
@@ -68,5 +68,83 @@ describe('serializeTaskList round-trips', () => {
     const { items, errors } = parseTaskList(text, format);
     expect(errors).toEqual([]);
     expect(items).toEqual(tasks);
+  });
+});
+
+describe('auto format detection', () => {
+  const sample = [
+    'emacs', 'pak karto', 'thesis', 'fix reminders (re;)', 'pending sort to playlists',
+    'claude api for sorting music?', 'work done yesterday', 'add weeklys for games',
+  ];
+
+  it('auto parses the sample list to 8 items verbatim', () => {
+    const { items, errors } = parseTaskList(`${sample.join('\r\n')}\r\n\r\n`, 'auto');
+    expect(errors).toEqual([]);
+    expect(items.map((item) => item.name)).toEqual(sample);
+  });
+
+  it('detects md from "- [ ]" lines', () => {
+    expect(detectTaskListFormat('- [ ] one\n- [x] two')).toBe('md');
+    expect(detectTaskListFormat('plain\n1. numbered')).toBe('md');
+    expect(detectTaskListFormat('+ plus')).toBe('md');
+    expect(parseTaskList('- [ ] one | 2\n1. two', 'auto').items).toEqual([
+      { name: 'one', effort: 2 },
+      { name: 'two', effort: null },
+    ]);
+  });
+
+  it('detects csv only with name,effort header or ≥2 lines with equal comma columns', () => {
+    expect(detectTaskListFormat('Name,Effort\nA,1')).toBe('csv');
+    expect(detectTaskListFormat('name,tags\n')).toBe('csv');
+    expect(detectTaskListFormat('a,1\nb,2')).toBe('csv');
+    expect(detectTaskListFormat('a,1\nb')).toBe('txt');
+    expect(detectTaskListFormat('a,1')).toBe('txt');
+    expect(detectTaskListFormat('name')).toBe('txt');
+  });
+
+  it('"buy milk, eggs" single line in auto → txt', () => {
+    expect(parseTaskList('buy milk, eggs', 'auto').items).toEqual([{ name: 'buy milk, eggs', effort: null }]);
+  });
+});
+
+describe('csv with backlog fields', () => {
+  it('csv export/import round-trips name,effort,priority,due_date,tags (tags ";"-joined)', () => {
+    const tasks = [
+      { name: 'Plan, trip', effort: 3, priority: 'high' as const, due_date: '2026-12-01', tags: ['home', 'fun'] },
+      { name: 'Plain', effort: null },
+    ];
+    const text = serializeTaskList(tasks, 'csv');
+    expect(text.split('\n')[0]).toBe('name,effort,priority,due_date,tags');
+    expect(text).toContain('home;fun');
+    const { items, errors } = parseTaskList(text, 'csv');
+    expect(errors).toEqual([]);
+    expect(items).toEqual(tasks);
+  });
+
+  it('accepts any subset/order of columns and ignores unknown ones', () => {
+    const { items } = parseTaskList('tags,junk,name,due_date\na;b,x,Task,2026-01-02', 'csv');
+    expect(items).toEqual([{ name: 'Task', effort: null, tags: ['a', 'b'], due_date: '2026-01-02' }]);
+  });
+
+  it('reports bad priority/date rows as errors without throwing', () => {
+    const { items, errors } = parseTaskList('name,priority,due_date\nA,urgent,\nB,low,2026-13-40\nC,low,2026-02-03', 'csv');
+    expect(items).toEqual([{ name: 'C', effort: null, priority: 'low', due_date: '2026-02-03' }]);
+    expect(errors).toHaveLength(2);
+    expect(errors[0]).toMatch(/^Line 2:/);
+  });
+
+  it('validates and normalizes csv tags like the server (bad tag → Line N error)', () => {
+    const long = 'x'.repeat(33);
+    const { items, errors } = parseTaskList(`name,tags\nA,Work; work ;HOME\nB,ok;${long}\nC,`, 'csv');
+    expect(items).toEqual([{ name: 'A', effort: null, tags: ['work', 'home'] }, { name: 'C', effort: null }]);
+    expect(errors).toEqual([expect.stringMatching(/^Line 3: .*32/)]);
+  });
+});
+
+describe('txt/md export unchanged', () => {
+  it('ignores new fields', () => {
+    const tasks = [{ name: 'A', effort: 2, priority: 'high' as const, tags: ['x'] }, { name: 'B', effort: null }];
+    expect(serializeTaskList(tasks, 'txt')).toBe('A | 2\nB');
+    expect(serializeTaskList(tasks, 'md')).toBe('- [ ] A | 2\n- [ ] B');
   });
 });

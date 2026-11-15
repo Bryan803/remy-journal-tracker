@@ -163,4 +163,10 @@ describe('DayTaskList', () => {
     expect(status).toHaveTextContent(/Added to/);
     expect(within(status).getByRole('link', { name: 'View' })).toHaveAttribute('href', '/?date=2026-08-01');
   });
+
+  it('carryover Late badges subtract break days', () => {
+    const old = { id: 'old', user_id: 'user-1', name: 'Old chore', task_date: '2026-08-10', type: 'yes_no' as const, target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' };
+    render(<DayTaskList initialTasks={[old]} date="2026-08-15" todayKey="2026-08-15" showAdd={false} lateAsOf="2026-08-15" breakDays={['2026-08-12', '2026-08-13']} />);
+    expect(screen.getByText('Late 3d')).toBeInTheDocument();
+  });
 });

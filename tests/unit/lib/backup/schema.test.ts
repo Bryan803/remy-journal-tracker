@@ -18,6 +18,7 @@ const fixtures: Record<string, Record<string, unknown>> = {
   planner_block_exceptions: { block_id: id, original_date: date, is_skipped: true }, planner_log_templates: { name: 'Daily', fields: [] },
   planner_log_weekday_defaults: { weekday: 1, template_id: id }, planner_day_logs: { log_date: date, template_name: 'Daily', template_snapshot: [], values: {} },
   quotes: { excerpt: 'Keep going\nKeep reading', author: 'Someone' }, journal_templates: { name: 'Daily', content: '## How was today?\n' },
+  user_breaks: { start_date: date, end_date: '2026-10-02', label: 'Trip with friends' },
 };
 
 it.each(backupSections)('round-trips the %s section', (section) => {
@@ -36,4 +37,11 @@ it('rejects unsafe fields, malformed documents and oversized individual rows', (
   expect(() => parseBackup('sections: [')).toThrow();
   expect(() => chunkRows([{ id: '1', content: 'long text' }], 10)).toThrow('chunk limit');
   expect(chunkRows([{ id: '1' }, { id: '2' }], 20)).toHaveLength(2);
+});
+it('includes break days in the breaks section and validates their dates', () => {
+  expect(backupTables.breaks).toEqual(['user_breaks']);
+  const row = { id, start_date: date, end_date: '2026-02-30' };
+  const backup = { version: 1, app: 're;my', exported_at: new Date().toISOString(), sections: { breaks: { user_breaks: [row] } } } as unknown as Backup;
+  expect(() => stringifyBackup(backup)).toThrow(/end_date/);
+  expect(() => stringifyBackup({ ...backup, sections: { breaks: { user_breaks: [{ id, end_date: date }] } } } as unknown as Backup)).toThrow(/start_date/);
 });

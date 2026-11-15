@@ -92,6 +92,7 @@ export function buildStatisticsAnalyticsModel({
   range,
   scope,
   timeZone,
+  breakDays,
 }: {
   habits: readonly StatisticsHabit[];
   completions: readonly HabitCompletion[];
@@ -99,6 +100,8 @@ export function buildStatisticsAnalyticsModel({
   range: StatisticsRange;
   scope: StatisticsScope;
   timeZone: string;
+  /** Break day keys: never scheduled, and streaks skip them. */
+  breakDays?: ReadonlySet<string>;
 }): StatisticsAnalyticsModel {
   const previousRange = previousPeriodRange(range.startDateKey, range.endDateKey);
   const scopedHabits = filterHabitsForScope(habits, scope);
@@ -112,21 +115,25 @@ export function buildStatisticsAnalyticsModel({
     currentCompletions,
     range.startDateKey,
     range.endDateKey,
-    timeZone
+    timeZone,
+    [],
+    breakDays
   );
   const previousDaily = calculateDailyStats(
     scopedHabits,
     scopedCompletions,
     previousRange.startDateKey,
     previousRange.endDateKey,
-    timeZone
+    timeZone,
+    [],
+    breakDays
   );
   const totalScheduled = daily.reduce((sum, day) => sum + day.scheduled, 0);
   const totalCompleted = daily.reduce((sum, day) => sum + day.completed, 0);
   const completionRate = totalScheduled === 0 ? null : Math.round((totalCompleted / totalScheduled) * 100);
 
   const habitRows = scopedHabits
-    .map((habit) => toHabitRow(habit, currentCompletions, range, timeZone))
+    .map((habit) => toHabitRow(habit, currentCompletions, range, timeZone, breakDays))
     .filter((habit) => habit.totalScheduled > 0 || (habit.loggedDays ?? 0) > 0)
     .sort((a, b) => b.completionRate - a.completionRate || a.habitName.localeCompare(b.habitName));
   const lookbackDays = previousDaily.slice(-6);
@@ -146,8 +153,8 @@ export function buildStatisticsAnalyticsModel({
     previousDaily,
     weekday: calculateWeekdayStats(daily),
     habits: habitRows,
-    topHabits: getTopHabits(scopedHabits, currentCompletions, range.startDateKey, range.endDateKey, timeZone, 3),
-    habitsNeedingAttention: getHabitsNeedingAttention(scopedHabits, currentCompletions, range.startDateKey, range.endDateKey, timeZone, 3).filter((habit) => habit.completionRate < 100),
+    topHabits: getTopHabits(scopedHabits, currentCompletions, range.startDateKey, range.endDateKey, timeZone, 3, breakDays),
+    habitsNeedingAttention: getHabitsNeedingAttention(scopedHabits, currentCompletions, range.startDateKey, range.endDateKey, timeZone, 3, breakDays).filter((habit) => habit.completionRate < 100),
     categories: aggregateCategories(habitRows),
     dayTasks: calculateDayTaskStats(dayTasks as DayTask[], range.startDateKey, range.endDateKey, timeZone),
     totalScheduled,
@@ -193,9 +200,10 @@ function toHabitRow(
   habit: StatisticsHabit,
   completions: readonly HabitCompletion[],
   range: StatisticsRange,
-  timeZone: string
+  timeZone: string,
+  breakDays?: ReadonlySet<string>
 ): AnalyticsHabitRow {
-  const stats = calculateHabitStats(habit, completions as HabitCompletion[], range.startDateKey, range.endDateKey, timeZone);
+  const stats = calculateHabitStats(habit, completions as HabitCompletion[], range.startDateKey, range.endDateKey, timeZone, breakDays);
   return {
     ...stats,
     category: habit.category,
