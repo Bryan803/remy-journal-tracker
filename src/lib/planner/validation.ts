@@ -30,7 +30,7 @@ export function validateDate(value: unknown) {
 export function validateReminderOffsets(value: unknown) {
   if (!Array.isArray(value)) throw new Error('Reminder offsets must be a list.');
   const offsets = [...new Set(value.map(Number))];
-  if (offsets.length > 8 || offsets.some((item) => !Number.isInteger(item) || item < 0 || item > 525_600)) throw new Error('Reminder offsets are invalid.');
+  if (offsets.length > 8 || offsets.some((item) => !Number.isInteger(item) || item < -1440 || item > 525_600)) throw new Error('Reminder offsets are invalid.');
   return offsets.sort((a, b) => a - b);
 }
 

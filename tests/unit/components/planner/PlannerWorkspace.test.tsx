@@ -3,8 +3,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { PlannerWorkspace } from '@/components/planner/PlannerWorkspace';
 import type { PlannerOccurrence, PlannerWeekData } from '@/types/planner';
 import type { DayTask, Habit } from '@/types/database';
+import { daysLate } from '@/lib/lateness';
 
-const actions = vi.hoisted(() => ({ updatePlannerBlock: vi.fn(async () => ({ data: null, error: null })) }));
+const actions = vi.hoisted(() => ({
+  updatePlannerBlock: vi.fn(async () => ({ data: null, error: null })),
+  createPlannerBlock: vi.fn(async () => ({ data: null, error: null })),
+  createPlannerEvent: vi.fn(async () => ({ data: null, error: null })),
+}));
 const navigation = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock('next/navigation', () => ({
   useRouter: () => navigation,
@@ -12,7 +17,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(''),
 }));
 vi.mock('@/actions/planner', () => ({
-  createPlannerBlock: vi.fn(), createPlannerCalendar: vi.fn(), createPlannerEvent: vi.fn(),
+  createPlannerBlock: actions.createPlannerBlock, createPlannerCalendar: vi.fn(), createPlannerEvent: actions.createPlannerEvent,
   deletePlannerBlock: vi.fn(), deletePlannerCalendar: vi.fn(), deletePlannerEvent: vi.fn(),
   savePlannerDayLog: vi.fn(), setPlannerBlockException: vi.fn(), setPlannerCalendarVisibility: vi.fn(),
   startPlannerDayLog: vi.fn(), switchPlannerDayLogTemplate: vi.fn(), updatePlannerCalendar: vi.fn(),
@@ -123,4 +128,144 @@ describe('PlannerWorkspace rail', () => {
     })));
     expect(dialog).toBeInTheDocument();
   });
+
+  const editHabitBlock = async (offsets: number[]) => {
+    const occurrence: PlannerOccurrence = {
+      id: 'blk:2026-08-24', occurrenceKey: 'habit:blk:2026-08-24', kind: 'habit', sourceId: 'blk', title: 'Read',
+      dateKey: '2026-08-24', endDateKey: '2026-08-24', isAllDay: false, startTime: '21:00', durationMinutes: 20, colorToken: 'blue',
+      calendarId: null, reminderOffsets: offsets,
+    };
+    const block = { id: 'blk', user_id: 'user', source_type: 'habit' as const, task_id: null, habit_id: 'h1', start_date: '2026-08-01', start_time: '21:00', duration_minutes: 20, reminder_offsets: offsets, quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' };
+    render(<PlannerWorkspace initialData={{ ...data, blocks: [block], blockHabits: [habit('h1')], occurrences: [occurrence] }} reminderCues={[]} todayKey="2026-08-24" initialOrientation="vertical" initialView="day" />);
+    fireEvent.keyDown(screen.getByRole('button', { name: /^Read, 2026-08-24 at 21:00/ }), { key: 'Enter' });
+    await screen.findByRole('dialog', { name: 'Edit habit block' });
+    fireEvent.click(screen.getByRole('radio', { name: 'All future times' }));
+  };
+
+  it('saves -30 when "30 min after" checked', async () => {
+    actions.createPlannerBlock.mockClear();
+    render(<PlannerWorkspace initialData={data} reminderCues={[]} todayKey="2026-08-24" initialOrientation="vertical" initialView="week" />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Schedule' })[0]);
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getByRole('checkbox', { name: '30 min after' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add to planner' }));
+    await vi.waitFor(() => expect(actions.createPlannerBlock).toHaveBeenCalledWith(expect.objectContaining({ reminderOffsets: expect.arrayContaining([-30]) })));
+  });
+
+  it('editing block with existing [-15, 10] keeps both checked and saved', async () => {
+    actions.updatePlannerBlock.mockClear();
+    await editHabitBlock([-15, 10]);
+    expect(screen.getByRole('checkbox', { name: '15 min after' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '10 min' })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await vi.waitFor(() => expect(actions.updatePlannerBlock).toHaveBeenCalledWith('blk', expect.objectContaining({ reminderOffsets: [-15, 10] })));
+  });
+
+  it('preserves an existing offset that has no chip', async () => {
+    actions.updatePlannerBlock.mockClear();
+    await editHabitBlock([45]);
+    fireEvent.click(screen.getByRole('checkbox', { name: '30 min after' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await vi.waitFor(() => expect(actions.updatePlannerBlock).toHaveBeenCalledWith('blk', expect.objectContaining({ reminderOffsets: [45, -30] })));
+  });
+
+  it('event editor offers the after-start choices', async () => {
+    actions.createPlannerEvent.mockClear();
+    render(<PlannerWorkspace initialData={data} reminderCues={[]} todayKey="2026-08-24" initialOrientation="vertical" initialView="week" />);
+    fireEvent.click(screen.getAllByRole('button', { name: /Add event/ })[0]);
+    await screen.findByRole('dialog', { name: 'New event' });
+    fireEvent.click(screen.getByRole('checkbox', { name: '15 min after' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create event' }));
+    await vi.waitFor(() => expect(actions.createPlannerEvent).toHaveBeenCalledWith(expect.objectContaining({ reminderOffsets: [-15] })));
+  });
+
+  it('disables unchecked chips at 8 selected', async () => {
+    await editHabitBlock([0, 10, 30, 60, 1440, -5, -15, -30]);
+    expect(screen.getByText('Up to 8 reminders.')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: '1 hour after' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: '10 min' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: '10 min' }));
+    expect(screen.getByRole('checkbox', { name: '1 hour after' })).toBeEnabled();
+    expect(screen.queryByText('Up to 8 reminders.')).toBeNull();
+  });
+
+  it('shows a legacy 45 offset as a removable chip', async () => {
+    actions.updatePlannerBlock.mockClear();
+    await editHabitBlock([45, 120, -90]);
+    expect(screen.getByRole('checkbox', { name: '45 min' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '2 h' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '90 min after' })).toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: '45 min' }));
+    expect(screen.queryByRole('checkbox', { name: '45 min' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await vi.waitFor(() => expect(actions.updatePlannerBlock).toHaveBeenCalledWith('blk', expect.objectContaining({ reminderOffsets: [120, -90] })));
+  });
+
+  it('groups are labelled', async () => {
+    await editHabitBlock([]);
+    expect(screen.getByRole('group', { name: 'Before' })).toContainElement(screen.getByRole('checkbox', { name: '10 min' }));
+    expect(screen.getByRole('group', { name: 'After start' })).toContainElement(screen.getByRole('checkbox', { name: '15 min after' }));
+  });
 });
+
+describe('PlannerWorkspace late block badges', () => {
+  // Today is Wed 2026-08-26; the loaded week starts Mon 2026-08-24.
+  const TODAY = '2026-08-26';
+  const occurrenceOf = (kind: 'task' | 'habit', blockId: string, dateKey: string, title: string): PlannerOccurrence => ({
+    id: `${blockId}:${dateKey}`, occurrenceKey: `${kind}:${blockId}:${dateKey}`, kind, sourceId: blockId, title,
+    dateKey, endDateKey: dateKey, isAllDay: false, startTime: '09:00', durationMinutes: 60, colorToken: 'blue',
+    calendarId: null, reminderOffsets: [],
+  });
+  const taskBlock = { id: 'tb', user_id: 'user', source_type: 'task' as const, task_id: 'a', habit_id: null, start_date: '2026-08-24', start_time: '09:00', duration_minutes: 60, reminder_offsets: [], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' };
+  const habitBlock = { ...taskBlock, id: 'hb', source_type: 'habit' as const, task_id: null, habit_id: 'h1', start_date: '2026-08-01' };
+  const card = (title: string, dateKey: string) => screen.getByRole('button', { name: new RegExp(`^${title}, ${dateKey} at`) });
+  const renderWeek = (overrides: Partial<PlannerWeekData>) =>
+    render(<PlannerWorkspace initialData={{ ...data, selectedDateKey: TODAY, ...overrides }} reminderCues={[]} todayKey={TODAY} initialOrientation="vertical" initialView="week" />);
+
+  it('late task block in Planner shows badge', () => {
+    renderWeek({ blocks: [taskBlock], occurrences: [occurrenceOf('task', 'tb', '2026-08-24', 'Write report')], completedBlockTaskIds: [], habitBlockLateness: {} });
+    expect(card('Write report', '2026-08-24')).toHaveTextContent('Late 2d');
+    expect(card('Write report', '2026-08-24')).toHaveAccessibleName(/late 2 days/);
+  });
+
+  it('done task block shows none', () => {
+    renderWeek({ blocks: [taskBlock], occurrences: [occurrenceOf('task', 'tb', '2026-08-24', 'Write report')], completedBlockTaskIds: ['a'], habitBlockLateness: {} });
+    expect(card('Write report', '2026-08-24')).not.toHaveTextContent(/Late \d+d/);
+  });
+
+  it('task block today or without loaded state shows none', () => {
+    renderWeek({ blocks: [{ ...taskBlock, start_date: TODAY }], occurrences: [occurrenceOf('task', 'tb', TODAY, 'Write report')], completedBlockTaskIds: [], habitBlockLateness: {} });
+    expect(card('Write report', TODAY)).not.toHaveTextContent(/Late \d+d/);
+  });
+
+  it('habit block badge equals the push day count for its habit', () => {
+    // This block's own undone run starts 08-25; another block of the same habit has been late since 08-23,
+    // so push nudges the habit as "Late 3 days" and this block's late occurrences show the same N.
+    const lateness = { hb: { runStart: '2026-08-25', lateSince: '2026-08-23' } };
+    const expected = daysLate(lateness.hb.lateSince, TODAY);
+    expect(expected).toBe(3);
+    renderWeek({
+      blocks: [habitBlock], blockHabits: [habit('h1')], completedBlockTaskIds: [], habitBlockLateness: lateness,
+      occurrences: ['2026-08-24', '2026-08-25', TODAY].map((dateKey) => occurrenceOf('habit', 'hb', dateKey, 'Habit h1')),
+    });
+    expect(card('Habit h1', '2026-08-25')).toHaveTextContent(`Late ${expected}d`);
+    // Before the block's own run (done) and today (not late yet) show none.
+    expect(card('Habit h1', '2026-08-24')).not.toHaveTextContent(/Late \d+d/);
+    expect(card('Habit h1', TODAY)).not.toHaveTextContent(/Late \d+d/);
+  });
+
+  it('late badges skip break days, and show none while today is a break day', () => {
+    const occurrences = [occurrenceOf('task', 'tb', '2026-08-24', 'Write report')];
+    const { unmount } = renderWeek({ blocks: [taskBlock], occurrences, completedBlockTaskIds: [], habitBlockLateness: {}, breakDays: ['2026-08-25'] });
+    expect(card('Write report', '2026-08-24')).toHaveTextContent('Late 1d');
+    unmount();
+    renderWeek({ blocks: [taskBlock], occurrences, completedBlockTaskIds: [], habitBlockLateness: {}, breakDays: [TODAY] });
+    expect(card('Write report', '2026-08-24')).not.toHaveTextContent(/Late \d+d/);
+  });
+
+  it('habit block that is not late shows none', () => {
+    renderWeek({ blocks: [habitBlock], blockHabits: [habit('h1')], completedBlockTaskIds: [], habitBlockLateness: {}, occurrences: [occurrenceOf('habit', 'hb', '2026-08-24', 'Habit h1'), occurrenceOf('habit', 'hb', '2026-08-25', 'Habit h1')] });
+    expect(screen.queryByText(/Late \d+d/)).toBeNull();
+  });
+});
+

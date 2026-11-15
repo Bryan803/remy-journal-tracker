@@ -4,7 +4,7 @@ import { Select } from '@/components/ui/Select';
 
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useTransition } from 'react';
 import {
   createPlannerBlock,
   createPlannerCalendar,
@@ -25,6 +25,8 @@ import {
   type PlannerSeriesScope,
 } from '@/actions/planner';
 import { addCalendarDays, formatCalendarDateKey } from '@/lib/calendar-date';
+import { breakAwareDaysLate } from '@/lib/breaks';
+import { REMINDER_CHOICES } from '@/lib/planner/reminder-choices';
 import { planBlockSave, type BlockEditScope } from '@/lib/planner/block-editor';
 import { recordCompletion } from '@/lib/habits/completions';
 import { Button, Modal, ModalFooter, ConfirmModal } from '@/components/ui';
@@ -139,6 +141,27 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
     };
   }, [initialData.blockHabits, initialData.blocks]);
 
+  // Late badges come from loaded data only (never HabitBlockControl's local state). Task block: its one
+  // occurrence, while the task is not complete as of today. Habit block: occurrences before today inside the
+  // block's own undone run, showing the habit's push nudge day count.
+  const lateDaysFor = useMemo(() => {
+    const { habitBlockLateness, completedBlockTaskIds, blocks } = initialData;
+    const completedTasks = new Set(completedBlockTaskIds ?? []);
+    const breakDays = new Set(initialData.breakDays ?? []);
+    const blockById = new Map(blocks.map((block) => [block.id, block]));
+    return (occurrence: PlannerOccurrence) => {
+      if (occurrence.dateKey >= todayKey) return 0;
+      if (occurrence.kind === 'task') {
+        const taskId = blockById.get(occurrence.sourceId)?.task_id;
+        if (!completedBlockTaskIds || !taskId || completedTasks.has(taskId)) return 0;
+        return breakAwareDaysLate(occurrence.dateKey, todayKey, breakDays);
+      }
+      if (occurrence.kind !== 'habit') return 0;
+      const late = habitBlockLateness?.[occurrence.sourceId];
+      return late && occurrence.dateKey >= late.runStart ? breakAwareDaysLate(late.lateSince, todayKey, breakDays) : 0;
+    };
+  }, [initialData, todayKey]);
+
   // Empty-day cue: a day with no timed (non all-day) occurrences gets a gentle prompt atop the timeline.
   const selectedDayHasTimed = useMemo(
     () => initialData.occurrences.some((item) => !item.isAllDay && item.dateKey <= selectedDate && item.endDateKey >= selectedDate),
@@ -242,7 +265,7 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
       </aside>
       <div className={`min-w-0 ${pending ? 'opacity-65' : ''}`} aria-busy={pending}>
         {!selectedDayHasTimed && <p className="mb-2 text-sm text-[var(--muted-foreground)]">Nothing planned — tap a time to add something</p>}
-        <PlannerSchedule dates={dates} selectedDate={selectedDate} todayKey={todayKey} orientation={orientation} occurrences={initialData.occurrences} onSelectDate={navigate} onCreate={(dateKey, startTime, duration) => setEventEditor({ dateKey, startTime, duration })} onOpen={openOccurrence} onDropItem={handleTimelineDrop} onReschedule={handleReschedule} renderHabitControl={(occurrence) => { const habit = habitForBlock(occurrence); return habit ? <HabitBlockControl key={occurrence.occurrenceKey} habit={habit} dateKey={occurrence.dateKey} todayKey={todayKey} onDone={() => router.refresh()} /> : null; }} />
+        <PlannerSchedule dates={dates} selectedDate={selectedDate} todayKey={todayKey} orientation={orientation} occurrences={initialData.occurrences} onSelectDate={navigate} onCreate={(dateKey, startTime, duration) => setEventEditor({ dateKey, startTime, duration })} onOpen={openOccurrence} onDropItem={handleTimelineDrop} onReschedule={handleReschedule} lateDaysFor={lateDaysFor} renderHabitControl={(occurrence) => { const habit = habitForBlock(occurrence); return habit ? <HabitBlockControl key={occurrence.occurrenceKey} habit={habit} dateKey={occurrence.dateKey} todayKey={todayKey} onDone={() => router.refresh()} /> : null; }} />
         <p className="sr-only">Click or drag an empty time slot to create an event, or drag a task or habit from the tray onto the timeline to schedule it. All actions are also available through the keyboard-friendly event form.</p>
       </div>
     </div>
@@ -418,7 +441,7 @@ function EventEditor({ openState, data, onClose, onSaved }: { openState: { occur
       <div className="grid gap-4 sm:grid-cols-3"><Field label="Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="planner-input" /></Field>{allDay ? <Field label="Days"><input type="number" min={1} max={366} value={allDayDays} onChange={(e) => setAllDayDays(Number(e.target.value))} className="planner-input" /></Field> : <><Field label="Start time"><input type="time" step={900} value={time} onChange={(e) => setTime(e.target.value)} className="planner-input" /></Field><Field label="Minutes"><input type="number" min={15} max={2880} step={15} value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="planner-input" /></Field></>}</div>
       <div className="grid gap-4 sm:grid-cols-2"><Field label="Location"><input value={location} onChange={(e) => setLocation(e.target.value)} maxLength={500} className="planner-input" /></Field><Field label="Repeat"><Select value={repeat} onChange={(e) => setRepeat(e.target.value as typeof repeat)} className="planner-input"><option value="none">Does not repeat</option><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option><option value="YEARLY">Yearly</option></Select></Field></div>
       {repeat !== 'none' && <fieldset className="rounded-xl border border-[var(--border)] p-3"><legend className="px-1 text-sm font-semibold">Recurrence</legend><div className="grid gap-3 sm:grid-cols-2"><Field label="Every"><div className="flex items-center gap-2"><input type="number" min={1} max={999} value={interval} onChange={(e) => setInterval(Number(e.target.value))} className="planner-input" /><span className="text-sm lowercase">{repeat}</span></div></Field>{(repeat === 'MONTHLY' || repeat === 'YEARLY') && <Field label="Month day (negative counts from end)"><input type="number" min={-31} max={31} value={monthDay} onChange={(e) => setMonthDay(e.target.value ? Number(e.target.value) : '')} className="planner-input" /></Field>}</div>{repeat === 'WEEKLY' && <WeekdayChoices values={weekdays} onChange={setWeekdays} />}<details className="mt-3 rounded-xl bg-[var(--secondary)] p-3"><summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Advanced recurrence controls</summary>{repeat !== 'DAILY' && repeat !== 'WEEKLY' && <><p className="mb-2 text-xs font-semibold text-[var(--muted-foreground)]">Weekdays</p><WeekdayChoices values={weekdays} onChange={setWeekdays} /></>}{repeat === 'YEARLY' && <fieldset className="mt-3"><legend className="text-xs font-semibold text-[var(--muted-foreground)]">Months</legend><div className="mt-2 grid grid-cols-6 gap-1">{Array.from({ length: 12 }, (_, index) => index + 1).map((month) => <label key={month} className={`flex min-h-11 items-center justify-center rounded-lg border text-xs ${months.includes(month) ? 'border-[var(--primary)] bg-[var(--primary-soft)]' : 'border-[var(--border)]'}`}><input type="checkbox" className="sr-only" checked={months.includes(month)} onChange={() => setMonths((items) => items.includes(month) ? items.filter((item) => item !== month) : [...items, month])} />{month}</label>)}</div></fieldset>}<div className="mt-3 grid gap-3 sm:grid-cols-3"><Field label="Ordinal weekday"><Select value={ordinalWeekday} onChange={(event) => setOrdinalWeekday(event.target.value as typeof ordinalWeekday)} className="planner-input"><option value="">None</option>{weekdayCodes.map((day) => <option key={day}>{day}</option>)}</Select></Field><Field label="Ordinal (-5 to 5)"><input type="number" min={-5} max={5} value={ordinal} onChange={(event) => setOrdinal(event.target.value ? Number(event.target.value) : '')} className="planner-input" /></Field><Field label="Set position"><input type="number" min={-366} max={366} value={setPosition} onChange={(event) => setSetPosition(event.target.value ? Number(event.target.value) : '')} className="planner-input" /></Field></div><p className="mt-2 text-xs text-[var(--muted-foreground)]">Negative values count from the end, such as −1 for the last matching weekday.</p></details><div className="mt-3 grid gap-3 sm:grid-cols-2"><Field label="Ends"><Select value={endMode} onChange={(e) => setEndMode(e.target.value as typeof endMode)} className="planner-input"><option value="never">Never</option><option value="until">On date</option><option value="count">After occurrences</option></Select></Field>{endMode === 'until' && <Field label="Until"><input type="date" value={until} onChange={(e) => setUntil(e.target.value)} className="planner-input" /></Field>}{endMode === 'count' && <Field label="Count"><input type="number" min={1} max={10000} value={count} onChange={(e) => setCount(Number(e.target.value))} className="planner-input" /></Field>}</div></fieldset>}
-      <fieldset><legend className="text-sm font-semibold">Remind me</legend><div className="mt-2 flex flex-wrap gap-2">{[[0, 'At start'], [10, '10 min'], [30, '30 min'], [60, '1 hour'], [1440, '1 day']].map(([offset, label]) => <label key={offset} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-xs transition-colors has-[:checked]:border-[color:color-mix(in_srgb,var(--primary)_45%,transparent)] has-[:checked]:bg-[var(--primary-soft)] has-[:checked]:text-[var(--primary-text)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--ring)]"><input type="checkbox" className="sr-only" checked={reminders.includes(Number(offset))} onChange={() => setReminders((items) => items.includes(Number(offset)) ? items.filter((item) => item !== Number(offset)) : [...items, Number(offset)])} />{label}</label>)}</div></fieldset>
+      <fieldset><legend className="text-sm font-semibold">Remind me</legend><ReminderChoiceGroups values={reminders} onChange={setReminders} /></fieldset>
       <Field label="Notes"><textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} maxLength={10000} className="planner-input resize-y" /></Field>
       {event?.recurrence && <Field label="Apply changes to"><Select value={scope} onChange={(e) => setScope(e.target.value as PlannerSeriesScope)} className="planner-input"><option value="occurrence">This occurrence</option><option value="following">This and following</option><option value="series">Entire series</option></Select><p className="mt-1 text-xs text-[var(--muted-foreground)]">Changing the recurrence pattern clears affected future exceptions.</p></Field>}
       {(occurrence?.hasConflict || draftConflict) && <p role="status" className="rounded-xl bg-[var(--warning-soft)] p-3 text-sm text-[var(--warning)]"><WarningIcon /> This overlaps another item. It is still safe to save.</p>}
@@ -429,7 +452,23 @@ function EventEditor({ openState, data, onClose, onSaved }: { openState: { occur
 }
 
 type BlockEditorState = { sourceType: 'task' | 'habit'; sourceId: string; title: string; weeklyQuota?: number; initialDate?: string; initialTime?: string };
-const REMINDER_CHOICES: Array<[number, string]> = [[0, 'At start'], [10, '10 min'], [30, '30 min'], [60, '1 hour'], [1440, '1 day']];
+
+const MAX_REMINDERS = 8;
+function reminderLabel(offset: number) {
+  const n = Math.abs(offset);
+  return `${n % 1440 === 0 ? `${n / 1440} d` : n % 60 === 0 ? `${n / 60} h` : `${n} min`}${offset < 0 ? ' after' : ''}`;
+}
+
+/** Before/after-start reminder chips from the shared choice list; offsets without a chip are shown as extra checked chips so they can be removed. */
+function ReminderChoiceGroups({ values, onChange }: { values: number[]; onChange: (values: number[]) => void }) {
+  const id = useId();
+  const full = values.length >= MAX_REMINDERS;
+  return <>{([['before', 'Before'], ['after', 'After start']] as const).map(([group, heading]) => {
+    const choices = REMINDER_CHOICES.filter((choice) => choice.group === group);
+    const extras = values.filter((value) => (value < 0) === (group === 'after') && !REMINDER_CHOICES.some((choice) => choice.value === value)).map((value) => ({ value, label: reminderLabel(value) }));
+    return <div key={group} role="group" aria-labelledby={`${id}-${group}`} className="mt-2"><p id={`${id}-${group}`} className="text-xs font-semibold text-[var(--muted-foreground)]">{heading}</p><div className="mt-1 flex flex-wrap gap-2">{[...choices, ...extras].map(({ value, label }) => <label key={value} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-xs transition-colors has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 has-[:checked]:border-[color:color-mix(in_srgb,var(--primary)_45%,transparent)] has-[:checked]:bg-[var(--primary-soft)] has-[:checked]:text-[var(--primary-text)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--ring)]"><input type="checkbox" className="sr-only" checked={values.includes(value)} disabled={full && !values.includes(value)} onChange={() => onChange(values.includes(value) ? values.filter((item) => item !== value) : [...values, value])} />{label}</label>)}</div></div>;
+  })}{full && <p className="mt-2 text-xs text-[var(--muted-foreground)]">Up to {MAX_REMINDERS} reminders.</p>}</>;
+}
 
 /** Opens an already-planned habit/task block in the full scheduling form (same fields as scheduling a new one). */
 function BlockOccurrenceEditor({ occurrence, data, todayKey, onClose, onSaved }: { occurrence: PlannerOccurrence; data: PlannerWeekData; todayKey: string; onClose: () => void; onSaved: () => void }) {
@@ -471,7 +510,7 @@ function BlockEditor({ state, selectedDate, todayKey, occurrence, block, onClose
     <div className="grid gap-3 sm:grid-cols-2"><Field label="Date"><input type="date" value={date} disabled={dateLocked} onChange={(e) => setDate(e.target.value)} className="planner-input disabled:opacity-60" />{!dateLocked && <div className="mt-2"><DateChips todayKey={todayKey} value={date} onSelect={setDate} /></div>}{dateLocked && <p className="mt-1 text-xs text-[var(--muted-foreground)]">Every time follows the habit’s schedule.</p>}</Field><Field label="Start time"><input type="time" step={900} value={time} onChange={(e) => setTime(e.target.value)} className="planner-input" /></Field></div>
     <Field label="Duration (minutes)"><input type="number" min={15} max={1440} step={15} value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="planner-input" /></Field>
     {state.weeklyQuota && <fieldset disabled={seriesFieldsLocked} className="disabled:opacity-60"><legend className="text-sm font-semibold">Choose {state.weeklyQuota} preferred weekday{state.weeklyQuota === 1 ? '' : 's'}</legend><div className="mt-2 grid grid-cols-7 gap-1">{['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((label, index) => <label key={index} className={`flex min-h-11 items-center justify-center rounded-lg border text-xs font-semibold ${weekdays.includes(index) ? 'border-[var(--primary)] bg-[var(--primary-soft)]' : 'border-[var(--border)]'}`}><input type="checkbox" className="sr-only" checked={weekdays.includes(index)} onChange={() => setWeekdays((items) => items.includes(index) ? items.filter((item) => item !== index) : [...items, index])} />{label}</label>)}</div><p className="mt-2 text-xs text-[var(--muted-foreground)]">The number of selected days must match this habit’s weekly quota.</p></fieldset>}
-    <fieldset disabled={seriesFieldsLocked} className="disabled:opacity-60"><legend className="text-sm font-semibold">Reminders</legend><div className="mt-2 flex flex-wrap gap-2">{REMINDER_CHOICES.map(([offset, label]) => <label key={offset} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-xs transition-colors has-[:checked]:border-[color:color-mix(in_srgb,var(--primary)_45%,transparent)] has-[:checked]:bg-[var(--primary-soft)] has-[:checked]:text-[var(--primary-text)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--ring)]"><input type="checkbox" className="sr-only" checked={reminders.includes(offset)} onChange={() => setReminders((items) => items.includes(offset) ? items.filter((item) => item !== offset) : [...items, offset])} />{label}</label>)}</div></fieldset>
+    <fieldset disabled={seriesFieldsLocked} className="disabled:opacity-60"><legend className="text-sm font-semibold">Reminders</legend><ReminderChoiceGroups values={reminders} onChange={setReminders} /></fieldset>
     {seriesFieldsLocked && <p className="text-xs text-[var(--muted-foreground)]">Reminders{state.weeklyQuota ? ' and preferred days' : ''} apply to every time. Choose “All future times” to change them.</p>}
     {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
     {editing && !isHabit && <p className="text-xs text-[var(--muted-foreground)]">Moving or removing this session never changes the task’s due date or completion.</p>}

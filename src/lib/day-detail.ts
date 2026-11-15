@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
-import { assertDateKey, dateKeyFromDate, localDayIntervalUtc } from '@/lib/calendar-date';
+import { addCalendarDays, assertDateKey, dateKeyFromDate, localDayIntervalUtc } from '@/lib/calendar-date';
+import { breakLookbackStart, loadUserBreaks } from '@/lib/breaks/server';
 import { calculateDailyProgress, getCarryoverDayTasksAsOf, getTaskAssignmentDateAsOf } from '@/lib/daily-progress';
 import { getHabitsDueOnDate } from '@/lib/habits/schedule-rules';
 import { isPrivacyUnlocked } from '@/lib/privacy';
@@ -23,6 +24,8 @@ export interface DayDetailData {
   journalEntry: JournalEntry | null;
   journalLocked: boolean;
   progress: ReturnType<typeof calculateDailyProgress>;
+  /** Break day keys around this date (lateness lookback through the end of its week), sorted. */
+  breakDays: string[];
 }
 
 /** The single server-side source for normalized selected-day data. */
@@ -39,7 +42,9 @@ export async function loadDayDetail(dateKey: string): Promise<DayDetailData> {
   const { start, end } = localDayIntervalUtc(dateKey, timeZone);
   const activeReminders = () => supabase.from('notes').select('*').eq('user_id', userId).eq('type', 'reminder').eq('is_completed', false).eq('is_dismissed', false).eq('is_private', false);
 
-  const [habitsResult, completionsResult, allTasksResult, taskStatesResult, assignmentEventsResult, remindersResult, overdueResult, journalResult, unlocked] = await Promise.all([
+  const earliest = dateKey < todayKey ? dateKey : todayKey;
+  const weekEnd = addCalendarDays(dateKey, 6);
+  const [habitsResult, completionsResult, allTasksResult, taskStatesResult, assignmentEventsResult, remindersResult, overdueResult, journalResult, unlocked, breaks] = await Promise.all([
     supabase.from('habits').select('*, categories (*)').eq('user_id', userId).eq('is_active', true).eq('is_private', false).order('name'),
     supabase.from('habit_completions').select('*, habits!inner(user_id)').eq('habits.user_id', userId).eq('completed_date', dateKey),
     supabase.from('day_tasks').select('*').eq('user_id', userId).order('task_date').order('created_at'),
@@ -49,6 +54,7 @@ export async function loadDayDetail(dateKey: string): Promise<DayDetailData> {
     dateKey === todayKey ? activeReminders().lt('reminder_at', start).order('reminder_at') : Promise.resolve({ data: [] }),
     supabase.from('journal_entries').select('*').eq('user_id', userId).eq('entry_date', dateKey).maybeSingle(),
     isPrivacyUnlocked(),
+    loadUserBreaks(supabase, userId, breakLookbackStart(earliest), weekEnd > todayKey ? weekEnd : todayKey),
   ]);
 
   const habits = (habitsResult.data ?? []) as DayDetailHabit[];
@@ -63,12 +69,14 @@ export async function loadDayDetail(dateKey: string): Promise<DayDetailData> {
   const carryoverTasks = getCarryoverDayTasksAsOf(tasksAsOfDate, dateKey, timeZone);
   const journalEntry = (journalResult.data ?? null) as JournalEntry | null;
   const visibleJournalEntry = journalEntry?.is_private && !unlocked ? null : journalEntry;
+  // Listed without breaks: on a break day these stay available for optional logging, while progress skips the day.
   const applicableHabits = getHabitsDueOnDate(habits, dateKey, timeZone) as DayDetailHabit[];
-  const progress = calculateDailyProgress({ dateKey, timeZone, habits, completions, dayTasks: assignedTasks });
+  const progress = calculateDailyProgress({ dateKey, timeZone, habits, completions, dayTasks: assignedTasks, breakDays: breaks.days });
 
   return {
     userId, dateKey, todayKey, timeZone, habits: applicableHabits, completions, assignedTasks, carryoverTasks,
     reminders: (remindersResult.data ?? []) as Note[], overdueReminders: (overdueResult.data ?? []) as Note[],
     journalEntry: visibleJournalEntry, journalLocked: Boolean(journalEntry?.is_private && !unlocked), progress,
+    breakDays: [...breaks.days].sort(),
   };
 }

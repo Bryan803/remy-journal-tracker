@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { dateKeyFromDate } from '@/lib/calendar-date';
+import { breakLookbackStart, loadUserBreaks } from '@/lib/breaks/server';
 import { TaskBacklog } from '@/components/tasks';
 import type { Profile, Task } from '@/types/database';
 
@@ -17,5 +18,8 @@ export default async function TasksPage() {
   ]);
   if (tasksResult.error) throw tasksResult.error;
   const timeZone = (profileResult.data as Pick<Profile, 'timezone'> | null)?.timezone ?? 'UTC';
-  return <div className="mx-auto w-full max-w-4xl py-3 sm:py-6"><TaskBacklog initialTasks={(tasksResult.data ?? []) as Task[]} todayKey={dateKeyFromDate(new Date(), timeZone)} /></div>;
+  const todayKey = dateKeyFromDate(new Date(), timeZone);
+  // Break days never count toward a task's Late badge.
+  const breaks = await loadUserBreaks(supabase, userId, breakLookbackStart(todayKey), todayKey);
+  return <div className="mx-auto w-full max-w-4xl py-3 sm:py-6"><TaskBacklog initialTasks={(tasksResult.data ?? []) as Task[]} todayKey={todayKey} breakDays={[...breaks.days]} /></div>;
 }

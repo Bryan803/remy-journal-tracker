@@ -154,6 +154,9 @@ export interface Task {
   user_id: string;
   name: string;
   effort: number | null;
+  due_date: string | null;
+  tags: string[];
+  priority: 'low' | 'normal' | 'high';
   rank: number;
   is_manually_ranked: boolean;
   created_at: string;
@@ -235,6 +238,16 @@ export interface JournalTemplate {
   content: string;
   is_favorite: boolean;
   is_default: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UserBreak {
+  id: string;
+  user_id: string;
+  start_date: string;
+  end_date: string;
+  label: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -344,7 +357,7 @@ export interface Database {
       };
       tasks: {
         Row: Task;
-        Insert: Omit<Task, 'id' | 'created_at' | 'updated_at' | 'rank' | 'is_manually_ranked'> & { id?: string; rank?: number; is_manually_ranked?: boolean; created_at?: string; updated_at?: string };
+        Insert: Omit<Task, 'id' | 'created_at' | 'updated_at' | 'rank' | 'is_manually_ranked' | 'due_date' | 'tags' | 'priority'> & { id?: string; due_date?: string | null; tags?: string[]; priority?: Task['priority']; rank?: number; is_manually_ranked?: boolean; created_at?: string; updated_at?: string };
         Update: Partial<Omit<Task, 'id' | 'user_id' | 'created_at'>>;
         Relationships: [];
       };
@@ -390,6 +403,11 @@ export interface Database {
           updated_at?: string;
         };
         Update: Partial<Omit<JournalTemplate, 'id' | 'user_id' | 'created_at'>>;
+      };
+      user_breaks: {
+        Row: UserBreak;
+        Insert: Omit<UserBreak, 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
+        Update: Partial<Omit<UserBreak, 'id' | 'user_id' | 'created_at'>>;
       };
       notes: {
         Row: Note;

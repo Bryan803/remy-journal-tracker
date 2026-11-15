@@ -1,10 +1,13 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { HomeDashboard } from '@/components/home/HomeDashboard';
 import type { CalendarRangeData } from '@/lib/calendar-range';
+import { ToastProvider } from '@/components/ui/Toast';
+import { endBreakToday } from '@/actions/breaks';
 
 vi.mock('@/components/calendar', () => ({ HabitCalendar: ({ todayKey }: { todayKey: string }) => <div data-testid="calendar-today">{todayKey}</div> }));
-vi.mock('@/components/habits', () => ({ TodayHabitList: ({ dateKey }: { dateKey: string }) => <div data-testid="habit-date">{dateKey}</div> }));
+vi.mock('@/components/habits', () => ({ TodayHabitList: ({ dateKey, breakDays }: { dateKey: string; breakDays?: readonly string[] }) => <div data-testid="habit-date" data-break-days={(breakDays ?? []).join(',')}>{dateKey}</div> }));
+vi.mock('@/actions/breaks', () => ({ endBreakToday: vi.fn() }));
 vi.mock('@/components/day-tasks', () => ({ DayTaskList: ({ date }: { date: string }) => <div data-testid="task-date">{date}</div> }));
 
 const range: CalendarRangeData = { startDateKey: '2026-08-01', endDateKey: '2026-08-31', timeZone: 'Asia/Jakarta', failureThreshold: 65, habits: [], completions: [], signalsByDate: {} };
@@ -44,7 +47,7 @@ describe('HomeDashboard', () => {
   });
 
   it('shows the highest-ranked backlog tasks with a link to the full view', () => {
-    render(<HomeDashboard userId="user" habits={[]} initialCompletions={[]} initialCalendarRange={range} hasJournalEntry={false} reminders={[]} dayTasks={[]} dateKey="2026-08-18" todayKey="2026-08-18" timeZone="Asia/Jakarta" backlogTasks={[{ id: 'task-1', user_id: 'user', name: 'Book dentist', effort: 2, rank: 0, is_manually_ranked: false, created_at: '', updated_at: '' }]} />);
+    render(<HomeDashboard userId="user" habits={[]} initialCompletions={[]} initialCalendarRange={range} hasJournalEntry={false} reminders={[]} dayTasks={[]} dateKey="2026-08-18" todayKey="2026-08-18" timeZone="Asia/Jakarta" backlogTasks={[{ id: 'task-1', user_id: 'user', name: 'Book dentist', effort: 2, rank: 0, is_manually_ranked: false, due_date: null, tags: [], priority: 'normal', created_at: '', updated_at: '' }]} />);
     expect(screen.getAllByText('Book dentist')[0]).toBeVisible();
     expect(screen.getAllByRole('link', { name: /Open tasks/ })[0]).toHaveAttribute('href', '/tasks');
   });
@@ -62,5 +65,62 @@ describe('HomeDashboard', () => {
     fireEvent.click(showButton);
     // Expanding renders the DayTaskList for that day.
     expect(screen.getAllByTestId('task-date').length).toBeGreaterThan(0);
+  });
+});
+
+describe('HomeDashboard break card', () => {
+  const activeBreak = { id: 'b1', start_date: '2026-08-16', end_date: '2026-08-21', label: 'Trip with friends' };
+  const props = { userId: 'user', habits: [], initialCompletions: [], initialCalendarRange: { ...range, breakDays: ['2026-08-16', '2026-08-17', '2026-08-18', '2026-08-19', '2026-08-20', '2026-08-21'] }, hasJournalEntry: false, reminders: [], dayTasks: [], dateKey: '2026-08-18', todayKey: '2026-08-18', timeZone: 'Asia/Jakarta' };
+  const card = () => screen.getByRole('region', { name: /On break until/ });
+
+  it('is hidden when no break is active', () => {
+    render(<ToastProvider><HomeDashboard {...props} initialCalendarRange={range} /></ToastProvider>);
+    expect(screen.queryByText(/On break until/)).toBeNull();
+  });
+
+  it('shows the end date, the label and a link to manage breaks', () => {
+    render(<ToastProvider><HomeDashboard {...props} activeBreak={activeBreak} /></ToastProvider>);
+    expect(card()).toHaveTextContent('On break until Friday 21 August');
+    expect(card()).toHaveTextContent('Trip with friends');
+    expect(within(card()).getByRole('link', { name: 'Manage breaks' })).toHaveAttribute('href', '/settings/breaks');
+  });
+
+  it('marks habits as on break and passes break days to the habit list', () => {
+    render(<ToastProvider><HomeDashboard {...props} activeBreak={activeBreak} /></ToastProvider>);
+    expect(screen.getAllByText('On break', { selector: 'span' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByTestId('habit-date')[0].dataset.breakDays).toContain('2026-08-18');
+  });
+
+  it('End break confirms, ends the break as of today and hides the card', async () => {
+    vi.mocked(endBreakToday).mockResolvedValue({ data: { ...activeBreak, end_date: '2026-08-17' }, error: null } as never);
+    render(<ToastProvider><HomeDashboard {...props} activeBreak={activeBreak} /></ToastProvider>);
+    fireEvent.click(within(card()).getByRole('button', { name: 'End break' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(endBreakToday).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'End break' }));
+    // The server decides "today" from the profile time zone (M2).
+    await waitFor(() => expect(endBreakToday).toHaveBeenCalledWith('b1'));
+    expect(vi.mocked(endBreakToday).mock.calls[0]).toHaveLength(1);
+    expect(await screen.findByText('Break ended. Welcome back.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/On break until/)).toBeNull());
+  });
+
+  it('moves focus to the habits heading after ending the break (M6)', async () => {
+    vi.mocked(endBreakToday).mockResolvedValue({ data: { ...activeBreak, end_date: '2026-08-17' }, error: null } as never);
+    render(<ToastProvider><HomeDashboard {...props} activeBreak={activeBreak} /></ToastProvider>);
+    fireEvent.click(within(card()).getByRole('button', { name: 'End break' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'End break' }));
+    await waitFor(() => expect(screen.queryByText(/On break until/)).toBeNull());
+    await waitFor(() => expect(document.activeElement).toHaveTextContent('Today’s habits'));
+    expect(document.activeElement?.tagName).toBe('H2');
+  });
+
+  it('keeps the card and shows the error when ending fails', async () => {
+    vi.mocked(endBreakToday).mockResolvedValue({ data: null, error: new Error('This break is not active today.') } as never);
+    render(<ToastProvider><HomeDashboard {...props} activeBreak={activeBreak} /></ToastProvider>);
+    fireEvent.click(within(card()).getByRole('button', { name: 'End break' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'End break' }));
+    expect(await screen.findByText('This break is not active today.')).toBeInTheDocument();
+    expect(card()).toBeInTheDocument();
   });
 });

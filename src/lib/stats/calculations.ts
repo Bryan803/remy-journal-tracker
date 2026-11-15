@@ -34,6 +34,8 @@ export interface DailyStats {
   dayTasksScheduled: number;
   dayTasksCompleted: number;
   carryoverTasks: number;
+  /** Break day: not scheduled (scheduled 0) and not scored. */
+  isBreak?: boolean;
 }
 
 export interface WeeklyStats {
@@ -185,7 +187,8 @@ export function calculateStreak(
   habit: Habit,
   completions: HabitCompletion[],
   endDateKey: string,
-  timeZone: string
+  timeZone: string,
+  breakDays?: ReadonlySet<string>
 ): { current: number; longest: number } {
   assertDateKey(endDateKey);
   if (habit.schedule_type === 'times_per_week') {
@@ -193,16 +196,24 @@ export function calculateStreak(
     const firstWeek = startOfMondayWeek(createdDate);
     const lastWeek = startOfMondayWeek(endDateKey);
     const successful = new Set<string>();
+    // All-break weeks are skipped: they neither extend nor break the streak.
+    const skipped = new Set<string>();
     for (let week = firstWeek; week <= lastWeek; week = addCalendarDays(week, 7)) {
-      if (getWeeklyQuotaProgress(habit, completions, week, timeZone)?.isMet) successful.add(week);
+      const progress = getWeeklyQuotaProgress(habit, completions, week, timeZone, breakDays);
+      if (progress?.isBreakWeek) skipped.add(week);
+      else if (progress?.isMet) successful.add(week);
     }
     let current = 0;
     let cursor = lastWeek;
     const currentWeekIsOpen = addCalendarDays(lastWeek, 6) > endDateKey && !successful.has(lastWeek);
     if (currentWeekIsOpen) cursor = addCalendarDays(cursor, -7);
-    while (cursor >= firstWeek && successful.has(cursor)) { current += 1; cursor = addCalendarDays(cursor, -7); }
+    while (cursor >= firstWeek && (successful.has(cursor) || skipped.has(cursor))) {
+      if (successful.has(cursor)) current += 1;
+      cursor = addCalendarDays(cursor, -7);
+    }
     let longest = 0; let run = 0;
     for (let week = firstWeek; week <= lastWeek; week = addCalendarDays(week, 7)) {
+      if (skipped.has(week)) continue;
       if (successful.has(week)) { run += 1; longest = Math.max(longest, run); } else if (addCalendarDays(week, 6) <= endDateKey) run = 0;
     }
     return { current, longest };
@@ -219,7 +230,7 @@ export function calculateStreak(
   let checkDate = endDateKey;
 
   for (let checked = 0; checked <= 365; checked++) {
-    const isScheduled = isHabitDueOnDate(habit, checkDate, timeZone);
+    const isScheduled = isHabitDueOnDate(habit, checkDate, timeZone, breakDays);
 
     if (isScheduled) {
       if (completedDates.has(checkDate)) {
@@ -241,7 +252,7 @@ export function calculateStreak(
     tempStreak = 0;
 
     while (checkDate <= lastDate) {
-      const isScheduled = isHabitDueOnDate(habit, checkDate, timeZone);
+      const isScheduled = isHabitDueOnDate(habit, checkDate, timeZone, breakDays);
 
       if (isScheduled) {
         if (completedDates.has(checkDate)) {
@@ -267,7 +278,8 @@ export function calculateHabitStats(
   completions: HabitCompletion[],
   startDateKey: string,
   endDateKey: string,
-  timeZone: string
+  timeZone: string,
+  breakDays?: ReadonlySet<string>
 ): HabitStats {
   const habitCompletions = completions.filter((c) => c.habit_id === habit.id);
   const completedDates = new Set(
@@ -284,7 +296,8 @@ export function calculateHabitStats(
     const firstWeek = startOfMondayWeek(startDateKey);
     const lastWeek = startOfMondayWeek(endDateKey);
     for (let week = firstWeek; week <= lastWeek; week = addCalendarDays(week, 7)) {
-      const progress = getWeeklyQuotaProgress(habit, habitCompletions, week, timeZone)!;
+      const progress = getWeeklyQuotaProgress(habit, habitCompletions, week, timeZone, breakDays)!;
+      if (progress.isBreakWeek) continue;
       const closed = progress.weekEnd <= endDateKey;
       if (closed || progress.isMet) {
         totalScheduled += 1;
@@ -293,7 +306,7 @@ export function calculateHabitStats(
     }
   } else {
     for (let day = startDateKey; day <= endDateKey; day = addCalendarDays(day, 1)) {
-      if (isHabitDueOnDate(habit, day, timeZone)) {
+      if (isHabitDueOnDate(habit, day, timeZone, breakDays)) {
         totalScheduled++;
         if (completedDates.has(day)) totalCompleted++;
       }
@@ -304,7 +317,7 @@ export function calculateHabitStats(
     .filter((c) => isHabitCompletionComplete(habit, c) && c.value !== null)
     .forEach((c) => values.push(c.value!));
 
-  const streaks = calculateStreak(habit, habitCompletions, endDateKey, timeZone);
+  const streaks = calculateStreak(habit, habitCompletions, endDateKey, timeZone, breakDays);
   const trackerCompletions = habit.type === 'tracker' && habit.tracker_mode !== 'number'
     ? habitCompletions.filter((completion) => completion.tracker_response !== null && completion.tracker_response !== undefined)
     : [];
@@ -350,10 +363,11 @@ export function calculateDailyStats(
   startDateKey: string,
   endDateKey: string,
   timeZone: string,
-  dayTasks: DayTask[] = []
+  dayTasks: DayTask[] = [],
+  breakDays?: ReadonlySet<string>
 ): DailyStats[] {
   assertDateKey(startDateKey); assertDateKey(endDateKey);
-  const index = createDailyProgressIndex({ habits, completions, dayTasks, timeZone });
+  const index = createDailyProgressIndex({ habits, completions, dayTasks, timeZone, breakDays });
   const activeCarryover = new Map<string, DayTask>();
   const removalsByDate = new Map<string, string[]>();
   for (const task of index.tasksByAssignedDate) {
@@ -379,6 +393,7 @@ export function calculateDailyStats(
       dayTasksScheduled: progress.dayTasksScheduled,
       dayTasksCompleted: progress.dayTasksCompleted,
       carryoverTasks: progress.carryoverTasks,
+      isBreak: progress.isBreak,
     });
     for (const task of index.assignedTasksByDate.get(dateKey) ?? []) {
       const completionDate = getDayTaskCompletionDate(task, timeZone);
@@ -393,7 +408,8 @@ export function calculateWeeklyStats(
   completions: HabitCompletion[],
   weekDateKey: string,
   timeZone: string,
-  dayTasks: DayTask[] = []
+  dayTasks: DayTask[] = [],
+  breakDays?: ReadonlySet<string>
 ): WeeklyStats {
   assertDateKey(weekDateKey);
   const dayOfWeek = new Date(`${weekDateKey}T00:00:00.000Z`).getUTCDay();
@@ -406,7 +422,8 @@ export function calculateWeeklyStats(
     weekStartKey,
     weekEndKey,
     timeZone,
-    dayTasks
+    dayTasks,
+    breakDays
   );
 
   const totalScheduled = dailyBreakdown.reduce(
@@ -434,7 +451,8 @@ export function calculateOverallStats(
   startDateKey: string,
   endDateKey: string,
   timeZone: string,
-  dayTasks: DayTask[] = []
+  dayTasks: DayTask[] = [],
+  breakDays?: ReadonlySet<string>
 ): OverallStats {
   const activeHabits = habits.filter((h) => h.is_active);
   const dailyStats = calculateDailyStats(
@@ -443,7 +461,8 @@ export function calculateOverallStats(
     startDateKey,
     endDateKey,
     timeZone,
-    dayTasks
+    dayTasks,
+    breakDays
   );
 
   const totalScheduled = dailyStats.reduce((sum, d) => sum + d.scheduled, 0);
@@ -497,10 +516,11 @@ export function getTopHabits(
   startDateKey: string,
   endDateKey: string,
   timeZone: string,
-  limit: number = 5
+  limit: number = 5,
+  breakDays?: ReadonlySet<string>
 ): HabitStats[] {
   const stats = habits.map((h) =>
-    calculateHabitStats(h, completions, startDateKey, endDateKey, timeZone)
+    calculateHabitStats(h, completions, startDateKey, endDateKey, timeZone, breakDays)
   );
   return stats
     .filter((s) => s.totalScheduled > 0)
@@ -514,10 +534,11 @@ export function getHabitsNeedingAttention(
   startDateKey: string,
   endDateKey: string,
   timeZone: string,
-  limit: number = 5
+  limit: number = 5,
+  breakDays?: ReadonlySet<string>
 ): HabitStats[] {
   const stats = habits.map((h) =>
-    calculateHabitStats(h, completions, startDateKey, endDateKey, timeZone)
+    calculateHabitStats(h, completions, startDateKey, endDateKey, timeZone, breakDays)
   );
   return stats
     .filter((s) => s.totalScheduled > 0)

@@ -43,6 +43,7 @@ describe('SettingsPage', () => {
       screen.getByRole('slider', { name: /calendar failure threshold/i })
     ).toHaveValue('65');
     expect(screen.getByRole('link', { name: /quote library/i })).toHaveAttribute('href', '/settings/quotes');
+    expect(screen.getByRole('link', { name: /breaks/i })).toHaveAttribute('href', '/settings/breaks');
     expect(screen.getByRole('combobox', { name: /time zone/i })).toHaveTextContent('Asia/Jakarta');
   });
 });

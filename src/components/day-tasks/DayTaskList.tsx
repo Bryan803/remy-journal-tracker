@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useId, useRef, useState, useTransition } from 'react';
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, useTransition } from 'react';
 import { completeDayTaskAtTime, createDayTask, deleteDayTask, setDayTaskCompleted, updateDayTask, updateDayTaskNote, updateDayTaskProgress, type UpdateDayTaskInput } from '@/actions/day-tasks';
-import { Button, Modal, ModalFooter } from '@/components/ui';
+import { Button, LateBadge, Modal, ModalFooter } from '@/components/ui';
+import { breakAwareDaysLate } from '@/lib/breaks';
 import { EntryCardHeader, NoteToggle } from '@/components/entry-notes/EntryCardHeader';
 import { EntryNoteEditor } from '@/components/entry-notes/EntryNoteEditor';
 import { StatusMark } from '@/components/ui/StatusMark';
@@ -16,9 +17,12 @@ import { formatCalendarDateKey } from '@/lib/calendar-date';
 import { isDayTaskComplete } from '@/lib/daily-progress';
 import type { DayTask, DayTaskType } from '@/types/database';
 
+/** Viewed date key for carryover lists (when set, tasks show a LateBadge) and the break days lateness skips. */
+const LateAsOfContext = createContext<{ asOf?: string; breakDays?: ReadonlySet<string> }>({});
+
 type TaskProps = { task: DayTask; date: string; onChange: (task: DayTask) => void; onDelete: () => void; onEdit: () => void; compact?: boolean };
 
-export function DayTaskList({ initialTasks, date, todayKey, onTasksChange, heading = 'Day tasks', showAdd = true, readOnly = false, showAssignment = false }: { initialTasks: DayTask[]; date: string; todayKey?: string; onTasksChange?: (tasks: DayTask[]) => void; heading?: string; showAdd?: boolean; readOnly?: boolean; showAssignment?: boolean }) {
+export function DayTaskList({ initialTasks, date, todayKey, onTasksChange, heading = 'Day tasks', showAdd = true, readOnly = false, showAssignment = false, lateAsOf, breakDays }: { initialTasks: DayTask[]; date: string; todayKey?: string; onTasksChange?: (tasks: DayTask[]) => void; heading?: string; showAdd?: boolean; readOnly?: boolean; showAssignment?: boolean; lateAsOf?: string; /** Break day keys: they never count toward Late badges. */ breakDays?: readonly string[] }) {
   const headingId = useId();
   const [tasks, setTasks] = useState(initialTasks);
   const [adding, setAdding] = useState(false);
@@ -33,6 +37,8 @@ export function DayTaskList({ initialTasks, date, todayKey, onTasksChange, headi
   const replaceTask = (task: DayTask) => publishTasks(tasksRef.current.map((item) => item.id === task.id ? task : item));
   const removeTask = (id: string) => publishTasks(tasksRef.current.filter((item) => item.id !== id));
 
+  const lateContext = useMemo(() => ({ asOf: lateAsOf, breakDays: breakDays ? new Set(breakDays) : undefined }), [lateAsOf, breakDays]);
+
   // The status notice auto-hides after 3 seconds.
   useEffect(() => {
     if (!notice) return;
@@ -45,14 +51,14 @@ export function DayTaskList({ initialTasks, date, todayKey, onTasksChange, headi
     <div className="space-y-3">{tasks.map((task) => <article key={task.id} className="rounded-2xl border border-[var(--border)] bg-[var(--secondary)]/45 p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-medium">{task.name}</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">Originally assigned {task.task_date} · {describeAge(task.task_date, date)}</p></div><span className="rounded-full border border-[var(--border)] px-2.5 py-1 text-xs font-semibold">Read-only</span></div></article>)}</div>
   </section>;
 
-  return <section aria-labelledby={headingId}>
+  return <LateAsOfContext.Provider value={lateContext}><section aria-labelledby={headingId}>
     <div className="mb-4 flex items-center justify-between gap-3"><h2 id={headingId} className="text-lg font-semibold text-[var(--card-foreground)]">{heading}</h2><div className="flex items-center gap-2">{tasks.length > 0 && <span className="text-sm text-[var(--muted-foreground)]">{completed}/{tasks.length} done</span>}{showAdd && <Button size="sm" onClick={() => setAdding(true)}>Add task</Button>}</div></div>
     {planningOnly && <p className="mb-3 rounded-xl bg-[var(--secondary)] px-3 py-2 text-sm text-[var(--muted-foreground)]">Future dates are for planning. You can add or edit tasks now and record results when the day arrives.</p>}
     {tasks.length === 0 ? showAdd ? <button onClick={() => setAdding(true)} className="min-h-24 w-full rounded-2xl border border-dashed border-[var(--border)] bg-[var(--secondary)]/45 px-5 text-center text-sm text-[var(--muted-foreground)] transition-colors hover:border-[var(--ring)] hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Nothing extra planned for this day. Add a one-off yes/no, time, or tracking task.</button> : null : <div className="space-y-3">{tasks.map((task) => <div key={`${task.id}:${date}`}>{showAssignment && <p className="mb-1.5 px-1 text-xs text-[var(--muted-foreground)]">Originally assigned {task.task_date} · {describeAge(task.task_date, date)}</p>}{planningOnly ? <PlanningTask task={task} date={date} onChange={replaceTask} onDelete={() => removeTask(task.id)} onEdit={() => setEditing(task)} /> : task.type === 'time' ? <TimeTask task={task} date={date} onChange={replaceTask} onDelete={() => removeTask(task.id)} onEdit={() => setEditing(task)} /> : task.type === 'yes_no' ? <YesNoTask task={task} date={date} onChange={replaceTask} onDelete={() => removeTask(task.id)} onEdit={() => setEditing(task)} /> : <TrackTask task={task} date={date} onChange={replaceTask} onDelete={() => removeTask(task.id)} onEdit={() => setEditing(task)} />}</div>)}</div>}
     {notice && <p role="status" className="mt-3 text-sm text-[var(--muted-foreground)]">{notice}{noticeDate && <> · <Link href={`/?date=${noticeDate}`} className="font-semibold text-[var(--primary)] underline underline-offset-2">View</Link></>}</p>}
     {showAdd && <DayTaskForm key={date} open={adding} date={date} todayKey={todayKey ?? date} pending={pending} onClose={() => setAdding(false)} onCreate={(input) => startTransition(async () => { const result = await createDayTask(input); if (!result.data) return; const created = result.data as DayTask; if (created.task_date === date) publishTasks([...tasksRef.current, created]); else { setNotice(`Added to ${formatCalendarDateKey(created.task_date, { weekday: 'short', day: 'numeric', month: 'short' })}`); setNoticeDate(created.task_date); } setAdding(false); })} />}
     {editing && <DayTaskEditForm task={editing} todayKey={todayKey ?? date} pending={pending} onClose={() => setEditing(null)} onSave={(input) => startTransition(async () => { const result = await updateDayTask(editing.id, input); if (!result.data) return; const row = result.data as DayTask; const updated = { ...editing, name: row.name, task_date: row.task_date, target_value: row.target_value, target_unit: row.target_unit, updated_at: row.updated_at }; if (updated.task_date === date) replaceTask(updated); else removeTask(updated.id); if (updated.task_date === date) { setNotice('Task updated.'); setNoticeDate(null); } else { setNotice(`Moved to ${formatCalendarDateKey(updated.task_date, { weekday: 'short', day: 'numeric', month: 'short' })}`); setNoticeDate(updated.task_date); } setEditing(null); })} />}
-  </section>;
+  </section></LateAsOfContext.Provider>;
 }
 
 function describeAge(assignmentDate: string, selectedDate: string): string {
@@ -138,7 +144,9 @@ function TaskShell({ task, date, pending, onChange, onEdit, onDelete, children, 
       : `Track progress${complete ? ' · completed' : ''}`;
   const noteToggle = date && onChange ? <NoteToggle hasNote={Boolean(task.note)} open={noteOpen} onToggle={() => setNoteOpen((value) => !value)} /> : undefined;
   const trailing = <div className="flex items-start gap-2">{inlineControl && !onToggle && <div className="min-w-0">{children}</div>}<ActionMenu label={`Actions for ${task.name}`} disabled={pending} items={[{ label: 'Edit', onSelect: onEdit }, { label: 'Delete', destructive: true, onSelect: onDelete }]} /></div>;
-  const titleBlock = <span className="min-w-0"><span className={`block truncate ${complete ? 'text-[var(--success)]' : 'text-[var(--card-foreground)]'}`}>{task.name}</span><span className="mt-0.5 block text-xs font-normal text-[var(--muted-foreground)]">{meta}</span></span>;
+  const late = useContext(LateAsOfContext);
+  const lateDays = late.asOf ? breakAwareDaysLate(task.task_date, late.asOf, late.breakDays) : 0;
+  const titleBlock = <span className="min-w-0"><span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"><span className={`min-w-0 truncate ${complete ? 'text-[var(--success)]' : 'text-[var(--card-foreground)]'}`}>{task.name}</span><LateBadge days={lateDays} className="shrink-0" /></span><span className="mt-0.5 block text-xs font-normal text-[var(--muted-foreground)]">{meta}</span></span>;
   const noteEditor = date && onChange ? <EntryNoteEditor label={task.name} initialNote={task.note} open={noteOpen} onSave={async (note) => { const result = await updateDayTaskNote(task.id, date, note); if (result.error || !result.data) throw result.error ?? new Error('Could not save note.'); onChange(result.data as DayTask); return (result.data as DayTask).note ?? null; }} /> : null;
 
   // Click-the-card completion (yes/no only): the clickable surface wraps status + title and sits as

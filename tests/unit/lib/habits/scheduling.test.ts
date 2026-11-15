@@ -3,6 +3,7 @@ import {
   isHabitDueOnDate as isHabitDueOnDateForKey,
   getHabitsDueOnDate as getHabitsDueOnDateForKey,
   calculateCompletionPercentage as calculateCompletionPercentageForKey,
+  isHabitAvailableOnDate,
 } from '@/lib/habits/scheduling';
 import type { Habit, HabitCompletion } from '@/types/database';
 
@@ -448,5 +449,20 @@ describe('Habit Scheduling Logic', () => {
       );
       expect(percentage).toBeNull();
     });
+  });
+});
+
+describe('break days', () => {
+  const daily: Habit = { id: 'b', user_id: 'user-1', category_id: null, name: 'Read', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, created_at: '2026-08-01T00:00:00Z', updated_at: '' };
+  const breaks = new Set(['2026-08-10']);
+
+  it('habit not due on a break day', () => {
+    expect(isHabitDueOnDateForKey(daily, '2026-08-10', 'UTC', breaks)).toBe(false);
+    expect(isHabitDueOnDateForKey(daily, '2026-08-11', 'UTC', breaks)).toBe(true);
+    expect(getHabitsDueOnDateForKey([daily], '2026-08-10', 'UTC', breaks)).toEqual([]);
+  });
+
+  it('logging still available on a break day', () => {
+    expect(isHabitAvailableOnDate(daily, '2026-08-10', 'UTC')).toBe(true);
   });
 });

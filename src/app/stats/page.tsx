@@ -3,6 +3,7 @@ import { StatisticsDashboard } from '@/components/stats/StatisticsDashboard';
 import { createClient } from '@/lib/supabase/server';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 import { dateKeyFromDate } from '@/lib/calendar-date';
+import { breakLookbackStart, loadUserBreaks } from '@/lib/breaks/server';
 import { buildStatisticsAnalyticsModel, filterHabitsForScope, previousPeriodRange, type StatisticsHabit } from '@/lib/stats';
 import { completionsByHour } from '@/lib/stats/by-hour';
 import { resolveStatisticsFilters, validateStatisticsScope } from '@/lib/stats/filters';
@@ -45,12 +46,16 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   completionsQuery = completionsQuery.gte('completed_date', previousPeriodRange(requestedFilters.range.startDateKey, requestedFilters.range.endDateKey).startDateKey);
   if (!includePrivate) completionsQuery = completionsQuery.eq('habits.is_private', false);
 
-  const [habitsResult, completionsResult, dayTasksResult, taskStatesResult, assignmentEventsResult] = await Promise.all([
+  // Breaks from the streak lookback (or the comparison period, if earlier) through the range end.
+  const previousStart = previousPeriodRange(requestedFilters.range.startDateKey, requestedFilters.range.endDateKey).startDateKey;
+  const lookbackStart = breakLookbackStart(requestedFilters.range.endDateKey);
+  const [habitsResult, completionsResult, dayTasksResult, taskStatesResult, assignmentEventsResult, breaks] = await Promise.all([
     habitsQuery,
     completionsQuery,
     supabase.from('day_tasks').select('*').eq('user_id', userId).order('task_date'),
     supabase.from('day_task_states').select('*').eq('user_id', userId).lte('state_date', requestedFilters.range.endDateKey).order('state_date'),
     supabase.from('day_task_assignment_events').select('*').eq('user_id', userId).order('effective_at'),
+    loadUserBreaks(supabase, userId, previousStart < lookbackStart ? previousStart : lookbackStart, requestedFilters.range.endDateKey),
   ]);
 
   const habits = ((habitsResult.data ?? []) as unknown as HabitWithCategory[]).map((habit): StatisticsHabit => ({
@@ -77,6 +82,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
     range: requestedFilters.range,
     scope,
     timeZone,
+    breakDays: breaks.days,
   });
   const selectedHabit = scope.kind === 'habit' ? habits.find((habit) => habit.id === scope.id) : undefined;
   const habitEntryLog = selectedHabit ? {

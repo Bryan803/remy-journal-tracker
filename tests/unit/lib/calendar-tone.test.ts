@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getCalendarTone } from '@/lib/calendar-tone';
+import { getCalendarStatusLabel, getCalendarTone } from '@/lib/calendar-tone';
 
 describe('calendar percentage tone', () => {
   it('uses low below a custom threshold and yellow exactly at it', () => {
@@ -18,5 +18,13 @@ describe('calendar percentage tone', () => {
     expect(getCalendarTone(20, { isFuture: false, isToday: true, failureThreshold: 70 })).toEqual({ status: 'progress', tone: 0 });
     expect(getCalendarTone(null, { isFuture: false })).toEqual({ status: 'rest', tone: null });
     expect(getCalendarTone(100, { isFuture: true })).toEqual({ status: 'future', tone: null });
+  });
+});
+
+describe('break days', () => {
+  it('break day → break status before low, progress and future', () => {
+    expect(getCalendarTone(0, { isFuture: false, isBreak: true, failureThreshold: 70 })).toEqual({ status: 'break', tone: null });
+    expect(getCalendarTone(null, { isFuture: true, isBreak: true })).toEqual({ status: 'break', tone: null });
+    expect(getCalendarStatusLabel('break', 65)).toBe('On break');
   });
 });

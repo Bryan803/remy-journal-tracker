@@ -88,3 +88,28 @@ describe('HabitCalendar URL interactions', () => {
     expect(screen.queryByRole('button', { name: 'Go to today' })).not.toBeInTheDocument();
   });
 });
+
+describe('HabitCalendar break days', () => {
+  const habit = { id: 'h1', user_id: 'u', category_id: null, name: 'Walk', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, created_at: '2026-08-01T00:00:00.000Z', updated_at: '' };
+  const breakRange = { ...monthRange, habits: [habit], breakDays: ['2026-08-18', '2026-08-25'] } as unknown as CalendarRangeData;
+
+  beforeEach(() => {
+    query = 'view=month&date=2026-08-19';
+    window.history.replaceState(null, '', `/?${query}`);
+  });
+
+  it('a missed past break day and a future break day both read "On break", never low', () => {
+    render(<HabitCalendar initialRangeData={breakRange} todayKey="2026-08-19" completionUpdates={[]} />);
+    const past = screen.getByRole('gridcell', { name: /18 August\. On break/ });
+    const future = screen.getByRole('gridcell', { name: /25 August\. On break/ });
+    expect(past.className).toContain('calendar-tone--break');
+    expect(future.className).toContain('calendar-tone--break');
+    // A missed day without a break is still low.
+    expect(screen.getByRole('gridcell', { name: /17 August\. Below 65% threshold/ })).toBeInTheDocument();
+  });
+
+  it('adds an "On break" legend entry', () => {
+    render(<HabitCalendar initialRangeData={breakRange} todayKey="2026-08-19" completionUpdates={[]} />);
+    expect(screen.getByText('On break')).toBeInTheDocument();
+  });
+});

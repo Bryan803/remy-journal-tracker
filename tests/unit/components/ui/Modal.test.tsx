@@ -1,0 +1,125 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Modal } from '@/components/ui/Modal';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
+
+function Harness({ onClose = vi.fn() }: { onClose?: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>Open</button>
+      <Modal isOpen={open} onClose={() => { onClose(); setOpen(false); }} title="Edit thing">
+        <input aria-label="Name" />
+        <button type="button">Save</button>
+      </Modal>
+    </>
+  );
+}
+
+describe('Modal focus management', () => {
+  afterEach(() => { document.body.style.overflow = ''; });
+
+  it('moves focus into the dialog on open and returns it to the opener on close', () => {
+    render(<Harness />);
+    const opener = screen.getByRole('button', { name: 'Open' });
+    opener.focus();
+    fireEvent.click(opener);
+    expect(screen.getByRole('dialog', { name: 'Edit thing' })).toContainElement(document.activeElement as HTMLElement);
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+
+  it('traps Tab inside the dialog', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    const close = screen.getByRole('button', { name: 'Close modal' });
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(save).toHaveFocus();
+  });
+
+  it('gives each dialog a unique heading id', () => {
+    render(
+      <>
+        <Modal isOpen onClose={vi.fn()} title="First">x</Modal>
+        <Modal isOpen onClose={vi.fn()} title="Second">y</Modal>
+      </>,
+    );
+    expect(screen.getByRole('dialog', { name: 'First' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Second' })).toBeInTheDocument();
+  });
+
+  it('restores the previous body overflow instead of unsetting it', () => {
+    document.body.style.overflow = 'hidden';
+    const { rerender } = render(<Modal isOpen onClose={vi.fn()} title="Over a sheet">x</Modal>);
+    expect(document.body.style.overflow).toBe('hidden');
+    rerender(<Modal isOpen={false} onClose={vi.fn()} title="Over a sheet">x</Modal>);
+    expect(document.body.style.overflow).toBe('hidden');
+    document.body.style.overflow = '';
+    rerender(<Modal isOpen onClose={vi.fn()} title="Plain">x</Modal>);
+    expect(document.body.style.overflow).toBe('hidden');
+    rerender(<Modal isOpen={false} onClose={vi.fn()} title="Plain">x</Modal>);
+    expect(document.body.style.overflow).toBe('');
+  });
+
+  it('Escape closes only the topmost dialog', () => {
+    const outer = vi.fn();
+    const inner = vi.fn();
+    render(
+      <>
+        <Modal isOpen onClose={outer} title="Outer">x</Modal>
+        <Modal isOpen onClose={inner} title="Inner">y</Modal>
+      </>,
+    );
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(inner).toHaveBeenCalledTimes(1);
+    expect(outer).not.toHaveBeenCalled();
+  });
+
+  it('returns focus to the real opener when a child input uses autoFocus', () => {
+    function AutoHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>Open</button>
+          <Modal isOpen={open} onClose={() => setOpen(false)} title="Auto">
+            <input aria-label="Auto name" autoFocus />
+          </Modal>
+        </>
+      );
+    }
+    render(<AutoHarness />);
+    const opener = screen.getByRole('button', { name: 'Open' });
+    opener.focus();
+    fireEvent.click(opener);
+    expect(screen.getByRole('textbox', { name: 'Auto name' })).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+
+  it('does not steal focus back when the parent re-renders with a new onClose', () => {
+    const { rerender } = render(<Modal isOpen onClose={() => undefined} title="T"><input aria-label="A" /><input aria-label="B" /></Modal>);
+    screen.getByRole('textbox', { name: 'B' }).focus();
+    rerender(<Modal isOpen onClose={() => undefined} title="T"><input aria-label="A" /><input aria-label="B" /></Modal>);
+    expect(screen.getByRole('textbox', { name: 'B' })).toHaveFocus();
+  });
+});
+
+describe('ConfirmModal focus and description', () => {
+  it('focuses Cancel first and describes the dialog with its body', () => {
+    render(
+      <ConfirmModal open title="Delete note?" onConfirm={vi.fn()} onClose={vi.fn()}>
+        It will be removed for good.
+      </ConfirmModal>,
+    );
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    expect(screen.getByRole('dialog', { name: 'Delete note?' })).toHaveAccessibleDescription('It will be removed for good.');
+  });
+});

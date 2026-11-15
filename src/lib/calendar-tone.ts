@@ -1,4 +1,4 @@
-export type CalendarDayStatus = 'future' | 'rest' | 'complete' | 'progress' | 'low';
+export type CalendarDayStatus = 'future' | 'rest' | 'break' | 'complete' | 'progress' | 'low';
 
 export interface CalendarTone {
   status: CalendarDayStatus;
@@ -8,8 +8,10 @@ export interface CalendarTone {
 
 export function getCalendarTone(
   percentage: number | null,
-  { isFuture, isToday = false, failureThreshold = 65 }: { isFuture: boolean; isToday?: boolean; failureThreshold?: number },
+  { isFuture, isToday = false, isBreak = false, failureThreshold = 65 }: { isFuture: boolean; isToday?: boolean; isBreak?: boolean; failureThreshold?: number },
 ): CalendarTone {
+  // Break days (past, today or future) are rest by choice: never scored, never low.
+  if (isBreak) return { status: 'break', tone: null };
   if (isFuture) return { status: 'future', tone: null };
   if (percentage === null) return { status: 'rest', tone: null };
   const threshold = Math.min(99, Math.max(0, failureThreshold));
@@ -23,6 +25,7 @@ export function getCalendarStatusLabel(status: CalendarDayStatus, failureThresho
   if (status === 'complete') return 'Complete';
   if (status === 'future') return 'Upcoming';
   if (status === 'rest') return 'No applicable items';
+  if (status === 'break') return 'On break';
   if (status === 'low') return `Below ${failureThreshold}% threshold`;
   return 'In progress';
 }

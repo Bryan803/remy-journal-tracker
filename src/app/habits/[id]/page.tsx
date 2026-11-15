@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { getHabitById } from '@/actions/habits';
 import { calculateHabitStats } from '@/lib/stats';
 import { addCalendarDays, dateKeyFromDate } from '@/lib/calendar-date';
+import { breakLookbackStart, loadUserBreaks } from '@/lib/breaks/server';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 import { getWeeklyQuotaProgress } from '@/lib/habits/scheduling';
 import { DeleteHabitButton, HabitTodayProgress } from '@/components/habits';
@@ -52,8 +53,10 @@ export default async function HabitDetailPage({ params }: PageProps) {
   const endDateKey = dateKeyFromDate(endDate, timeZone);
   const startDateKey = addCalendarDays(endDateKey, -30);
 
-  const stats = calculateHabitStats(habitData, completions, startDateKey, endDateKey, timeZone);
-  const weeklyQuota = getWeeklyQuotaProgress(habitData, completions, endDateKey, timeZone);
+  // Breaks through the end of this week: the quota counts the week's remaining non-break days.
+  const breaks = await loadUserBreaks(supabase, userId, breakLookbackStart(endDateKey), addCalendarDays(endDateKey, 6));
+  const stats = calculateHabitStats(habitData, completions, startDateKey, endDateKey, timeZone, breaks.days);
+  const weeklyQuota = getWeeklyQuotaProgress(habitData, completions, endDateKey, timeZone, breaks.days);
 
   const todayCompletion =
     completions.find(
@@ -129,7 +132,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
         />
       </div>
 
-      {weeklyQuota && <section className="mb-8 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4"><p className="text-sm text-[var(--muted-foreground)]">Weekly quota · Monday–Sunday</p><p className="mt-1 text-xl font-semibold tabular-nums">{weeklyQuota.completed}/{weeklyQuota.target} this week</p></section>}
+      {weeklyQuota && <section className="mb-8 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4"><p className="text-sm text-[var(--muted-foreground)]">Weekly quota · Monday–Sunday</p><p className="mt-1 text-xl font-semibold tabular-nums">{weeklyQuota.isBreakWeek ? 'On break this week' : `${weeklyQuota.completed}/${weeklyQuota.target} this week`}</p></section>}
       {habitData.type === 'tracker' && habitData.tracker_mode === 'number' ? <section className="mb-8 grid grid-cols-2 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 sm:grid-cols-5"><StatCard label="Logged days" value={stats.loggedDays ?? 0} /><StatCard label="Latest" value={formatTrackedValue(stats.latestValue, habitData.target_unit)} /><StatCard label="Average" value={formatTrackedValue(stats.averageValue, habitData.target_unit)} /><StatCard label="Minimum" value={formatTrackedValue(stats.minimumValue, habitData.target_unit)} /><StatCard label="Maximum" value={formatTrackedValue(stats.maximumValue, habitData.target_unit)} /></section> : habitData.type === 'tracker' && <section className="mb-8 grid grid-cols-2 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 sm:grid-cols-4"><StatCard label="Logged days" value={stats.loggedDays ?? 0} /><StatCard label={habitData.tracker_positive_label || 'Yes'} value={stats.positiveResponses ?? 0} /><StatCard label={habitData.tracker_negative_label || 'No'} value={stats.negativeResponses ?? 0} /><StatCard label="Positive rate" value={stats.positiveResponseRate === null ? '—' : `${stats.positiveResponseRate}%`} /></section>}
 
       <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">

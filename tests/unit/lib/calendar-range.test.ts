@@ -12,6 +12,14 @@ const habit = (overrides: Partial<Habit> = {}): Habit => ({
 });
 
 describe('calendar range normalization', () => {
+  it('carries the break days inside the range, sorted, as a serialisable array', () => {
+    const data = createCalendarRangeData(
+      { startDateKey: '2026-08-01', endDateKey: '2026-08-05', timeZone: 'UTC', failureThreshold: 65 },
+      { habits: [], completions: [], dayTasks: [], assignmentEvents: [], journalDates: [], reminderDates: [], breakDays: ['2026-08-06', '2026-08-04', '2026-07-31', '2026-08-01'] },
+    );
+    expect(data.breakDays).toEqual(['2026-08-01', '2026-08-04']);
+  });
+
   it('assigns tasks by their historical owner and never counts carryover in a later denominator', () => {
     const moved = task({ id: 'moved', task_date: '2026-08-05' });
     const data = createCalendarRangeData(

@@ -2,9 +2,12 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { loadUpcomingPlannerReminderCues } from '@/actions/planner';
 import { HomeDashboard } from '@/components/home/HomeDashboard';
+import { activeBreak } from '@/lib/breaks';
+import { breakLookbackStart, loadUserBreaks } from '@/lib/breaks/server';
 import { dateKeyFromDate } from '@/lib/calendar-date';
 import { loadCalendarRangeForUser } from '@/lib/calendar-loader';
 import { getCalendarVisibleRange, parseCalendarUrlState } from '@/lib/calendar-view';
+import { loadHabitLatenessHistory } from '@/lib/habits/lateness-history';
 import { pickRandomItem } from '@/lib/quotes';
 import type { Note, Profile, Quote, Task } from '@/types/database';
 
@@ -37,7 +40,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ v
 
   const remindersQuery = supabase.from('notes').select('*').eq('user_id', userId).eq('type', 'reminder').eq('is_completed', false).eq('is_private', false);
 
-  const [initialCalendarRange, notesResult, quotesResult, plannerCues, tasksResult] = await Promise.all([
+  const [initialCalendarRange, notesResult, quotesResult, plannerCues, tasksResult, lateHistoryRows, lookbackBreaks] = await Promise.all([
     loadCalendarRangeForUser({
       supabase,
       userId,
@@ -52,11 +55,20 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ v
     supabase.from('quotes').select('*').eq('user_id', userId).eq('is_enabled', true),
     loadUpcomingPlannerReminderCues(),
     supabase.from('tasks').select('*').eq('user_id', userId).order('rank').order('created_at').limit(3),
+    // Bounded habit history for missed-habit badges: the lookback's Monday week through today.
+    loadHabitLatenessHistory(supabase, userId, todayKey),
+    // Break days from the lateness lookback through today (late badges, the On break card); the calendar range
+    // carries the visible range's own break days.
+    loadUserBreaks(supabase, userId, breakLookbackStart(todayKey), todayKey),
   ]);
+  const currentBreak = activeBreak(lookbackBreaks.breaks, todayKey);
 
   const selectedDayTasks = initialCalendarRange.signalsByDate[selectedDateKey]?.assignedTasks ?? [];
   const enabledQuotes = (quotesResult.data ?? []) as Quote[];
   const selectedQuote = pickRandomItem(enabledQuotes);
+  // Same privacy filter as the calendar loader: only completions of habits it returned. A failed read shows no badges.
+  const visibleHabitIds = new Set(initialCalendarRange.habits.map((habit) => habit.id));
+  const lateHistory = lateHistoryRows?.filter((completion) => visibleHabitIds.has(completion.habit_id));
 
   return (
     <HomeDashboard
@@ -74,6 +86,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ v
       quote={selectedQuote}
       plannerCues={plannerCues}
       backlogTasks={(tasksResult.data ?? []) as Task[]}
+      lateHistory={lateHistory}
+      activeBreak={currentBreak && { id: currentBreak.id, start_date: currentBreak.start_date, end_date: currentBreak.end_date, label: currentBreak.label }}
+      breakDays={[...lookbackBreaks.days]}
     />
   );
 }

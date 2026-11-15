@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { Button } from './Button';
 import { Modal, ModalFooter } from './Modal';
 
@@ -32,9 +32,12 @@ export function ConfirmModal({
   onConfirm,
   onClose,
 }: ConfirmModalProps) {
+  const bodyId = useId();
+  // Focus lands on Cancel first, so an accidental Enter never confirms a destructive action.
+  const cancelRef = useRef<HTMLButtonElement>(null);
   return (
-    <Modal isOpen={open} onClose={() => !pending && onClose()} title={title} size="sm">
-      <div className="text-sm leading-6 text-[var(--muted-foreground)]">{children}</div>
+    <Modal isOpen={open} onClose={() => !pending && onClose()} title={title} size="sm" initialFocusRef={cancelRef} describedById={bodyId}>
+      <div id={bodyId} className="text-sm leading-6 text-[var(--muted-foreground)]">{children}</div>
       <ModalFooter
         danger={
           <Button type="button" variant="danger" onClick={onConfirm} isLoading={pending}>
@@ -42,7 +45,7 @@ export function ConfirmModal({
           </Button>
         }
       >
-        <Button type="button" variant="secondary" onClick={onClose} disabled={pending}>
+        <Button ref={cancelRef} type="button" variant="secondary" onClick={onClose} disabled={pending}>
           {cancelLabel}
         </Button>
       </ModalFooter>

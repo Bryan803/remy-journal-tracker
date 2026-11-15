@@ -12,3 +12,5 @@ export { ConfirmModal } from './ConfirmModal';
 export { Spinner, FullPageSpinner } from './Spinner';
 
 export { ToastProvider, useToast } from './Toast';
+
+export { LateBadge } from './LateBadge';

@@ -57,3 +57,68 @@ describe('TodayHabitList shared completion semantics', () => {
     expect(screen.getByText('Planned')).toBeVisible();
   });
 });
+
+describe('TodayHabitList late badges', () => {
+  beforeEach(() => window.localStorage.clear());
+  afterEach(() => window.localStorage.clear());
+  const TODAY = '2026-08-26';
+  const history = [completion({ id: 'h1', habit_id: 'late', completed: true, completed_date: '2026-08-22' }), completion({ id: 'h2', habit_id: 'ontime', completed: true, completed_date: '2026-08-25' })];
+  const habits = [habit({ id: 'late', name: 'Late habit' }), habit({ id: 'ontime', name: 'On-time habit' })];
+  const rowOf = (name: string) => screen.getByText(name).closest('[data-habit-row]') as HTMLElement;
+
+  it('late habit shows Late 3d on Home', () => {
+    render(<TodayHabitList habits={habits} completions={[]} lateHistory={history} dateKey={TODAY} todayKey={TODAY} timeZone="UTC" userId="user" />);
+    expect(rowOf('Late habit')).toHaveTextContent('Late 3d');
+    expect(screen.getByText('Late 3 days')).toHaveClass('sr-only');
+  });
+
+  it('on-time habit shows none', () => {
+    render(<TodayHabitList habits={habits} completions={[]} lateHistory={history} dateKey={TODAY} todayKey={TODAY} timeZone="UTC" userId="user" />);
+    expect(rowOf('On-time habit')).not.toHaveTextContent(/Late \d+d/);
+    expect(screen.getAllByText(/Late \d+d/)).toHaveLength(1);
+  });
+
+  it('a habit done today shows none', () => {
+    const today = completion({ id: 't', habit_id: 'late', completed: true, completed_date: TODAY });
+    render(<TodayHabitList habits={habits} completions={[today]} lateHistory={history} dateKey={TODAY} todayKey={TODAY} timeZone="UTC" userId="user" />);
+    expect(screen.queryByText(/Late \d+d/)).toBeNull();
+  });
+
+  it('shows no badges when not viewing today', () => {
+    render(<TodayHabitList habits={habits} completions={[]} lateHistory={history} dateKey="2026-08-25" todayKey={TODAY} timeZone="UTC" userId="user" />);
+    expect(screen.queryByText(/Late \d+d/)).toBeNull();
+  });
+
+  it('shows no badges without loaded history', () => {
+    render(<TodayHabitList habits={habits} completions={[]} dateKey={TODAY} todayKey={TODAY} timeZone="UTC" userId="user" />);
+    expect(screen.queryByText(/Late \d+d/)).toBeNull();
+  });
+});
+
+describe('TodayHabitList break days', () => {
+  beforeEach(() => window.localStorage.clear());
+  afterEach(() => window.localStorage.clear());
+  const TODAY = '2026-08-26';
+  const history = [completion({ id: 'h1', habit_id: 'late', completed: true, completed_date: '2026-08-22' })];
+  const habits = [habit({ id: 'late', name: 'Late habit' })];
+
+  it('on a break day shows the paused line and no late badges, but still lists habits for optional logging', () => {
+    render(<TodayHabitList habits={habits} completions={[]} lateHistory={history} dateKey={TODAY} todayKey={TODAY} timeZone="UTC" userId="user" breakDays={[TODAY]} />);
+    expect(screen.getByText('Habits are paused while you’re away.')).toBeVisible();
+    expect(screen.getByText('Late habit')).toBeVisible();
+    expect(screen.queryByText(/Late \d+d/)).toBeNull();
+  });
+
+  it('late habit badges subtract earlier break days', () => {
+    render(<TodayHabitList habits={habits} completions={[]} lateHistory={history} dateKey={TODAY} todayKey={TODAY} timeZone="UTC" userId="user" breakDays={['2026-08-23', '2026-08-24']} />);
+    expect(screen.getByText('Late 1d')).toBeInTheDocument();
+  });
+
+  it('a weekly habit in an all-break week reads "On break" instead of 0/0', () => {
+    const weekly = habit({ id: 'weekly', name: 'Swim', schedule_type: 'times_per_week', schedule_config: { times: 2 } });
+    const week = ['2026-08-24', '2026-08-25', '2026-08-26', '2026-08-27', '2026-08-28', '2026-08-29', '2026-08-30'];
+    render(<TodayHabitList habits={[weekly]} completions={[]} dateKey={TODAY} todayKey={TODAY} timeZone="UTC" userId="user" breakDays={week} />);
+    expect(screen.getByText('On break this week')).toBeInTheDocument();
+    expect(screen.queryByText(/0 \/ 0/)).toBeNull();
+  });
+});

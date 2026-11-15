@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { calculateDailyProgress, calculateDailyProgressFromIndex, createDailyProgressIndex, getCarryoverDayTasksAsOf, getTaskAssignmentDateAsOf, dateKeyFromTimestamp } from '@/lib/daily-progress';
 import { calculateDailyStats } from '@/lib/stats';
+import { getCalendarTone } from '@/lib/calendar-tone';
 import type { DayTask, Habit, HabitCompletion } from '@/types/database';
 
 const timeZone = 'Asia/Bangkok';
@@ -79,5 +80,19 @@ describe('indexed range progress', () => {
     const index = createDailyProgressIndex({ habits, completions, timeZone });
     expect(index.completionsByDate.size).toBe(28);
     expect(calculateDailyStats(habits, completions, '2026-07-01', '2026-07-28', timeZone)).toHaveLength(28);
+  });
+});
+
+describe('break days', () => {
+  it("break day → null percentage and 'break' status even with an assigned task", () => {
+    const progress = calculateDailyProgress({ dateKey: '2026-08-03', timeZone, habits: [habit()], completions: [], dayTasks: [task({ task_date: '2026-08-03' })], breakDays: new Set(['2026-08-03']) });
+    expect(progress).toMatchObject({ isBreak: true, scheduled: 0, completionPercentage: null, completionRate: 0 });
+    expect(getCalendarTone(progress.completionPercentage, { isFuture: false, isBreak: progress.isBreak }).status).toBe('break');
+  });
+
+  it('non-break days are scored normally and marked isBreak false', () => {
+    const index = createDailyProgressIndex({ timeZone, habits: [habit()], completions: [completion()], breakDays: new Set(['2026-08-04']) });
+    expect(calculateDailyProgressFromIndex({ dateKey: '2026-08-03', index })).toMatchObject({ isBreak: false, scheduled: 1, completionPercentage: 100 });
+    expect(calculateDailyProgressFromIndex({ dateKey: '2026-08-04', index })).toMatchObject({ isBreak: true, scheduled: 0 });
   });
 });

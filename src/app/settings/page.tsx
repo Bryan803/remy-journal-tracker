@@ -80,6 +80,13 @@ export default async function SettingsPage() {
           icon={<QuoteIcon className="h-5 w-5" />}
         />
         <SettingsLink
+          href="/settings/breaks"
+          title="Breaks"
+          description="Days away that don't count against you"
+          tone="sand"
+          icon={<BreakIcon className="h-5 w-5" />}
+        />
+        <SettingsLink
           href="/settings/data"
           title="Data management"
           description="Export a backup or bring in a previous habit list"
@@ -203,4 +210,8 @@ function QuoteIcon({ className }: { className?: string }) {
 
 function CalendarPlannerIcon({ className }: { className?: string }) {
   return <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" strokeWidth="2"/><path strokeLinecap="round" strokeWidth="2" d="M8 3v4m8-4v4M3 10h18m-9 3v5m-2.5-2.5h5"/></svg>;
+}
+
+function BreakIcon({ className }: { className?: string }) {
+  return <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" /></svg>;
 }

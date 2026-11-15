@@ -1,6 +1,7 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
+import { isRecognizedTimeZone } from '@/lib/time-zone';
 
 /** The browser PushSubscription.toJSON() shape we accept. */
 interface PushSubscriptionJson {
@@ -8,7 +9,7 @@ interface PushSubscriptionJson {
   keys?: { p256dh?: string; auth?: string };
 }
 
-export async function savePushSubscription(sub: PushSubscriptionJson) {
+export async function savePushSubscription(sub: PushSubscriptionJson, timeZone?: string) {
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) return { error: new Error('Unauthorized') };
@@ -27,6 +28,18 @@ export async function savePushSubscription(sub: PushSubscriptionJson) {
       { user_id: user.id, endpoint, p256dh, auth, user_agent: null, last_used_at: new Date().toISOString() },
       { onConflict: 'user_id,endpoint' },
     );
+  if (error) return { error };
+
+  // Backfill the profile zone so reminders fire at local time. The client value
+  // is validated, and the IS NULL guard never overwrites a zone the user chose.
+  // Best-effort: a failure here must not fail the subscription save.
+  if (typeof timeZone === 'string' && isRecognizedTimeZone(timeZone)) {
+    await (supabase as any)
+      .from('profiles')
+      .update({ timezone: timeZone })
+      .eq('id', user.id)
+      .is('timezone', null);
+  }
 
   return { error };
 }

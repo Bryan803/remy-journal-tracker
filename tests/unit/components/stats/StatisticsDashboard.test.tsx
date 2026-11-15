@@ -53,4 +53,18 @@ describe('StatisticsDashboard habit entry log', () => {
     expect(within(screen.getByRole('list', { name: /Completion calendar/ })).getByRole('listitem', { name: /Aug 1: 1 of 2 habits completed/ })).toHaveClass('calendar-tone--low');
     expect(screen.queryByText('When habits get done')).not.toBeInTheDocument();
   });
+
+  it('shows break days as "On break" in the completion calendar, with a legend entry', () => {
+    const result = buildStatisticsAnalyticsModel({
+      habits: [habit], completions: [], dayTasks: [],
+      range: { preset: '7', startDateKey: '2026-08-01', endDateKey: '2026-08-07' }, scope: { kind: 'all' }, timeZone: 'UTC',
+      breakDays: new Set(['2026-08-02']),
+    });
+    render(<StatisticsDashboard model={result} habits={[habit]} categories={[]} privacyLocked={false} habitEntryLog={null} todayDateKey="2026-08-08" failureThreshold={65} />);
+    const cell = within(screen.getByRole('list', { name: /Completion calendar/ })).getByRole('listitem', { name: /Aug 2: On break/ });
+    expect(cell).toHaveClass('calendar-tone--break');
+    expect(within(screen.getByLabelText('Completion calendar legend')).getByText(/on break/)).toBeInTheDocument();
+    // A missed day without a break is still low.
+    expect(within(screen.getByRole('list', { name: /Completion calendar/ })).getByRole('listitem', { name: /Aug 1: 0 of 1/ })).toHaveClass('calendar-tone--low');
+  });
 });

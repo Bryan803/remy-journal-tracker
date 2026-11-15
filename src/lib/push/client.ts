@@ -55,7 +55,10 @@ export async function enablePush(): Promise<'unsupported' | 'denied' | 'no-key' 
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(key),
     });
-    const result = await savePushSubscription(subscription.toJSON());
+    const result = await savePushSubscription(
+      subscription.toJSON(),
+      Intl.DateTimeFormat().resolvedOptions().timeZone,
+    );
     if (result.error) return 'failed';
     return null;
   } catch {
