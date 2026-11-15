@@ -68,6 +68,8 @@ export function NotesWorkspace({
   const { addToast } = useToast();
   const [notes, setNotes] = useState(initialNotes);
   const [selectedId, setSelectedId] = useState<string | null>(initialNoteId);
+  // True while the open note is the desktop default (not chosen by the user, not from `?note=`).
+  const [autoDefault, setAutoDefault] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<NotesFilter>('all');
   const [sheet, setSheet] = useState<SheetDraft | null>(null);
@@ -97,7 +99,9 @@ export function NotesWorkspace({
   const selected = explicit ?? (isDesktop && visible.length > 0 ? visible[0] : null);
   // Once shown, the default becomes the explicit selection (state only, no URL/history), so re-sorting,
   // unpinning or editing it out of a search never swaps the note being edited.
-  if (selected && !explicit) setSelectedId(selected.id);
+  if (selected && !explicit) { setSelectedId(selected.id); setAutoDefault(true); }
+  // Dropping below lg: a default nobody chose must not keep a phone on a note page (Back would leave Notes).
+  if (!isDesktop && autoDefault) { setAutoDefault(false); setSelectedId(null); }
   const selectedRef = useRef<string | null>(null);
   useEffect(() => {
     selectedRef.current = selected?.id ?? null;
@@ -119,6 +123,7 @@ export function NotesWorkspace({
       const closing = selectedRef.current;
       const next = noteIdFromLocation();
       setSelectedId(next);
+      setAutoDefault(false);
       if (!next) focusSoon(closing ? rowId(closing) : null, SEARCH_ID);
     };
     window.addEventListener('popstate', onPop);
@@ -147,6 +152,7 @@ export function NotesWorkspace({
       }
     }
     setSelectedId(id);
+    setAutoDefault(false);
   };
 
   /** Close the open note. Focus goes to `focusRow` (default: the closed note's row), else the search field. */

@@ -70,7 +70,7 @@ function ToastContainer({ toasts, removeToast }: ToastContainerProps) {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed bottom-[calc(5rem+var(--toast-lift,0px))] right-4 z-50 flex flex-col gap-2 lg:bottom-4">
+    <div className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom)+var(--toast-lift,0px))] right-4 z-50 flex flex-col gap-2 lg:bottom-4">
       {toasts.map((toast) => (
         <ToastItem
           key={toast.id}

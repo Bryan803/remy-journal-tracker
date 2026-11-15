@@ -1,4 +1,4 @@
-import { addCalendarDays, assertDateKey, calendarDaysBetween } from '@/lib/calendar-date';
+import { addCalendarDays, assertDateKey, calendarDaysBetween, formatCalendarDateKey } from '@/lib/calendar-date';
 import { daysLate } from '@/lib/lateness';
 
 export interface BreakRange { id?: string; start_date: string; end_date: string }
@@ -50,4 +50,82 @@ export function validateBreakInput(input: BreakInput): ValidBreak {
   const label = input.label?.trim() || null;
   if (label && label.length > MAX_BREAK_LABEL) throw new Error(`Labels can be at most ${MAX_BREAK_LABEL} characters.`);
   return { start_date: input.startDate, end_date: input.endDate, label };
+}
+
+export interface BreakRecord extends BreakRange { id: string; label: string | null }
+
+/**
+ * One owner-scoped write. `checkOverlap` is set only when the write adds days that were not on break before;
+ * `ignoreIds` lists rows that the same plan absorbs (a merge skips the overlap check against the break it deletes).
+ */
+export type BreakDayOp =
+  | { type: 'insert'; values: ValidBreak; checkOverlap: boolean }
+  | { type: 'update'; id: string; values: ValidBreak; checkOverlap: boolean; ignoreIds: string[] }
+  | { type: 'delete'; id: string };
+
+/** Ordered writes for marking or unmarking one day, plus a human summary of the outcome. */
+export interface BreakDayPlan { ops: BreakDayOp[]; changed: boolean; summary: string }
+
+const shortDay = (dateKey: string) => formatCalendarDateKey(dateKey, { month: 'short', day: 'numeric' }, 'en-US');
+const describeRange = (start: string, end: string) => (start === end ? shortDay(start) : `${shortDay(start)} – ${shortDay(end)}`);
+const rangeDays = (start: string, end: string) => calendarDaysBetween(start, end) + 1;
+
+/** Returns `dateKey` as a valid YYYY-MM-DD key or throws a user-facing Error (accepts unknown client input). */
+export function validateBreakDay(dateKey: unknown): string {
+  try {
+    if (typeof dateKey !== 'string') throw new Error();
+    assertDateKey(dateKey);
+    return dateKey;
+  } catch {
+    throw new Error('Choose a valid date.');
+  }
+}
+
+function plan(ops: BreakDayOp[], summary: string): BreakDayPlan {
+  return { ops, changed: ops.length > 0, summary };
+}
+
+/**
+ * Plans putting `day` on break, given the user's non-overlapping breaks around it (day−1..day+1 is enough).
+ * Extends an adjacent break, merges two, or creates a 1-day break; any range over MAX_BREAK_DAYS falls back to a
+ * separate 1-day break. Already on break: no ops.
+ */
+export function planMarkDay(breaks: readonly BreakRecord[], day: string): BreakDayPlan {
+  validateBreakDay(day);
+  if (activeBreak(breaks, day)) return plan([], `${shortDay(day)} is already a break day`);
+  const before = breaks.find((item) => item.end_date === addCalendarDays(day, -1));
+  const after = breaks.find((item) => item.start_date === addCalendarDays(day, 1));
+  const start = before?.start_date ?? day;
+  const end = after?.end_date ?? day;
+  if ((before || after) && rangeDays(start, end) <= MAX_BREAK_DAYS) {
+    const target = (before ?? after)!;
+    const label = before && after ? before.label ?? after.label : target.label;
+    const update: BreakDayOp = { type: 'update', id: target.id, values: { start_date: start, end_date: end, label }, checkOverlap: true, ignoreIds: before && after ? [after.id] : [] };
+    const ops: BreakDayOp[] = before && after ? [update, { type: 'delete', id: after.id }] : [update];
+    return plan(ops, `Break now ${describeRange(start, end)}`);
+  }
+  const insert: BreakDayOp = { type: 'insert', values: { start_date: day, end_date: day, label: null }, checkOverlap: true };
+  const capped = before || after ? ` (a separate break, since one break can last at most ${MAX_BREAK_DAYS} days)` : '';
+  return plan([insert], `Break now ${shortDay(day)}${capped}`);
+}
+
+/**
+ * Plans taking `day` off break: deletes a 1-day break, trims a first or last day, or splits the break around a
+ * middle day (shorten first, then insert the tail with the same label). Not on break: no ops.
+ */
+export function planUnmarkDay(breaks: readonly BreakRecord[], day: string): BreakDayPlan {
+  validateBreakDay(day);
+  const current = activeBreak(breaks, day);
+  if (!current) return plan([], `${shortDay(day)} is not a break day`);
+  const { id, start_date: start, end_date: end, label } = current;
+  if (start === end) return plan([{ type: 'delete', id }], `${shortDay(day)} is no longer a break day`);
+  const shorten = (values: ValidBreak): BreakDayOp => ({ type: 'update', id, values, checkOverlap: false, ignoreIds: [] });
+  if (day === start) return plan([shorten({ start_date: addCalendarDays(day, 1), end_date: end, label })], `Break now ${describeRange(addCalendarDays(day, 1), end)}`);
+  if (day === end) return plan([shorten({ start_date: start, end_date: addCalendarDays(day, -1), label })], `Break now ${describeRange(start, addCalendarDays(day, -1))}`);
+  const head = { start_date: start, end_date: addCalendarDays(day, -1), label };
+  const tail = { start_date: addCalendarDays(day, 1), end_date: end, label };
+  return plan(
+    [shorten(head), { type: 'insert', values: tail, checkOverlap: false }],
+    `Break now ${describeRange(head.start_date, head.end_date)} and ${describeRange(tail.start_date, tail.end_date)}`,
+  );
 }

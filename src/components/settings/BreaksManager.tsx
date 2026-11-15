@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { createBreak, deleteBreak, updateBreak } from '@/actions/breaks';
 import { Button, ConfirmModal, Modal, ModalFooter } from '@/components/ui';
 import { formatCalendarDateKey } from '@/lib/calendar-date';
@@ -18,16 +19,23 @@ function rangeText(item: UserBreak) {
 /** Accessible name suffix for a break's actions: its label (or "break") and dates. */
 const describe = (item: UserBreak) => `${item.label ?? 'break'}, ${rangeText(item)}`;
 
-export function BreaksManager({ initialBreaks, todayKey, loadError = false }: {
+export function BreaksManager({ initialBreaks, todayKey, loadError = false, startOpen = false }: {
   initialBreaks: UserBreak[];
   todayKey: string;
   /** The list could not be read: show that, not "No breaks planned". */
   loadError?: boolean;
+  /** Open the add form on first render (the Home "Take a break" link). */
+  startOpen?: boolean;
 }) {
   const [breaks, setBreaks] = useState(initialBreaks);
   const [draft, setDraft] = useState({ startDate: todayKey, endDate: todayKey, label: '' });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const router = useRouter();
+  const startDateRef = useRef<HTMLInputElement>(null);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  /** The dialog opened from ?add=1 rather than a click, so Modal has no opener to return focus to. */
+  const autoOpened = useRef(startOpen);
   const [message, setMessage] = useState('');
   const [toDelete, setToDelete] = useState<UserBreak | null>(null);
   const [deleteError, setDeleteError] = useState('');
@@ -37,14 +45,31 @@ export function BreaksManager({ initialBreaks, todayKey, loadError = false }: {
   const current = sorted.filter((item) => item.end_date >= todayKey);
   const past = sorted.filter((item) => item.end_date < todayKey).reverse();
 
-  const close = () => { setOpen(false); setEditingId(null); setMessage(''); };
+  // Open after mount, not in the first render: Modal portals on the client only, so opening during hydration mismatches the server HTML.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (startOpen) setOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const close = () => {
+    setOpen(false); setEditingId(null); setMessage('');
+    if (autoOpened.current) {
+      autoOpened.current = false;
+      addButtonRef.current?.focus();
+      router.replace('/settings/breaks', { scroll: false });
+    }
+  };
   const begin = (item?: UserBreak) => {
+    autoOpened.current = false;
     setEditingId(item?.id ?? null);
     setDraft(item ? { startDate: item.start_date, endDate: item.end_date, label: item.label ?? '' } : { startDate: todayKey, endDate: todayKey, label: '' });
     setMessage('');
+    setDeleteError('');
     setOpen(true);
   };
   const submit = () => startTransition(async () => {
+    setDeleteError('');
     const result = editingId ? await updateBreak(editingId, draft) : await createBreak(draft);
     if (result.error || !result.data) { setMessage(result.error?.message ?? 'The break could not be saved.'); return; }
     const saved = result.data;
@@ -55,6 +80,7 @@ export function BreaksManager({ initialBreaks, todayKey, loadError = false }: {
     const target = toDelete;
     if (!target) return;
     startTransition(async () => {
+      setDeleteError('');
       const result = await deleteBreak(target.id);
       if (result.error) setDeleteError("Couldn't delete this break. Please try again.");
       else {
@@ -74,7 +100,7 @@ export function BreaksManager({ initialBreaks, todayKey, loadError = false }: {
       </p>
       <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--border)] pt-4">
         <Button variant="ghost" onClick={() => begin(item)} aria-label={`Edit ${describe(item)}`}>Edit</Button>
-        <Button variant="danger" onClick={() => setToDelete(item)} aria-label={`Delete ${describe(item)}`}>Delete</Button>
+        <Button variant="danger" onClick={() => { setDeleteError(''); setToDelete(item); }} aria-label={`Delete ${describe(item)}`}>Delete</Button>
       </div>
     </article>
   );
@@ -86,7 +112,7 @@ export function BreaksManager({ initialBreaks, todayKey, loadError = false }: {
           <h1 className="text-3xl font-semibold">Breaks</h1>
           <p className="mt-2 max-w-2xl text-sm text-[var(--muted-foreground)]">Days away from your routine, like a trip or a sleepover. Habits are not due on break days and they never count against you.</p>
         </div>
-        <Button onClick={() => begin()}>Add a break</Button>
+        <Button ref={addButtonRef} onClick={() => begin()}>Add a break</Button>
       </div>
       <div className="mt-6 space-y-3">
         {deleteError && <p role="alert" className="text-sm text-[var(--danger)]">{deleteError}</p>}
@@ -108,11 +134,11 @@ export function BreaksManager({ initialBreaks, todayKey, loadError = false }: {
           </details>
         )}
       </div>
-      <Modal isOpen={open} onClose={close} title={editingId ? 'Edit break' : 'Add a break'}>
+      <Modal isOpen={open} onClose={close} title={editingId ? 'Edit break' : 'Add a break'} initialFocusRef={startDateRef}>
         <form onSubmit={(event) => { event.preventDefault(); submit(); }}>
           <div className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="text-sm font-medium">Start date<input type="date" required value={draft.startDate} onChange={(event) => setDraft({ ...draft, startDate: event.target.value })} className={fieldClass} /></label>
+              <label className="text-sm font-medium">Start date<input ref={startDateRef} type="date" required value={draft.startDate} onChange={(event) => setDraft({ ...draft, startDate: event.target.value })} className={fieldClass} /></label>
               <label className="text-sm font-medium">End date<input type="date" required value={draft.endDate} min={draft.startDate} onChange={(event) => setDraft({ ...draft, endDate: event.target.value })} className={fieldClass} /></label>
             </div>
             <label className="block text-sm font-medium">Label <span className="font-normal text-[var(--muted-foreground)]">(optional)</span><input maxLength={MAX_BREAK_LABEL} placeholder="Trip with friends" value={draft.label} onChange={(event) => setDraft({ ...draft, label: event.target.value })} className={fieldClass} /></label>

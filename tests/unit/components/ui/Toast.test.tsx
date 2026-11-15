@@ -12,7 +12,7 @@ describe('Toast container', () => {
     render(<ToastProvider><Trigger /></ToastProvider>);
     act(() => { screen.getByRole('button', { name: 'Go' }).click(); });
     const container = screen.getByRole('alert').parentElement!;
-    expect(container.className).toContain('bottom-[calc(5rem+var(--toast-lift,0px))]');
+    expect(container.className).toContain('bottom-[calc(5rem+env(safe-area-inset-bottom)+var(--toast-lift,0px))]');
     expect(container.className).toContain('lg:bottom-4');
   });
 });
