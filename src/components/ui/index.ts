@@ -14,3 +14,6 @@ export { Spinner, FullPageSpinner } from './Spinner';
 export { ToastProvider, useToast } from './Toast';
 
 export { LateBadge } from './LateBadge';
+
+export { Sheet } from './Sheet';
+export type { SheetProps } from './Sheet';

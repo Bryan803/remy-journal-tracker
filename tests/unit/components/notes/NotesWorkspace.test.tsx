@@ -80,6 +80,29 @@ function notesList() {
   return screen.getByRole('list', { name: 'Notes' });
 }
 
+// Closing a note the page pushed calls history.back(); jsdom delivers that popstate two timer tasks
+// later. If a test ends first, it lands on the next test's fresh workspace (which did not ask for it) and
+// moves focus to the search field. Track real (trusted) Back traversals and let each one land while the
+// workspace that started it is still mounted; this afterEach runs before Testing Library's cleanup.
+let pendingBacks = 0;
+const onTrustedPop = (event: PopStateEvent) => {
+  if (event.isTrusted && pendingBacks > 0) pendingBacks -= 1;
+};
+beforeEach(() => {
+  pendingBacks = 0;
+  const back = History.prototype.back;
+  vi.spyOn(window.history, 'back').mockImplementation(function (this: History) {
+    pendingBacks += 1;
+    back.call(this);
+  });
+  window.addEventListener('popstate', onTrustedPop);
+});
+afterEach(async () => {
+  await waitFor(() => expect(pendingBacks).toBe(0));
+  window.removeEventListener('popstate', onTrustedPop);
+  vi.mocked(window.history.back).mockRestore();
+});
+
 describe('NotesWorkspace', () => {
   beforeEach(() => {
     vi.clearAllMocks();

@@ -123,3 +123,69 @@ describe('ConfirmModal focus and description', () => {
     expect(screen.getByRole('dialog', { name: 'Delete note?' })).toHaveAccessibleDescription('It will be removed for good.');
   });
 });
+
+describe('Modal keyboard awareness', () => {
+  const realVV = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+  const realRaf = window.requestAnimationFrame;
+  const realInnerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+
+  function mockViewport(height: number) {
+    Object.defineProperty(window, 'visualViewport', {
+      configurable: true,
+      value: { height, offsetTop: 0, addEventListener: vi.fn(), removeEventListener: vi.fn() },
+    });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+    window.requestAnimationFrame = ((cb: FrameRequestCallback) => { cb(0); return 1; }) as typeof window.requestAnimationFrame;
+  }
+
+  afterEach(() => {
+    if (realVV) Object.defineProperty(window, 'visualViewport', realVV);
+    else delete (window as unknown as Record<string, unknown>).visualViewport;
+    if (realInnerHeight) Object.defineProperty(window, 'innerHeight', realInnerHeight);
+    else delete (window as unknown as Record<string, unknown>).innerHeight;
+    window.requestAnimationFrame = realRaf;
+    document.body.style.overflow = '';
+  });
+
+  it('aligns the panel to the bottom while the keyboard is open so its top stays visible', () => {
+    mockViewport(450);
+    render(<Modal isOpen onClose={vi.fn()} title="T"><input aria-label="Name" /></Modal>);
+    expect(screen.getByRole('dialog').parentElement).toHaveStyle({ alignItems: 'flex-end' });
+  });
+
+  it('keeps the responsive alignment classes in charge without a keyboard', () => {
+    render(<Modal isOpen onClose={vi.fn()} title="T">x</Modal>);
+    const wrapper = screen.getByRole('dialog').parentElement!;
+    expect(wrapper.style.alignItems).toBe('');
+    expect(wrapper.className).toContain('sm:items-center');
+  });
+
+  it('pads the wrapper above the keyboard and caps the panel height to the visible area', () => {
+    mockViewport(450);
+    render(<Modal isOpen onClose={vi.fn()} title="T"><input aria-label="Name" /></Modal>);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.parentElement).toHaveStyle({ paddingBottom: 'calc(1rem + 350px)' });
+    expect(dialog).toHaveStyle({ maxHeight: '418px' });
+  });
+
+  it('keeps the default classes and no inline sizing without a visual viewport', () => {
+    render(<Modal isOpen onClose={vi.fn()} title="T">x</Modal>);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.style.maxHeight).toBe('');
+    expect(dialog.parentElement?.style.paddingBottom).toBe('');
+    expect(dialog.className).toContain('max-h-[calc(100dvh-2rem)]');
+    expect(dialog.parentElement?.className).toContain('env(safe-area-inset-bottom)');
+  });
+
+  it('reveals a focused field inside the panel', () => {
+    mockViewport(450);
+    render(<Modal isOpen onClose={vi.fn()} title="T"><input aria-label="Name" /><input aria-label="Other" /></Modal>);
+    const dialog = screen.getByRole('dialog');
+    dialog.getBoundingClientRect = () => ({ top: 0, bottom: 400, left: 0, right: 300, width: 300, height: 400, x: 0, y: 0, toJSON() {} });
+    const other = screen.getByRole('textbox', { name: 'Other' });
+    other.getBoundingClientRect = () => ({ top: 380, bottom: 420, left: 0, right: 300, width: 300, height: 40, x: 0, y: 380, toJSON() {} });
+    dialog.scrollTop = 0;
+    fireEvent.focusIn(other);
+    expect(dialog.scrollTop).toBe(36);
+  });
+});

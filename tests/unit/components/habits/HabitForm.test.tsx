@@ -169,4 +169,13 @@ describe('HabitForm', () => {
     fireEvent.click(screen.getByRole('combobox', { name: 'Category' }));
     expect(screen.getByRole('option', { name: 'Wellbeing' })).toHaveAttribute('aria-selected', 'true');
   });
+
+  it('pins the phone footer above the BottomNav instead of underneath it', () => {
+    render(<HabitForm categories={[]} />);
+    const footer = screen.getByRole('button', { name: 'Create Habit' }).closest('.sticky') as HTMLElement;
+    const list = footer.className.split(/\s+/);
+    // BottomNav is h-16 plus the home-indicator inset; bottom-0 would sit behind it.
+    expect(list).toContain('bottom-[calc(4rem+env(safe-area-inset-bottom))]');
+    expect(list).not.toContain('bottom-0');
+  });
 });

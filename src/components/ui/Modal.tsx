@@ -3,6 +3,7 @@
 import { Fragment, ReactNode, RefObject, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { lockScroll } from '@/lib/ui/scroll-lock';
+import { revealFocused, useKeyboardInset } from '@/lib/ui/keyboard-inset';
 
 interface ModalProps {
   isOpen: boolean;
@@ -106,6 +107,17 @@ export function Modal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
+  const { inset, visibleHeight } = useKeyboardInset(isOpen);
+  const keyboardOpen = inset > 0 && visibleHeight !== null;
+
+  // The keyboard shrinks the panel's max-height; keep the focused field in view as it changes.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const active = activeElement();
+    if (!keyboardOpen || !dialog || !active || !dialog.contains(active) || active === dialog) return;
+    revealFocused(dialog, active);
+  }, [keyboardOpen, inset, visibleHeight]);
+
   if (!isOpen) return null;
 
   const modalContent = (
@@ -116,7 +128,11 @@ export function Modal({
         aria-hidden="true"
       />
 
-      <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
+      <div
+        className="fixed inset-0 z-50 flex items-end justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:items-center"
+        // Bottom-aligned while the keyboard is up: sm:items-center could push the panel top off screen.
+        style={keyboardOpen ? { paddingBottom: `calc(1rem + ${inset}px)`, alignItems: 'flex-end' } : undefined}
+      >
         <div
           className={`
             w-full ${sizeStyles[size]} focus:outline-none
@@ -125,6 +141,11 @@ export function Modal({
             rounded-3xl shadow-[0_24px_70px_rgb(28_41_33_/_0.3)]
             transform transition-all
           `}
+          style={keyboardOpen ? { maxHeight: `${Math.max(0, visibleHeight - 32)}px` } : undefined}
+          onFocus={(e) => {
+            const dialog = dialogRef.current;
+            if (dialog && e.target !== dialog) revealFocused(dialog, e.target as HTMLElement);
+          }}
           ref={dialogRef}
           tabIndex={-1}
           role="dialog"
