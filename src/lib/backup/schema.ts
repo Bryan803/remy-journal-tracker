@@ -4,8 +4,10 @@ import { LineCounter, parseDocument, stringify } from 'yaml';
 export const backupTables = {
   settings: ['profiles'], categories: ['categories'], habits: ['habits'],
   habit_completions: ['habit_completions'],
+  // backlog (tasks, task_items) precedes day_tasks so day_tasks.source_task_id can point at imported tasks.
+  backlog: ['tasks', 'task_items'],
   day_tasks: ['day_tasks', 'day_task_assignment_events', 'day_task_states'],
-  backlog: ['tasks'], task_history: ['task_history'], notes: ['notes'],
+  task_history: ['task_history'], notes: ['notes'],
   journal: ['journal_entries', 'journal_attachments'],
   planner: ['planner_calendars', 'planner_events', 'planner_event_exceptions', 'planner_blocks', 'planner_block_exceptions', 'planner_log_templates', 'planner_log_weekday_defaults', 'planner_day_logs'],
   quotes: ['quotes'], journal_templates: ['journal_templates'], breaks: ['user_breaks'],
@@ -21,10 +23,11 @@ const columns: Record<string, string> = {
   categories: 'id user_id name color created_at',
   habits: `${common} category_id name description type target_value target_unit increment_step target_time tracker_positive_label tracker_negative_label tracker_mode schedule_type schedule_config is_active is_private`,
   habit_completions: 'id habit_id completed_date completed value input_text input_image_url created_at submitted_at completed_at completed_time tracker_response note',
-  day_tasks: `${common} name task_date type target_value target_unit current_value completed_time submitted_at completed_at`,
+  day_tasks: `${common} name task_date type target_value target_unit current_value completed_time submitted_at completed_at source_task_id`,
   day_task_assignment_events: 'id user_id task_id assigned_date effective_at created_at',
   day_task_states: `${common} task_id state_date current_value completed_time submitted_at completed_at note`,
-  tasks: `${common} name effort rank is_manually_ranked`,
+  tasks: `${common} name effort rank is_manually_ranked due_date tags priority note completed_at`,
+  task_items: `${common} task_id name is_done position`,
   task_history: 'id user_id source action name snapshot original_date moved_to_date created_at',
   notes: `${common} title body type reminder_at is_pinned is_completed is_dismissed is_private`,
   journal_entries: `${common} entry_date content_markdown is_private`,
@@ -47,6 +50,7 @@ export function cleanRow(table: string, row: BackupRow): BackupRow {
 }
 export const references: Record<string, Record<string, string>> = {
   habits: { category_id: 'categories' }, habit_completions: { habit_id: 'habits' },
+  day_tasks: { source_task_id: 'tasks' }, task_items: { task_id: 'tasks' },
   day_task_states: { task_id: 'day_tasks' }, day_task_assignment_events: { task_id: 'day_tasks' },
   journal_attachments: { entry_id: 'journal_entries' }, planner_events: { calendar_id: 'planner_calendars' },
   planner_event_exceptions: { event_id: 'planner_events' }, planner_blocks: { task_id: 'day_tasks', habit_id: 'habits' },
@@ -55,17 +59,17 @@ export const references: Record<string, Record<string, string>> = {
 };
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 const numeric = new Set('target_value increment_step value current_value effort rank position duration_minutes all_day_duration_days weekday file_size_bytes calendar_failure_threshold'.split(' '));
-const json = new Set('schedule_config snapshot recurrence override_data reminder_offsets quota_weekdays fields template_snapshot values'.split(' '));
+const json = new Set('tags schedule_config snapshot recurrence override_data reminder_offsets quota_weekdays fields template_snapshot values'.split(' '));
 const enums: Record<string, Record<string, string[]>> = {
   habits: { type: ['yes_no', 'tracker', 'count', 'timed', 'time', 'input'], schedule_type: ['daily', 'specific_days', 'times_per_week', 'every_x_days'], tracker_mode: ['choice', 'number'] },
-  day_tasks: { type: ['time', 'track', 'yes_no'] }, notes: { type: ['regular', 'reminder'] },
+  tasks: { priority: ['low', 'normal', 'high'] }, day_tasks: { type: ['time', 'track', 'yes_no'] }, notes: { type: ['regular', 'reminder'] },
   journal_attachments: { type: ['image', 'link'] }, task_history: { source: ['backlog', 'day_task'], action: ['deleted', 'moved'] },
   planner_blocks: { source_type: ['task', 'habit'] }, planner_calendars: { color_token: ['sage', 'forest', 'sky', 'blue', 'violet', 'rose', 'amber', 'clay'] },
 };
 const required: Record<string, string> = {
   profiles: 'timezone', categories: 'name color', habits: 'name type schedule_type schedule_config', habit_completions: 'habit_id completed_date completed',
   day_tasks: 'name task_date type', day_task_states: 'task_id state_date', day_task_assignment_events: 'task_id assigned_date effective_at',
-  tasks: 'name rank', task_history: 'name source action snapshot', notes: 'title body type', journal_entries: 'entry_date', journal_attachments: 'entry_id type url position',
+  tasks: 'name rank', task_items: 'task_id name', task_history: 'name source action snapshot', notes: 'title body type', journal_entries: 'entry_date', journal_attachments: 'entry_id type url position',
   planner_calendars: 'name color_token', planner_events: 'calendar_id title start_date is_all_day', planner_event_exceptions: 'event_id original_date',
   planner_blocks: 'source_type start_date start_time duration_minutes', planner_block_exceptions: 'block_id original_date',
   planner_log_templates: 'name fields', planner_log_weekday_defaults: 'weekday template_id', planner_day_logs: 'log_date template_name template_snapshot values',
@@ -106,7 +110,7 @@ export function validateBackup(value: unknown, fail: (path: (string | number)[],
           if (field === 'id' || field.endsWith('_id')) { if (typeof item !== 'string' || !uuid.test(item)) fail(where, 'Expected UUID'); }
           else if (field.startsWith('is_') || ['completed', 'tracker_response'].includes(field)) { if (typeof item !== 'boolean') fail(where, 'Expected boolean'); }
           else if (numeric.has(field)) { if (typeof item !== 'number' || !Number.isFinite(item)) fail(where, 'Expected finite number'); }
-          else if (json.has(field)) { if (!safeJson(item) || (['reminder_offsets', 'quota_weekdays', 'fields', 'template_snapshot'].includes(field) ? !Array.isArray(item) : !object(item))) fail(where, 'Expected valid JSON data'); }
+          else if (json.has(field)) { if (!safeJson(item) || (['tags', 'reminder_offsets', 'quota_weekdays', 'fields', 'template_snapshot'].includes(field) ? !Array.isArray(item) : !object(item))) fail(where, 'Expected valid JSON data'); }
           else if (typeof item !== 'string' || item.length > 300000) fail(where, 'Expected text (maximum 300000 characters)');
           if (typeof item === 'string' && field.endsWith('_date')) {
             const date = new Date(`${item}T00:00:00Z`);

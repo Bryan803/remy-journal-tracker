@@ -118,6 +118,8 @@ export interface DayTask {
   completed_time: string | null;
   submitted_at: string | null;
   completed_at: string | null;
+  /** List task this day task was scheduled from; null for plain day tasks. */
+  source_task_id: string | null;
   created_at: string;
   updated_at: string;
   /** Effective state snapshot used by selected-date views; not a day_tasks column. */
@@ -159,6 +161,19 @@ export interface Task {
   priority: 'low' | 'normal' | 'high';
   rank: number;
   is_manually_ranked: boolean;
+  note: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaskItem {
+  id: string;
+  user_id: string;
+  task_id: string;
+  name: string;
+  is_done: boolean;
+  position: number;
   created_at: string;
   updated_at: string;
 }
@@ -338,8 +353,9 @@ export interface Database {
       };
       day_tasks: {
         Row: DayTask;
-        Insert: Omit<DayTask, 'id' | 'created_at' | 'updated_at'> & {
+        Insert: Omit<DayTask, 'id' | 'created_at' | 'updated_at' | 'source_task_id'> & {
           id?: string;
+          source_task_id?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -357,8 +373,14 @@ export interface Database {
       };
       tasks: {
         Row: Task;
-        Insert: Omit<Task, 'id' | 'created_at' | 'updated_at' | 'rank' | 'is_manually_ranked' | 'due_date' | 'tags' | 'priority'> & { id?: string; due_date?: string | null; tags?: string[]; priority?: Task['priority']; rank?: number; is_manually_ranked?: boolean; created_at?: string; updated_at?: string };
+        Insert: Omit<Task, 'id' | 'created_at' | 'updated_at' | 'rank' | 'is_manually_ranked' | 'due_date' | 'tags' | 'priority' | 'note' | 'completed_at'> & { id?: string; due_date?: string | null; tags?: string[]; priority?: Task['priority']; note?: string | null; completed_at?: string | null; rank?: number; is_manually_ranked?: boolean; created_at?: string; updated_at?: string };
         Update: Partial<Omit<Task, 'id' | 'user_id' | 'created_at'>>;
+        Relationships: [];
+      };
+      task_items: {
+        Row: TaskItem;
+        Insert: Omit<TaskItem, 'id' | 'created_at' | 'updated_at' | 'is_done' | 'position'> & { id?: string; is_done?: boolean; position?: number; created_at?: string; updated_at?: string };
+        Update: Partial<Omit<TaskItem, 'id' | 'user_id' | 'created_at'>>;
         Relationships: [];
       };
       push_subscriptions: {
@@ -487,6 +509,10 @@ export interface Database {
       };
     };
     Functions: {
+      day_task_completed_at: {
+        Args: { p_as_of?: string; p_day_task_id: string }
+        Returns: string | null
+      }
       finish_backlog_promotion: {
         Args: { p_day_task_id: string; p_task_id: string }
         Returns: undefined
@@ -507,6 +533,7 @@ export interface Database {
           current_value: number | null
           id: string
           name: string
+          source_task_id: string | null
           submitted_at: string | null
           target_unit: string | null
           target_value: number | null
@@ -525,8 +552,29 @@ export interface Database {
       purge_expired_task_history: { Args: never; Returns: undefined }
       purge_task_history: { Args: never; Returns: number }
       remove_privacy_pin: { Args: { p_pin: string }; Returns: boolean }
+      reorder_list_tasks: { Args: { p_ordered_ids: string[] }; Returns: undefined }
       replace_task_history: { Args: { p_rows: Json }; Returns: number }
       restore_task_history: { Args: { p_id: string }; Returns: undefined }
+      schedule_list_task: {
+        Args: {
+          p_target_unit?: string
+          p_target_value?: number
+          p_task_date: string
+          p_task_id: string
+          p_type: Database["public"]["Enums"]["day_task_type"]
+        }
+        Returns: DayTask
+        SetofOptions: {
+          from: "*"
+          to: "day_tasks"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      set_list_task_completed: {
+        Args: { p_completed: boolean; p_task_id: string; p_today: string }
+        Returns: undefined
+      }
       seed_planner_defaults: {
         Args: { target_user_id: string }
         Returns: undefined

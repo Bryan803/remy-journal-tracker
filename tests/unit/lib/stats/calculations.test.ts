@@ -305,7 +305,7 @@ describe('statistics range helpers', () => {
   });
 
   it('reports same-day, late, and open carryover day tasks separately', () => {
-    const task = (id: string, taskDate: string, completedAt: string | null): DayTask => ({ id, user_id: 'user', name: id, task_date: taskDate, type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: completedAt, created_at: `${taskDate}T00:00:00.000Z`, updated_at: '' });
+    const task = (id: string, taskDate: string, completedAt: string | null): DayTask => ({ id, user_id: 'user', name: id, task_date: taskDate, type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: completedAt, source_task_id: null, created_at: `${taskDate}T00:00:00.000Z`, updated_at: '' });
     const stats = calculateDayTaskStats([task('same', '2026-08-01', '2026-08-01T12:00:00.000Z'), task('late', '2026-08-01', '2026-08-03T12:00:00.000Z'), task('open', '2026-08-02', null)], '2026-08-01', '2026-08-04', 'UTC');
     expect(stats).toMatchObject({ assigned: 3, completed: 2, sameDayCompleted: 1, carriedOver: 2, completedLate: 1, averageDaysLate: 2, openCarryover: 1, oldestOpenCarryoverDays: 2 });
   });

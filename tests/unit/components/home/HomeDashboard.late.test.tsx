@@ -7,7 +7,7 @@ vi.mock('@/actions/day-tasks', () => ({ createDayTask: vi.fn(), updateDayTask: v
 vi.mock('@/components/calendar', () => ({ HabitCalendar: () => <div /> }));
 vi.mock('@/components/habits', () => ({ TodayHabitList: () => <div /> }));
 
-const task = (id: string, name: string, task_date: string) => ({ id, user_id: 'u', name, task_date, type: 'yes_no' as const, target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' });
+const task = (id: string, name: string, task_date: string) => ({ id, user_id: 'u', name, task_date, type: 'yes_no' as const, target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '', updated_at: '' });
 const note = (id: string, title: string, reminder_at: string) => ({ id, title, reminder_at }) as never;
 
 function range(carryover: ReturnType<typeof task>[]): CalendarRangeData {

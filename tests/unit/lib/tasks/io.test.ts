@@ -148,3 +148,15 @@ describe('txt/md export unchanged', () => {
     expect(serializeTaskList(tasks, 'md')).toBe('- [ ] A | 2\n- [ ] B');
   });
 });
+
+describe('serializeTaskList completion and csv round-trip', () => {
+  it('md writes [x] for done tasks and [ ] for open ones', () => {
+    expect(serializeTaskList([{ name: 'A', effort: null, completed: true }, { name: 'B', effort: 2 }], 'md')).toBe('- [x] A\n- [ ] B | 2');
+  });
+  it('csv keeps its header and round-trips', () => {
+    const items = [{ name: 'A, b', effort: 3, priority: 'high' as const, due_date: '2026-11-20', tags: ['x', 'y'] }];
+    const text = serializeTaskList(items, 'csv');
+    expect(text.split('\n')[0]).toBe('name,effort,priority,due_date,tags');
+    expect(parseTaskList(text, 'csv').items).toEqual(items);
+  });
+});

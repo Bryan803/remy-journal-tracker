@@ -8,7 +8,7 @@ vi.mock('@/actions/day-tasks', () => ({ createDayTask: vi.fn(), updateDayTask: v
 
 describe('DayTaskList', () => {
   it('creates a date-specific tracking task', async () => {
-    vi.mocked(createDayTask).mockResolvedValue({ data: { id: 'task-1', user_id: 'user-1', name: 'Pack lunch', task_date: '2026-08-02', type: 'track', target_value: 1, target_unit: 'times', current_value: 0, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' }, error: null } as never);
+    vi.mocked(createDayTask).mockResolvedValue({ data: { id: 'task-1', user_id: 'user-1', name: 'Pack lunch', task_date: '2026-08-02', type: 'track', target_value: 1, target_unit: 'times', current_value: 0, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '', updated_at: '' }, error: null } as never);
     render(<DayTaskList initialTasks={[]} date="2026-08-02" />);
     fireEvent.click(screen.getByText('Nothing extra planned for this day. Add a one-off yes/no, time, or tracking task.'));
     const dialog = screen.getByRole('dialog', { name: 'Add a day task' });
@@ -19,8 +19,8 @@ describe('DayTaskList', () => {
   });
 
   it('creates a clock-time task without a tracking target and records its time', async () => {
-    vi.mocked(createDayTask).mockResolvedValue({ data: { id: 'wake-1', user_id: 'user-1', name: 'Wake up', task_date: '2026-08-02', type: 'time', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' }, error: null } as never);
-    vi.mocked(completeDayTaskAtTime).mockResolvedValue({ data: { id: 'wake-1', user_id: 'user-1', name: 'Wake up', task_date: '2026-08-02', type: 'time', target_value: null, target_unit: null, current_value: null, completed_time: '06:30:00', submitted_at: '', completed_at: '', created_at: '', updated_at: '' }, error: null } as never);
+    vi.mocked(createDayTask).mockResolvedValue({ data: { id: 'wake-1', user_id: 'user-1', name: 'Wake up', task_date: '2026-08-02', type: 'time', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '', updated_at: '' }, error: null } as never);
+    vi.mocked(completeDayTaskAtTime).mockResolvedValue({ data: { id: 'wake-1', user_id: 'user-1', name: 'Wake up', task_date: '2026-08-02', type: 'time', target_value: null, target_unit: null, current_value: null, completed_time: '06:30:00', submitted_at: '', completed_at: '', source_task_id: null, created_at: '', updated_at: '' }, error: null } as never);
     render(<DayTaskList initialTasks={[]} date="2026-08-02" />);
     fireEvent.click(screen.getByText('Nothing extra planned for this day. Add a one-off yes/no, time, or tracking task.'));
     const dialog = screen.getByRole('dialog', { name: 'Add a day task' });
@@ -36,8 +36,8 @@ describe('DayTaskList', () => {
   });
 
   it('creates and completes a yes/no day task', async () => {
-    vi.mocked(createDayTask).mockResolvedValue({ data: { id: 'task-yes-no', user_id: 'user-1', name: 'Call Mum', task_date: '2026-08-02', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' }, error: null } as never);
-    vi.mocked(setDayTaskCompleted).mockResolvedValue({ data: { id: 'task-yes-no', user_id: 'user-1', name: 'Call Mum', task_date: '2026-08-02', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: '2026-08-02T08:00:00Z', completed_at: '2026-08-02T08:00:00Z', created_at: '', updated_at: '' }, error: null } as never);
+    vi.mocked(createDayTask).mockResolvedValue({ data: { id: 'task-yes-no', user_id: 'user-1', name: 'Call Mum', task_date: '2026-08-02', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '', updated_at: '' }, error: null } as never);
+    vi.mocked(setDayTaskCompleted).mockResolvedValue({ data: { id: 'task-yes-no', user_id: 'user-1', name: 'Call Mum', task_date: '2026-08-02', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: '2026-08-02T08:00:00Z', completed_at: '2026-08-02T08:00:00Z', source_task_id: null, created_at: '', updated_at: '' }, error: null } as never);
     render(<DayTaskList initialTasks={[]} date="2026-08-02" />);
     fireEvent.click(screen.getByText('Nothing extra planned for this day. Add a one-off yes/no, time, or tracking task.'));
     const dialog = screen.getByRole('dialog', { name: 'Add a day task' });
@@ -51,7 +51,7 @@ describe('DayTaskList', () => {
   });
 
   it('replaces task state when the selected date changes', async () => {
-    const first = { id: 'first', user_id: 'user-1', name: 'First day task', task_date: '2026-08-02', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' } as const;
+    const first = { id: 'first', user_id: 'user-1', name: 'First day task', task_date: '2026-08-02', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '', updated_at: '' } as const;
     const second = { ...first, id: 'second', name: 'Second day task', task_date: '2026-08-03' };
     const { rerender } = render(<DayTaskList key="2026-08-02" initialTasks={[first]} date="2026-08-02" />);
     expect(screen.getByText('First day task')).toBeInTheDocument();
@@ -61,7 +61,7 @@ describe('DayTaskList', () => {
   });
 
   it('keeps carryover tracking controls responsive and coalesces rapid taps', async () => {
-    const task: DayTask = { id: 'track-fast', user_id: 'user-1', name: 'Clear vent', task_date: '2026-08-01', type: 'track', target_value: 20, target_unit: 'times', current_value: 0, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' };
+    const task: DayTask = { id: 'track-fast', user_id: 'user-1', name: 'Clear vent', task_date: '2026-08-01', type: 'track', target_value: 20, target_unit: 'times', current_value: 0, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '', updated_at: '' };
     let resolveFirst!: (value: { data: typeof task; error: null }) => void;
     vi.mocked(updateDayTaskProgress)
       .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve as typeof resolveFirst; }) as never)
@@ -81,7 +81,7 @@ describe('DayTaskList', () => {
   });
 
   it('saves typed and stepped task progress', async () => {
-    const task: DayTask = { id: 'track-entry', user_id: 'user-1', name: 'Read pages', task_date: '2026-08-19', type: 'track', target_value: 20, target_unit: 'pages', current_value: 2, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' };
+    const task: DayTask = { id: 'track-entry', user_id: 'user-1', name: 'Read pages', task_date: '2026-08-19', type: 'track', target_value: 20, target_unit: 'pages', current_value: 2, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '', updated_at: '' };
     vi.mocked(updateDayTaskProgress).mockReset().mockImplementation(async (_id, _date, value) => ({ data: { ...task, current_value: value }, error: null } as never));
     render(<DayTaskList initialTasks={[task]} date="2026-08-19" />);
     const current = screen.getByRole('textbox', { name: 'Add to or subtract from Read pages progress; press Enter' });
@@ -93,7 +93,7 @@ describe('DayTaskList', () => {
   });
 
   it('restores failed typed task progress and retries the same value', async () => {
-    const task: DayTask = { id: 'track-retry', user_id: 'user-1', name: 'Read pages', task_date: '2026-08-19', type: 'track', target_value: 20, target_unit: 'pages', current_value: 2, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' };
+    const task: DayTask = { id: 'track-retry', user_id: 'user-1', name: 'Read pages', task_date: '2026-08-19', type: 'track', target_value: 20, target_unit: 'pages', current_value: 2, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '', updated_at: '' };
     vi.mocked(updateDayTaskProgress).mockReset().mockResolvedValueOnce({ data: null, error: new Error('Offline') } as never).mockResolvedValueOnce({ data: { ...task, current_value: 5 }, error: null } as never);
     render(<DayTaskList initialTasks={[task]} date="2026-08-19" />);
     const current = screen.getByRole('textbox', { name: 'Add to or subtract from Read pages progress; press Enter' });
@@ -106,7 +106,7 @@ describe('DayTaskList', () => {
   });
 
   it('keeps future dates planning-only while allowing definition edits with an immutable type', async () => {
-    const task: DayTask = { id: 'future', user_id: 'user', name: 'Pack bag', task_date: '2026-08-26', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' };
+    const task: DayTask = { id: 'future', user_id: 'user', name: 'Pack bag', task_date: '2026-08-26', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '', updated_at: '' };
     vi.mocked(updateDayTask).mockResolvedValue({ data: { ...task, name: 'Pack travel bag' }, error: null } as never);
     render(<DayTaskList initialTasks={[task]} date="2026-08-26" todayKey="2026-08-25" />);
     expect(screen.getByText(/future dates are for planning/i)).toBeVisible();
@@ -121,7 +121,7 @@ describe('DayTaskList', () => {
   });
 
   it('saves an optional note on the selected task entry', async () => {
-    const task: DayTask = { id: 'noted', user_id: 'user', name: 'Call Mum', task_date: '2026-08-02', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' };
+    const task: DayTask = { id: 'noted', user_id: 'user', name: 'Call Mum', task_date: '2026-08-02', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '', updated_at: '' };
     vi.mocked(updateDayTaskNote).mockResolvedValue({ data: { ...task, note: 'Discuss travel' }, error: null } as never);
     render(<DayTaskList initialTasks={[task]} date="2026-08-02" />);
     fireEvent.click(screen.getByRole('button', { name: /✎ Note/ }));
@@ -133,7 +133,7 @@ describe('DayTaskList', () => {
   it('auto-hides the status notice after 3 seconds', async () => {
     vi.useFakeTimers();
     try {
-      vi.mocked(createDayTask).mockResolvedValue({ data: { id: 'moved', user_id: 'user-1', name: 'Later task', task_date: '2026-08-05', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' }, error: null } as never);
+      vi.mocked(createDayTask).mockResolvedValue({ data: { id: 'moved', user_id: 'user-1', name: 'Later task', task_date: '2026-08-05', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '', updated_at: '' }, error: null } as never);
       render(<DayTaskList initialTasks={[]} date="2026-08-02" />);
       fireEvent.click(screen.getByText(/Nothing extra planned/));
       const dialog = screen.getByRole('dialog', { name: 'Add a day task' });
@@ -150,7 +150,7 @@ describe('DayTaskList', () => {
   });
 
   it('creates a past-dated task via the Yesterday chip and links to view it', async () => {
-    vi.mocked(createDayTask).mockResolvedValue({ data: { id: 'yday', user_id: 'user-1', name: 'Missed task', task_date: '2026-08-01', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' }, error: null } as never);
+    vi.mocked(createDayTask).mockResolvedValue({ data: { id: 'yday', user_id: 'user-1', name: 'Missed task', task_date: '2026-08-01', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '', updated_at: '' }, error: null } as never);
     render(<DayTaskList initialTasks={[]} date="2026-08-02" todayKey="2026-08-02" />);
     fireEvent.click(screen.getByText(/Nothing extra planned/));
     const dialog = screen.getByRole('dialog', { name: 'Add a day task' });
@@ -165,7 +165,7 @@ describe('DayTaskList', () => {
   });
 
   it('carryover Late badges subtract break days', () => {
-    const old = { id: 'old', user_id: 'user-1', name: 'Old chore', task_date: '2026-08-10', type: 'yes_no' as const, target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' };
+    const old = { id: 'old', user_id: 'user-1', name: 'Old chore', task_date: '2026-08-10', type: 'yes_no' as const, target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '', updated_at: '' };
     render(<DayTaskList initialTasks={[old]} date="2026-08-15" todayKey="2026-08-15" showAdd={false} lateAsOf="2026-08-15" breakDays={['2026-08-12', '2026-08-13']} />);
     expect(screen.getByText('Late 3d')).toBeInTheDocument();
   });

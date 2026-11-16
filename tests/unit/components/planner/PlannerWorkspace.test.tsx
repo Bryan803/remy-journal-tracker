@@ -29,7 +29,7 @@ vi.mock('@/lib/habits/completions', () => completions);
 const task = (id: string): DayTask => ({
   id, user_id: 'user', name: `Task ${id}`, task_date: '2026-08-24', type: 'yes_no',
   target_value: null, target_unit: null, current_value: null, completed_time: null,
-  submitted_at: null, completed_at: null, created_at: '', updated_at: '',
+  submitted_at: null, completed_at: null, source_task_id: null, created_at: '', updated_at: '',
 });
 const habit = (id: string): Habit => ({
   id, user_id: 'user', category_id: null, name: `Habit ${id}`, description: null, type: 'yes_no',

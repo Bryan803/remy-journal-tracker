@@ -1,15 +1,15 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TaskBacklog } from '@/components/tasks';
-import { createTask, importTasks, promoteTask, reorderTasks, suggestTasks, updateTask } from '@/actions/tasks';
+import { createTask, importTasks, reorderTasks, updateTask } from '@/actions/tasks';
 import type { Task } from '@/types/database';
 
-vi.mock('@/actions/tasks', () => ({ createTask: vi.fn(), updateTask: vi.fn(), deleteTask: vi.fn(), promoteTask: vi.fn(), reorderTasks: vi.fn(), suggestTasks: vi.fn(), importTasks: vi.fn() }));
+vi.mock('@/actions/tasks', () => ({ createTask: vi.fn(), updateTask: vi.fn(), deleteTask: vi.fn(), reorderTasks: vi.fn(), importTasks: vi.fn() }));
 
-const task = (id: string, name: string, rank: number): Task => ({ id, user_id: 'user', name, effort: null, rank, is_manually_ranked: false, due_date: null, tags: [], priority: 'normal', created_at: '2026-09-24T00:00:00Z', updated_at: '2026-09-24T00:00:00Z' });
+const task = (id: string, name: string, rank: number): Task => ({ id, user_id: 'user', name, effort: null, rank, is_manually_ranked: false, due_date: null, tags: [], priority: 'normal', note: null, completed_at: null, created_at: '2026-09-24T00:00:00Z', updated_at: '2026-09-24T00:00:00Z' });
 
 describe('TaskBacklog', () => {
-  it('phone header: History and the overflow menu share a row, Suggest order and Import share the next (no lone ⋯)', () => {
+  it('phone header: History and the overflow menu share a row, Import sits on the next (no lone ⋯)', () => {
     render(<TaskBacklog initialTasks={[]} todayKey="2026-09-24" />);
     const history = screen.getByRole('link', { name: 'History' });
     const actions = history.parentElement!;
@@ -17,55 +17,28 @@ describe('TaskBacklog', () => {
     expect(actions.className).toMatch(/(^|\s)sm:flex(\s|$)/);
     const orderOf = (element: Element) => element.className.toString().match(/(?:^|\s)order-(\d)/)?.[1];
     const menu = screen.getByRole('button', { name: 'Export backlog' }).parentElement!;
-    expect([history, menu, screen.getByRole('button', { name: 'Suggest order' }), screen.getByRole('button', { name: 'Import' })].map(orderOf)).toEqual(['1', '2', '3', '4']);
+    expect([history, menu, screen.getByRole('button', { name: 'Import' })].map(orderOf)).toEqual(['1', '2', '3']);
   });
 
   beforeEach(() => vi.clearAllMocks());
 
-  it('adds an undated task with an optional effort tag', async () => {
-    const created = { ...task('three', 'Wash car', 0), effort: 2 };
+  it('adds an undated task', async () => {
+    const created = task('three', 'Wash car', -1);
     vi.mocked(createTask).mockResolvedValue({ data: created, error: null } as never);
     render(<TaskBacklog initialTasks={[]} todayKey="2026-09-24" />);
     fireEvent.change(screen.getByLabelText('Task name'), { target: { value: 'Wash car' } });
-    fireEvent.click(screen.getByRole('combobox', { name: 'Effort (optional)' }));
-    fireEvent.click(screen.getByRole('option', { name: '2 / 5' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add task' }));
-    await waitFor(() => expect(createTask).toHaveBeenCalledWith({ name: 'Wash car', effort: 2 }));
+    await waitFor(() => expect(createTask).toHaveBeenCalledWith({ name: 'Wash car' }));
     expect(await screen.findByText('Wash car')).toBeVisible();
   });
 
-  it('persists keyboard-friendly manual ordering and promotes through the day-task contract', async () => {
+  it('persists keyboard-friendly manual ordering with only the open task ids', async () => {
     const first = task('one', 'First', 0); const second = task('two', 'Second', 1);
-    vi.mocked(reorderTasks).mockResolvedValue({ data: [{ ...second, rank: 0, is_manually_ranked: true }, { ...first, rank: 1 }], error: null } as never);
-    vi.mocked(promoteTask).mockResolvedValue({ data: { id: 'day-task' }, error: null } as never);
-    render(<TaskBacklog initialTasks={[first, second]} todayKey="2026-09-24" />);
+    const done = { ...task('three', 'Done', 2), completed_at: '2026-09-23T00:00:00Z' };
+    vi.mocked(reorderTasks).mockResolvedValue({ data: ['two', 'one'], error: null } as never);
+    render(<TaskBacklog initialTasks={[first, second, done]} todayKey="2026-09-24" />);
     fireEvent.click(screen.getByRole('button', { name: 'Move Second up' }));
-    await waitFor(() => expect(reorderTasks).toHaveBeenCalledWith(['two', 'one'], 'two'));
-    fireEvent.click(screen.getByRole('button', { name: 'Schedule Second' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add to day' }));
-    await waitFor(() => expect(promoteTask).toHaveBeenCalledWith('two', { taskDate: '2026-09-24', type: 'yes_no' }));
-    expect(screen.queryByText('Second')).not.toBeInTheDocument();
-  });
-
-  it('promotes a backlog task onto a past date via the Yesterday chip and links to view it', async () => {
-    const first = task('one', 'Old chore', 0);
-    vi.mocked(promoteTask).mockResolvedValue({ data: { id: 'day-task' }, error: null } as never);
-    render(<TaskBacklog initialTasks={[first]} todayKey="2026-09-24" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Schedule Old chore' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Yesterday' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add to day' }));
-    await waitFor(() => expect(promoteTask).toHaveBeenCalledWith('one', { taskDate: '2026-09-23', type: 'yes_no' }));
-    const status = await screen.findByRole('status');
-    expect(status).toHaveTextContent(/Added to/);
-    expect(screen.getByRole('link', { name: 'View' })).toHaveAttribute('href', '/?date=2026-09-23');
-  });
-
-  it('requests the server suggestion order', async () => {
-    const first = task('one', 'First', 0); const second = task('two', 'Second', 1);
-    vi.mocked(suggestTasks).mockResolvedValue({ data: [second, first], error: null } as never);
-    render(<TaskBacklog initialTasks={[first, second]} todayKey="2026-09-24" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Suggest order' }));
-    await waitFor(() => expect(suggestTasks).toHaveBeenCalled());
+    await waitFor(() => expect(reorderTasks).toHaveBeenCalledWith(['two', 'one']));
     expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Second');
   });
 
@@ -169,7 +142,7 @@ describe('TaskBacklog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit Alpha' }));
     fireEvent.change(within(screen.getByRole('article')).getByLabelText('Task name'), { target: { value: 'Alpha 2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(updateTask).toHaveBeenCalledWith('a', { name: 'Alpha 2', effort: 2, due_date: '2026-09-30', tags: ['work'], priority: 'high' }));
+    await waitFor(() => expect(updateTask).toHaveBeenCalledWith('a', { name: 'Alpha 2', due_date: '2026-09-30', tags: ['work'], priority: 'high' }));
   });
 
   it('past-due open task shows Late badge', () => {

@@ -47,7 +47,7 @@ describe('HomeDashboard', () => {
   });
 
   it('shows the highest-ranked backlog tasks with a link to the full view', () => {
-    render(<HomeDashboard userId="user" habits={[]} initialCompletions={[]} initialCalendarRange={range} hasJournalEntry={false} reminders={[]} dayTasks={[]} dateKey="2026-08-18" todayKey="2026-08-18" timeZone="Asia/Jakarta" backlogTasks={[{ id: 'task-1', user_id: 'user', name: 'Book dentist', effort: 2, rank: 0, is_manually_ranked: false, due_date: null, tags: [], priority: 'normal', created_at: '', updated_at: '' }]} />);
+    render(<HomeDashboard userId="user" habits={[]} initialCompletions={[]} initialCalendarRange={range} hasJournalEntry={false} reminders={[]} dayTasks={[]} dateKey="2026-08-18" todayKey="2026-08-18" timeZone="Asia/Jakarta" backlogTasks={[{ id: 'task-1', user_id: 'user', name: 'Book dentist', effort: 2, rank: 0, is_manually_ranked: false, due_date: null, tags: [], priority: 'normal', note: null, completed_at: null, created_at: '', updated_at: '' }]} />);
     expect(screen.getAllByText('Book dentist')[0]).toBeVisible();
     expect(screen.getAllByRole('link', { name: /Open tasks/ })[0]).toHaveAttribute('href', '/tasks');
   });
@@ -58,7 +58,7 @@ describe('HomeDashboard', () => {
   });
 
   it('collapses the one-day card to a single line when every task is complete', () => {
-    const completedTask = { id: 't1', user_id: 'user', name: 'Done task', task_date: '2026-08-18', type: 'yes_no' as const, target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: '2026-08-18T00:00:00Z', completed_at: '2026-08-18T00:00:00Z', created_at: '', updated_at: '' };
+    const completedTask = { id: 't1', user_id: 'user', name: 'Done task', task_date: '2026-08-18', type: 'yes_no' as const, target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: '2026-08-18T00:00:00Z', completed_at: '2026-08-18T00:00:00Z', source_task_id: null, created_at: '', updated_at: '' };
     render(<HomeDashboard userId="user" habits={[]} initialCompletions={[]} initialCalendarRange={range} hasJournalEntry={false} reminders={[]} dayTasks={[completedTask]} dateKey="2026-08-18" todayKey="2026-08-18" timeZone="Asia/Jakarta" />);
     const showButton = screen.getAllByRole('button', { name: /All 1 done · Show/ })[0];
     expect(showButton).toHaveAttribute('aria-expanded', 'false');
