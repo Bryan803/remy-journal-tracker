@@ -152,6 +152,7 @@ body {
     var(--background);
   font-family: var(--font-plus-jakarta-sans), system-ui, sans-serif;
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 h1 {
@@ -417,6 +418,21 @@ select,
   padding: 0.6rem 0.75rem;
   color: var(--foreground);
   font-size: 0.875rem;
+}
+
+/*
+ * iOS zooms the page when a field under 16px takes focus. On phone layouts (below lg) every text field
+ * gets 16px. Unlayered on purpose: it must beat Tailwind's layered text-* utilities on fields. The two
+ * classes are listed (and this sits after them) because `.field-input` alone outranks `textarea`.
+ */
+@media (max-width: 1023px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  textarea,
+  select,
+  .field-input,
+  .planner-input {
+    font-size: 16px;
+  }
 }
 
 .field-input::placeholder {

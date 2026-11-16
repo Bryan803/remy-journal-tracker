@@ -1,16 +1,14 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { deleteNote, saveNote } from '@/actions/notes';
-import { Button, ConfirmModal } from '@/components/ui';
+import { Button, ConfirmModal, Sheet } from '@/components/ui';
 import { NOTE_BODY_MAX, NOTE_TITLE_MAX } from '@/lib/notes/validation';
 import { quickReminderTimes, reminderInstant } from '@/lib/notes/display';
 import { addCalendarDays } from '@/lib/calendar-date';
 import { localPartsFromTimestamp } from '@/lib/planner/time';
-import { lockScroll } from '@/lib/ui/scroll-lock';
 import type { Note, NoteType } from '@/types/database';
-import { BellIcon, CloseIcon, LockIcon, PinIcon } from './icons';
+import { BellIcon, LockIcon, PinIcon } from './icons';
 
 export interface SheetDraft {
   /** Present when editing an existing note or reminder. */
@@ -44,8 +42,8 @@ const fieldClass =
   'w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]';
 
 /**
- * The one add/edit form for notes and reminders. A bottom sheet on phones, a right-hand drawer from lg.
- * Dialog semantics follow Modal (Escape, scrim click, scroll lock) plus a focus trap and focus return.
+ * The one add/edit form for notes and reminders, in the shared Sheet (bottom sheet on phones, right-hand
+ * drawer from lg). The actions sit in the sheet footer so they stay reachable above the keyboard.
  */
 export function NoteSheet({
   draft,
@@ -81,9 +79,8 @@ export function NoteSheet({
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const panelRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
-  const headingId = useId();
+  const formId = useId();
   const privateHintId = useId();
 
   const typeRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -93,18 +90,14 @@ export function NoteSheet({
   const heading = draft.origin === 'remind' ? 'Remind me' : `${isEdit ? 'Edit' : 'New'} ${noun}`;
   const originalType = draft.originalType ?? draft.type;
 
-  const closeRef = useRef(onClose);
-  const fallbackRef = useRef(fallbackFocus);
-  // Set synchronously when the confirm opens/closes: its focus move happens before effects could sync it.
-  const confirmOpenRef = useRef(false);
+  // Sheet takes its close-time focus fallback as a ref; ours is a lookup, resolved only when read.
+  const fallbackFn = useRef(fallbackFocus);
   useEffect(() => {
-    closeRef.current = onClose;
-    fallbackRef.current = fallbackFocus;
+    fallbackFn.current = fallbackFocus;
   });
-  const setConfirm = (open: boolean) => {
-    confirmOpenRef.current = open;
-    setConfirmDelete(open);
-  };
+  const [fallbackTarget] = useState(() => ({
+    get current() { return fallbackFn.current?.() ?? null; },
+  }));
 
   // Radio-group keyboard pattern (as TaskFieldsEditor's priority): arrows move selection and focus.
   const onTypeKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -115,47 +108,6 @@ export function NoteSheet({
     setType(TYPES[next]);
     typeRefs.current[next]?.focus();
   };
-
-  // Escape, scroll lock, focus trap, and focus return to whatever opened the sheet.
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    titleRef.current?.focus();
-    const unlockScroll = lockScroll();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (confirmOpenRef.current) return; // The confirm dialog owns the keyboard while open.
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        closeRef.current();
-        return;
-      }
-      if (event.key !== 'Tab' || !panelRef.current) return;
-      const focusable = Array.from(panelRef.current.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ));
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-    };
-    // Guard focus too: a scrim click or programmatic focus must not let keyboard focus wander behind the sheet.
-    const onFocusIn = (event: FocusEvent) => {
-      if (confirmOpenRef.current || !panelRef.current) return;
-      const target = event.target as HTMLElement | null;
-      if (!target || panelRef.current.contains(target)) return;
-      if (target.closest('[role="dialog"]')) return; // Another dialog layered above owns focus.
-      titleRef.current?.focus();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('focusin', onFocusIn);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('focusin', onFocusIn);
-      unlockScroll();
-      const target = opener && opener !== document.body && document.contains(opener) ? opener : fallbackRef.current?.();
-      target?.focus();
-    };
-  }, []);
 
   const reminderAt = (): string | null => {
     if (type !== 'reminder') return null;
@@ -184,7 +136,7 @@ export function NoteSheet({
     setDeleting(true);
     const result = await deleteNote(draft.id);
     setDeleting(false);
-    setConfirm(false);
+    setConfirmDelete(false);
     if (result.error) {
       setError("Couldn't delete. Please try again.");
       return;
@@ -192,30 +144,39 @@ export function NoteSheet({
     onDeleted({ id: draft.id, type: originalType });
   };
 
-  if (typeof document === 'undefined') return null;
-
-  return createPortal(
+  return (
     <>
-      <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px]" aria-hidden="true" onClick={() => !confirmDelete && onClose()} />
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={headingId}
-        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] flex-col overflow-y-auto overscroll-contain rounded-t-3xl border-t border-[var(--border)] bg-[var(--card)] px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-2 shadow-[0_-12px_40px_rgb(0_0_0_/_0.18)] animate-rise-in lg:inset-y-0 lg:left-auto lg:right-0 lg:max-h-none lg:w-[28rem] lg:rounded-none lg:rounded-l-3xl lg:border-l lg:border-t-0 lg:px-6 lg:pb-6 lg:pt-6"
+      <Sheet
+        title={heading}
+        onClose={onClose}
+        initialFocusRef={titleRef}
+        fallbackFocus={fallbackTarget}
+        // The delete confirm layered above owns Escape and outside clicks while it is open.
+        dismissible={!confirmDelete}
+        footer={
+          <div className="grid gap-2">
+            {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
+            <div className="flex items-center gap-2">
+              {isEdit && (
+                <Button type="button" variant="secondary" className="text-[var(--danger)]" onClick={() => setConfirmDelete(true)}>
+                  Delete
+                </Button>
+              )}
+              <Button type="submit" form={formId} className="flex-1" isLoading={saving} disabled={!canSave}>
+                Save
+              </Button>
+            </div>
+            {!title.trim() && (
+              <p id={titleHintId} className="text-sm text-[var(--secondary-foreground)]">Add a title to save.</p>
+            )}
+          </div>
+        }
       >
-        <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-[var(--border)] lg:hidden" aria-hidden="true" />
         <form
+          id={formId}
           className="grid gap-4"
           onSubmit={(event) => { event.preventDefault(); void submit(); }}
         >
-          <div className="flex items-center justify-between gap-3">
-            <h2 id={headingId} className="text-base font-semibold">{heading}</h2>
-            <button type="button" onClick={onClose} aria-label="Close" className="-mr-2 grid h-11 w-11 place-items-center rounded-xl text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">
-              <CloseIcon className="h-5 w-5" />
-            </button>
-          </div>
-
           <div role="radiogroup" aria-label="Type" className="grid grid-cols-2 gap-1 rounded-2xl bg-[var(--secondary)] p-1">
             {TYPES.map((value, index) => (
               <button
@@ -301,35 +262,18 @@ export function NoteSheet({
               </p>
             )}
           </div>
-
-          {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
-
-          <div className="flex items-center gap-2 pt-1">
-            {isEdit && (
-              <Button type="button" variant="secondary" className="text-[var(--danger)]" onClick={() => setConfirm(true)}>
-                Delete
-              </Button>
-            )}
-            <Button type="submit" className="flex-1" isLoading={saving} disabled={!canSave}>
-              Save
-            </Button>
-          </div>
-          {!title.trim() && (
-            <p id={titleHintId} className="-mt-2 text-sm text-[var(--secondary-foreground)]">Add a title to save.</p>
-          )}
         </form>
-      </div>
+      </Sheet>
       <ConfirmModal
         open={confirmDelete}
         title={`Delete this ${originalType === 'reminder' ? 'reminder' : 'note'}?`}
         pending={deleting}
         onConfirm={() => { void remove(); }}
-        onClose={() => setConfirm(false)}
+        onClose={() => setConfirmDelete(false)}
       >
         “{draft.title}” will be removed for good.
       </ConfirmModal>
-    </>,
-    document.body,
+    </>
   );
 }
 

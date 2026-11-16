@@ -618,8 +618,9 @@ export function HabitForm({
         </section>
       )}
 
-      {/* Sticky footer on phone so Create/Save is always reachable; inline on desktop (plan rule 6). */}
-      <div className="sticky bottom-0 -mx-4 flex gap-3 border-t border-[var(--border)] bg-[color:color-mix(in_srgb,var(--background)_92%,transparent)] px-4 py-3 backdrop-blur-sm sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0 sm:py-0 sm:backdrop-blur-none">
+      {/* Sticky footer on phone so Create/Save is always reachable; inline on desktop (plan rule 6).
+          It sticks just above the fixed BottomNav (h-16 plus the home-indicator inset), not behind it. */}
+      <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] -mx-4 flex gap-3 border-t border-[var(--border)] bg-[color:color-mix(in_srgb,var(--background)_92%,transparent)] px-4 py-3 backdrop-blur-sm sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0 sm:py-0 sm:backdrop-blur-none">
         {onCancel && (
           <Button type="button" variant="secondary" onClick={onCancel} fullWidth>
             Cancel

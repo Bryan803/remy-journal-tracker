@@ -39,6 +39,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
+  viewportFit: 'cover',
   // Pre-hydration fallback for the browser chrome, keyed to the OS scheme. Once the client knows the
   // exact next-themes value, <ThemeColorMeta> overrides this with the precise theme colour (including
   // peach blossom, which a media query can't distinguish from dark).
@@ -55,10 +56,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning data-scroll-behavior="smooth">
-      <head>
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-      </head>
-      <body className={`${plusJakartaSans.variable} ${fraunces.variable} min-h-screen antialiased`}>
+      <body className={`${plusJakartaSans.variable} ${fraunces.variable} min-h-dvh antialiased`}>
         <ThemeProvider>
           <ThemeColorMeta />
           <ToastProvider>

@@ -97,7 +97,7 @@ export function TaskBacklog({ initialTasks, todayKey, breakDays }: { initialTask
       </div>
 
       <form onSubmit={add} className="mt-6 grid gap-3 rounded-2xl bg-[var(--secondary)] p-3 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-end">
-        <label className="text-sm font-medium">Task name<input autoFocus value={name} maxLength={200} onChange={(event) => setName(event.target.value)} className="mt-1.5 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]" /></label>
+        <label className="text-sm font-medium">Task name<input value={name} maxLength={200} onChange={(event) => setName(event.target.value)} className="mt-1.5 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]" /></label>
         <label className="text-sm font-medium">Effort (optional)<Select value={effort} onChange={(event) => setEffort(event.target.value)} className="mt-1.5 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"><option value="">Not set</option>{[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>{value} / 5</option>)}</Select></label>
         <Button type="submit" disabled={!name.trim()} isLoading={pending}>Add task</Button>
       </form>
