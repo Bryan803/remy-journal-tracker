@@ -53,7 +53,9 @@ describe('calendar URL state and navigation', () => {
   it('uses view-specific visible ranges and navigation units', () => {
     expect(getCalendarVisibleRange('2026-08-19', 'month')).toEqual({ startDateKey: '2026-07-27', endDateKey: '2026-09-06' });
     expect(getCalendarVisibleRange('2026-08-19', 'week')).toEqual({ startDateKey: '2026-08-17', endDateKey: '2026-08-23' });
-    expect(getCalendarVisibleRange('2026-08-19', 'day')).toEqual({ startDateKey: '2026-08-19', endDateKey: '2026-08-19' });
+    // Day view loads its whole Monday week so weekly targets see the week's other break days and completions.
+    expect(getCalendarVisibleRange('2026-08-19', 'day')).toEqual({ startDateKey: '2026-08-17', endDateKey: '2026-08-23' });
+    expect(getCalendarVisibleRange('2026-08-23', 'day')).toEqual({ startDateKey: '2026-08-17', endDateKey: '2026-08-23' });
     expect(stepCalendarDate('2026-01-31', 'month', 1)).toBe('2026-02-28');
     expect(stepCalendarDate('2026-08-19', 'week', -1)).toBe('2026-08-12');
     expect(stepCalendarDate('2026-08-19', 'day', 1)).toBe('2026-08-20');

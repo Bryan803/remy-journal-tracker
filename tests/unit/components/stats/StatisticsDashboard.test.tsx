@@ -38,6 +38,25 @@ describe('StatisticsDashboard habit entry log', () => {
     expect(within(log!).getByText('Steady pace')).toBeVisible();
   });
 
+  it('puts the entry list in a focusable, labelled, height-capped scroll region', () => {
+    render(<StatisticsDashboard model={model} habits={[habit]} categories={[]} privacyLocked={false} habitEntryLog={{ habit, entries: [entry], timeZone: 'UTC' }} todayDateKey="2026-09-24" failureThreshold={65} />);
+
+    const section = screen.getByRole('heading', { name: 'Walk entry log' }).closest('section')!;
+    const region = within(section).getByRole('region', { name: 'Walk entries' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region).toHaveClass('max-h-[28rem]', 'overflow-y-auto', 'overscroll-contain');
+    expect(within(region).getByRole('list')).toBeInTheDocument();
+    expect(within(region).queryByRole('heading')).toBeNull();
+  });
+
+  it('has no scroll region when there are no entries', () => {
+    render(<StatisticsDashboard model={model} habits={[habit]} categories={[]} privacyLocked={false} habitEntryLog={{ habit, entries: [], timeZone: 'UTC' }} todayDateKey="2026-09-24" failureThreshold={65} />);
+
+    const section = screen.getByRole('heading', { name: 'Walk entry log' }).closest('section')!;
+    expect(within(section).queryByRole('region')).toBeNull();
+    expect(within(section).getByText('No entries yet.')).toBeVisible();
+  });
+
   it('shows linked habit results, streaks, callouts, rolling averages, and matching calendar tones', () => {
     const otherHabit = { ...habit, id: 'habit-2', name: 'Read' };
     const result = buildStatisticsAnalyticsModel({

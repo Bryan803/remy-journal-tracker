@@ -20,7 +20,7 @@ export function parseCalendarUrlState(viewValue: string | null | undefined, date
   }
 }
 
-/** Exact Monday-to-Sunday grid range rendered by the month view. */
+/** Range to load for a view: the month grid, the Monday-to-Sunday week, or (day view) the day's whole week. */
 export function getCalendarVisibleRange(dateKey: string, view: CalendarView): { startDateKey: string; endDateKey: string } {
   assertDateKey(dateKey);
   if (view === 'month') {
@@ -33,7 +33,9 @@ export function getCalendarVisibleRange(dateKey: string, view: CalendarView): { 
     const startDateKey = startOfCalendarWeek(dateKey);
     return { startDateKey, endDateKey: addCalendarDays(startDateKey, 6) };
   }
-  return { startDateKey: dateKey, endDateKey: dateKey };
+  // Day view loads its whole Monday week: weekly targets need the week's other break days and completions.
+  const startDateKey = startOfCalendarWeek(dateKey);
+  return { startDateKey, endDateKey: addCalendarDays(startDateKey, 6) };
 }
 
 export function getCalendarDays(dateKey: string, view: CalendarView): string[] {

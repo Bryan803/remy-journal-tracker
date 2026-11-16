@@ -2,7 +2,10 @@
 
 import { revalidatePath } from 'next/cache';
 import { addCalendarDays, dateKeyFromDate } from '@/lib/calendar-date';
-import { overlapsExisting, validateBreakInput, type BreakInput, type ValidBreak } from '@/lib/breaks';
+import {
+  overlapsExisting, planMarkDay, planUnmarkDay, validateBreakDay, validateBreakInput,
+  type BreakDayOp, type BreakDayPlan, type BreakInput, type BreakRecord, type ValidBreak,
+} from '@/lib/breaks';
 import { createClient } from '@/lib/supabase/server';
 import type { UserBreak } from '@/types/database';
 
@@ -29,7 +32,8 @@ async function ownedBreaks(supabase: any, userId: string): Promise<UserBreak[]> 
 /** Only the owner's breaks that overlap `range` (other than `ignoreId`). */
 async function overlappingBreaks(supabase: any, userId: string, range: ValidBreak, ignoreId?: string): Promise<UserBreak[]> {
   let query = supabase.from('user_breaks').select('*').eq('user_id', userId)
-    .lte('start_date', range.end_date).gte('end_date', range.start_date);
+    .lte('start_date', range.end_date).gte('end_date', range.start_date)
+    .order('start_date').order('id');
   if (ignoreId) query = query.neq('id', ignoreId);
   const { data, error } = await query;
   if (error) throw new Error(error.message);
@@ -105,4 +109,66 @@ export async function endBreakToday(id: string): Promise<Result<UserBreak | null
     revalidateBreakPages();
     return { data: result.data as UserBreak, error: null };
   } catch (e) { return { data: null, error: e as Error }; }
+}
+
+export interface BreakDayResult {
+  /** False when the day was already in the requested state (no writes). */
+  changed: boolean;
+  /** Human summary for the UI, e.g. "Break now Nov 14 – Nov 15 and Nov 17". */
+  summary: string;
+}
+
+async function applyBreakDayOp(supabase: any, userId: string, op: BreakDayOp): Promise<void> {
+  if (op.type === 'delete') {
+    const result = await supabase.from('user_breaks').delete().eq('id', op.id).eq('user_id', userId);
+    if (result.error) throw new Error(result.error.message);
+    return;
+  }
+  const valid = validateBreakInput({ startDate: op.values.start_date, endDate: op.values.end_date, label: op.values.label });
+  const ownId = op.type === 'update' ? op.id : undefined;
+  if (op.checkOverlap) {
+    const ignored = op.type === 'update' ? op.ignoreIds : [];
+    const others = (await overlappingBreaks(supabase, userId, valid, ownId)).filter((item) => !ignored.includes(item.id));
+    if (overlapsExisting(valid, others, ownId)) throw new Error(overlapMessage);
+  }
+  const result = op.type === 'update'
+    ? await supabase.from('user_breaks').update(valid).eq('id', op.id).eq('user_id', userId)
+    : await supabase.from('user_breaks').insert({ ...valid, user_id: userId });
+  if (result.error) throw new Error(result.error.message);
+}
+
+/** Loads the owner's breaks around the day, plans the writes and applies them in order (no transaction). */
+async function changeBreakDay(dateKey: string, planDay: (breaks: BreakRecord[], day: string) => BreakDayPlan): Promise<Result<BreakDayResult>> {
+  const { supabase, userId, error } = await currentUser();
+  if (error || !userId) return { data: null, error: new Error('Unauthorized') };
+  let day: string;
+  try { day = validateBreakDay(dateKey); } catch (e) { return { data: null, error: e as Error }; }
+  let applied = 0;
+  try {
+    const around = await overlappingBreaks(supabase, userId, { start_date: addCalendarDays(day, -1), end_date: addCalendarDays(day, 1), label: null });
+    const plan = planDay(around, day);
+    for (const op of plan.ops) {
+      await applyBreakDayOp(supabase, userId, op);
+      applied += 1;
+    }
+    return { data: { changed: plan.changed, summary: plan.summary }, error: null };
+  } catch (e) {
+    const message = (e as Error).message;
+    return { data: null, error: applied > 0 ? new Error(`Only part of the change was saved (${message}). Check your breaks in Settings.`) : (e as Error) };
+  } finally {
+    if (applied > 0) {
+      revalidateBreakPages();
+      revalidatePath(`/day/${day}`);
+    }
+  }
+}
+
+/** Puts one day on break: extends or merges adjacent breaks, else creates a 1-day break. Idempotent. */
+export async function markBreakDay(dateKey: string): Promise<Result<BreakDayResult>> {
+  return changeBreakDay(dateKey, planMarkDay);
+}
+
+/** Takes one day off break: deletes, trims or splits the covering break. Idempotent. */
+export async function unmarkBreakDay(dateKey: string): Promise<Result<BreakDayResult>> {
+  return changeBreakDay(dateKey, planUnmarkDay);
 }
