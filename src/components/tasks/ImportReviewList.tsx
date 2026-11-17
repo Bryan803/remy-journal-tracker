@@ -6,7 +6,7 @@ import { Button } from '@/components/ui';
 export interface ReviewItem { key: number; value: TaskFieldsValue }
 export type DuplicateKind = 'existing' | 'paste' | null;
 
-/** Flag each card: already in the backlog, or a repeat of an earlier card (case-insensitive on the trimmed name). */
+/** Flag each card: already in Tasks, or a repeat of an earlier card (case-insensitive on the trimmed name). */
 export function findDuplicates(items: readonly ReviewItem[], existingNames: readonly string[]): DuplicateKind[] {
   const existing = new Set(existingNames.map((name) => name.trim().toLowerCase()));
   const seen = new Set<string>();
@@ -31,7 +31,7 @@ export function ImportReviewList({ items, duplicates, onChange, onRemove }: { it
         <legend className="sr-only">Import task {index + 1}</legend>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-semibold text-[var(--muted-foreground)]" aria-hidden="true">{index + 1}</span>
-          {duplicate && <span className="rounded-full border border-[color-mix(in_srgb,var(--warning)_30%,transparent)] bg-[var(--warning-soft)] px-2 py-0.5 text-xs font-semibold text-[color-mix(in_srgb,var(--warning)_80%,var(--foreground))]">{duplicate === 'existing' ? 'Already in backlog' : 'Duplicate'}</span>}
+          {duplicate && <span className="rounded-full border border-[color-mix(in_srgb,var(--warning)_30%,transparent)] bg-[var(--warning-soft)] px-2 py-0.5 text-xs font-semibold text-[color-mix(in_srgb,var(--warning)_80%,var(--foreground))]">{duplicate === 'existing' ? 'Already in Tasks' : 'Duplicate'}</span>}
           <Button type="button" variant="ghost" size="sm" aria-label={`Remove task ${index + 1}${name ? `: ${name}` : ''}`} onClick={() => onRemove(item.key)}>Remove</Button>
         </div>
         <TaskFieldsEditor idPrefix={`import-${item.key}`} value={item.value} onChange={(value) => onChange(item.key, value)} />

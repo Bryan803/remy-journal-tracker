@@ -47,16 +47,15 @@ test.describe('Authenticated journeys', () => {
     });
     await performServerAction(page, () => increaseCount.click());
     await page.reload();
+    // The field is an add/subtract box that clears after Enter; the saved total shows in the label.
     const countInput = countCard.getByRole('textbox', {
       name: `${countName} count`,
     });
-    await expect(countInput).toHaveValue('1');
-    await countInput.fill('2');
+    await expect(countCard).toContainText('1 / 2 cups');
+    await countInput.fill('1');
     await performServerAction(page, () => countInput.press('Enter'));
     await page.reload();
-    await expect(page.getByRole('textbox', {
-      name: `${countName} count`,
-    })).toHaveValue('2');
+    await expect(page.locator('[data-testid^="habit-count-"]')).toContainText('2 / 2 cups');
 
     const timedName = `${prefix} timed`;
     await createHabit(page, timedName, 'Timed', { target: '1' });
@@ -155,12 +154,11 @@ test.describe('Authenticated journeys', () => {
     await expect(taskCard).not.toHaveAttribute('aria-busy', 'true');
 
     await page.goto(`/?view=day&date=${today}`);
-    taskCard = page.getByText(taskName, { exact: true }).locator('xpath=ancestor::article');
+    // Home renders the day list in a stacked and an xl layout; only one is displayed.
+    taskCard = page.locator('article:visible').filter({ has: page.getByText(taskName, { exact: true }) });
     await expect(taskCard).toContainText('1 / 2 steps');
     await performServerAction(page, () => taskCard.getByRole('button', { name: `Increase ${taskName} progress` }).click());
-    await expect(taskCard).toContainText('2 / 2 steps');
-    await expect(taskCard).not.toHaveAttribute('aria-busy', 'true');
-
+    // Completing the last task folds Home's day list away, so the card may disappear; the action response is awaited above.
     await page.goto(`/day/${today}`);
     taskCard = page.getByText(taskName, { exact: true }).locator('xpath=ancestor::article');
     await expect(taskCard).toContainText('2 / 2 steps');
@@ -244,6 +242,8 @@ test.describe('Authenticated journeys', () => {
       0
     );
     await page.getByRole('link', { name: 'Edit Entry' }).click();
+    // Attachments sit inside the collapsed "Entry details" disclosure on the edit page.
+    await page.locator('summary', { hasText: 'Entry details' }).click();
     await page.getByRole('button', { name: 'Delete attachment' }).click();
     await expect(attachment).toHaveCount(0);
   });

@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { assertDateKey, assertResultDateEditable } from '@/lib/calendar-date';
 import { applyDayTaskStateAsOf } from '@/lib/day-tasks/state';
-import { profileTodayKey, validateDayTaskDefinition } from '@/lib/day-tasks/validation';
+import { dayTaskNameFrom, profileTodayKey, validateDayTaskDefinition } from '@/lib/day-tasks/validation';
 import type { DayTask, DayTaskState, DayTaskType } from '@/types/database';
 import { normalizeEntryNote } from '@/lib/entry-notes';
 
@@ -122,7 +122,21 @@ export async function updateDayTask(taskId: string, input: UpdateDayTaskInput) {
     target_value: task.type === 'track' ? validated.targetValue : null,
     target_unit: task.type === 'track' ? validated.targetUnit : null,
   }).eq('id', taskId).eq('user_id', userId).select().single();
-  return refreshDayTasks({ data: result.data as DayTask | null, error: result.error });
+  if (result.error || !task.source_task_id || validated.name === task.name) {
+    return refreshDayTasks({ data: result.data as DayTask | null, error: result.error });
+  }
+  // A rename also renames the linked list task (the reverse of updateTask's sync). The day name is the list
+  // name shortened to fit, so a day name equal to that shortening (rescheduleTask, a no-op save) is not a
+  // rename and must never truncate the full list name. The day rename stands either way.
+  revalidatePath('/tasks');
+  const renamed = { data: result.data as DayTask, error: null };
+  const notSynced = { data: result.data as DayTask, error: new Error('Renamed on this day, but not in your Tasks list. Try again.') };
+  const listTask = await (supabase as any).from('tasks').select('name').eq('id', task.source_task_id).eq('user_id', userId).maybeSingle();
+  if (listTask.error) return notSynced;
+  const listName = (listTask.data as { name: string } | null)?.name;
+  if (listName === undefined || validated.name === dayTaskNameFrom(listName)) return renamed;
+  const synced = await (supabase as any).from('tasks').update({ name: validated.name }).eq('id', task.source_task_id).eq('user_id', userId);
+  return synced.error ? notSynced : renamed;
 }
 
 export async function updateDayTaskProgress(taskId: string, dateKey: string, value: number) {

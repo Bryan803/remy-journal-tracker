@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getListTaskStatus, parseQuickAddLines, splitListTasks, type ListTask } from '@/lib/tasks/list';
+import { getListTaskStatus, parseQuickAddLines, splitListTasks, takeQuickAddLines, type ListTask } from '@/lib/tasks/list';
 import type { DayTask } from '@/types/database';
 
 const TZ = 'Asia/Jakarta';
@@ -80,5 +80,25 @@ describe('parseQuickAddLines', () => {
   it('caps length and count', () => {
     expect(parseQuickAddLines('a'.repeat(300))[0]).toHaveLength(200);
     expect(parseQuickAddLines(Array.from({ length: 600 }, (_, i) => `t${i}`).join('\n'))).toHaveLength(500);
+  });
+});
+
+describe('takeQuickAddLines', () => {
+  it('takes every cleaned line when within the limits and leaves nothing behind', () => {
+    expect(takeQuickAddLines('- a\n\n2. b')).toEqual({ names: ['a', 'b'], taken: '- a\n\n2. b', rest: '', tooLong: false });
+  });
+  it('takes the first 500 names and keeps the remaining lines as they were typed', () => {
+    const lines = Array.from({ length: 503 }, (_, i) => `- t${i}`);
+    const result = takeQuickAddLines(lines.join('\n'));
+    expect(result.names).toHaveLength(500);
+    expect(result.names[499]).toBe('t499');
+    expect(result.taken).toBe(lines.slice(0, 500).join('\n'));
+    expect(result.rest).toBe(lines.slice(500).join('\n'));
+  });
+  it('never cuts a long name; it flags it instead', () => {
+    const result = takeQuickAddLines(`ok\n${'a'.repeat(201)}`);
+    expect(result.tooLong).toBe(true);
+    expect(result.names[1]).toHaveLength(201);
+    expect(takeQuickAddLines(` ${'a'.repeat(200)} `).tooLong).toBe(false);
   });
 });

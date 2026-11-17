@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { assertDateKey } from '@/lib/calendar-date';
 import { cleanName, cleanNote, MAX_BATCH_TASKS, normalizeTags, TASK_PRIORITIES, type TaskPriority } from '@/lib/tasks/fields';
-import { profileTodayKey, validateDayTaskSchedule } from '@/lib/day-tasks/validation';
+import { dayTaskNameFrom, profileTodayKey, validateDayTaskSchedule } from '@/lib/day-tasks/validation';
 import { deleteDayTask, updateDayTask, type CreateDayTaskInput } from '@/actions/day-tasks';
 import type { DayTask, Task } from '@/types/database';
 
@@ -86,8 +86,15 @@ export async function updateTask(taskId: string, input: Partial<TaskInput>) {
   const { supabase, userId, error: authError } = await authenticatedClient();
   if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
   const result = await (supabase as any).from('tasks').update(values).eq('id', taskId).eq('user_id', userId).select().single();
-  if (!result.error) refreshTasks();
-  return { data: result.data as Task | null, error: result.error };
+  if (result.error) return { data: null, error: result.error };
+  refreshTasks();
+  // A rename also renames the linked day task, if any (no row matches when it is not scheduled). The list
+  // rename stands either way; a failed day rename is returned as the error so the caller can retry it.
+  if (values.name !== undefined) {
+    const synced = await (supabase as any).from('day_tasks').update({ name: dayTaskNameFrom(values.name) }).eq('source_task_id', taskId).eq('user_id', userId);
+    if (synced.error) return { data: result.data as Task, error: new Error('Renamed in your list, but not on its day. Try again.') };
+  }
+  return { data: result.data as Task, error: null };
 }
 
 export async function deleteTask(taskId: string) {
@@ -141,7 +148,16 @@ export async function scheduleTask(taskId: string, input: Omit<CreateDayTaskInpu
   });
   if (result.error) return { data: null, error: result.error };
   refreshTasks();
-  return { data: result.data as DayTask, error: null };
+  let dayTask = result.data as DayTask;
+  // The RPC copies the full list name; a day task name must fit TASK_NAME_MAX. The day task is already
+  // scheduled, so a failed shortening is not reported as a failed schedule: rename and "Change day"
+  // shorten it again.
+  const name = dayTaskNameFrom(dayTask.name);
+  if (name !== dayTask.name) {
+    const renamed = await (supabase as any).from('day_tasks').update({ name }).eq('id', dayTask.id).eq('user_id', userId).select().single();
+    if (!renamed.error && renamed.data) dayTask = renamed.data as DayTask;
+  }
+  return { data: dayTask, error: null };
 }
 
 async function linkedDayTask(supabase: unknown, userId: string, taskId: string) {
@@ -163,7 +179,7 @@ export async function rescheduleTask(taskId: string, dateKey: string) {
   if (completed.error) return { data: null, error: completed.error };
   if (completed.data) return { data: null, error: new Error('This task is done. Un-tick it before moving it.') };
   const result = await updateDayTask(dayTask.id, {
-    name: dayTask.name,
+    name: dayTaskNameFrom(dayTask.name),
     taskDate: dateKey,
     targetValue: dayTask.target_value ?? undefined,
     targetUnit: dayTask.target_unit ?? undefined,

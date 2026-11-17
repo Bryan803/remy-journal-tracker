@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { revalidatePath } from 'next/cache';
-import { rescheduleTask, scheduleTask, setTaskCompleted, unscheduleTask } from '@/actions/tasks';
+import { rescheduleTask, scheduleTask, setTaskCompleted, unscheduleTask, updateTask } from '@/actions/tasks';
 
 const from = vi.fn();
 const rpc = vi.fn();
@@ -25,6 +25,9 @@ function mockTables(results: Record<string, Result[]>) {
   });
   return calls;
 }
+
+const LONG_NAME = `${'Plan the quarterly review with the whole team'} and book a room for it, then send the agenda out early`;
+const SHORT_NAME = `${LONG_NAME.slice(0, 79).trimEnd()}…`;
 
 const linkedDayTask = { id: 'day-1', user_id: 'user-1', name: 'Write report', task_date: '2026-11-18', type: 'yes_no', target_value: null, target_unit: null, source_task_id: 'task-1' };
 
@@ -114,6 +117,26 @@ describe('scheduleTask', () => {
     expect(rpc).toHaveBeenCalledWith('schedule_list_task', expect.objectContaining({ p_type: 'track', p_target_value: 2.35, p_target_unit: 'times' }));
   });
 
+  it('shortens a list-task name over 80 characters on the day copy', async () => {
+    rpc.mockResolvedValue({ data: { ...linkedDayTask, name: LONG_NAME }, error: null });
+    const calls = mockTables({ day_tasks: [{ data: { ...linkedDayTask, name: SHORT_NAME }, error: null }] });
+
+    const result = await scheduleTask('task-1', { taskDate: '2026-11-18', type: 'yes_no' });
+
+    expect(result.error).toBeNull();
+    expect(result.data).toMatchObject({ id: 'day-1', name: SHORT_NAME });
+    expect(SHORT_NAME.length).toBeLessThanOrEqual(80);
+    expect(calls).toContainEqual({ table: 'day_tasks', method: 'update', args: [{ name: SHORT_NAME }] });
+    expect(calls).toContainEqual({ table: 'day_tasks', method: 'eq', args: ['id', 'day-1'] });
+    expect(from).not.toHaveBeenCalledWith('tasks');
+  });
+
+  it('does not touch the day copy when the name already fits', async () => {
+    rpc.mockResolvedValue({ data: linkedDayTask, error: null });
+    await scheduleTask('task-1', { taskDate: '2026-11-18', type: 'yes_no' });
+    expect(from).not.toHaveBeenCalled();
+  });
+
   it('returns RPC errors such as an already scheduled task', async () => {
     rpc.mockResolvedValue({ data: null, error: { message: 'Task already scheduled' } });
     const result = await scheduleTask('task-1', { taskDate: '2026-11-18', type: 'yes_no' });
@@ -167,6 +190,73 @@ describe('rescheduleTask', () => {
     expect(update?.args[0]).toMatchObject({ task_date: '2026-11-20', name: 'Write report' });
     expect(calls).toContainEqual({ table: 'day_tasks', method: 'eq', args: ['id', 'day-1'] });
     expect(from.mock.calls.every(([table]) => table === 'day_tasks')).toBe(true);
+    expect(revalidatePath).toHaveBeenCalledWith('/tasks');
+  });
+});
+
+describe('rescheduleTask with a long name', () => {
+  it('moves a day task whose name is over 80 characters, shortening it', async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    const long = { ...linkedDayTask, name: LONG_NAME };
+    const calls = mockTables({
+      day_tasks: [
+        { data: long, error: null },
+        { data: long, error: null },
+        { data: { ...long, name: SHORT_NAME, task_date: '2026-11-20' }, error: null },
+      ],
+      tasks: [{ data: { name: LONG_NAME }, error: null }],
+    });
+
+    const result = await rescheduleTask('task-1', '2026-11-20');
+
+    expect(result.error).toBeNull();
+    const update = calls.find((call) => call.method === 'update');
+    expect(update?.args[0]).toMatchObject({ task_date: '2026-11-20', name: SHORT_NAME });
+    // The shortened day name never flows back into the full list name.
+    expect(calls.some((call) => call.table === 'tasks' && call.method === 'update')).toBe(false);
+  });
+});
+
+describe('updateTask rename sync', () => {
+  const listTask = { id: 'task-1', name: LONG_NAME };
+
+  it('renames the linked day task, shortened to fit, and refreshes the day views', async () => {
+    const calls = mockTables({ tasks: [{ data: listTask, error: null }], day_tasks: [{ data: null, error: null }] });
+
+    const result = await updateTask('task-1', { name: LONG_NAME });
+
+    expect(result).toEqual({ data: listTask, error: null });
+    const updates = calls.filter((call) => call.method === 'update');
+    expect(updates).toEqual([
+      { table: 'tasks', method: 'update', args: [{ name: LONG_NAME }] },
+      { table: 'day_tasks', method: 'update', args: [{ name: SHORT_NAME }] },
+    ]);
+    expect(calls).toContainEqual({ table: 'day_tasks', method: 'eq', args: ['source_task_id', 'task-1'] });
+    expect(calls).toContainEqual({ table: 'day_tasks', method: 'eq', args: ['user_id', 'user-1'] });
+    expect(revalidatePath).toHaveBeenCalledWith('/');
+    expect(revalidatePath).toHaveBeenCalledWith('/tasks');
+  });
+
+  it('leaves day tasks alone when the name is not changed', async () => {
+    mockTables({ tasks: [{ data: { id: 'task-1' }, error: null }] });
+    await updateTask('task-1', { note: 'hello' });
+    expect(from).not.toHaveBeenCalledWith('day_tasks');
+  });
+
+  it('does not rename the day task when the list rename fails', async () => {
+    mockTables({ tasks: [{ data: null, error: { message: 'nope' } }] });
+    const result = await updateTask('task-1', { name: 'New name' });
+    expect(result.error).toEqual({ message: 'nope' });
+    expect(from).not.toHaveBeenCalledWith('day_tasks');
+  });
+
+  it('keeps the list rename but reports an error when the day task rename fails', async () => {
+    mockTables({ tasks: [{ data: { id: 'task-1', name: 'New name' }, error: null }], day_tasks: [{ data: null, error: { message: 'offline' } }] });
+
+    const result = await updateTask('task-1', { name: 'New name' });
+
+    expect(result.data).toEqual({ id: 'task-1', name: 'New name' });
+    expect(result.error?.message).toMatch(/its day/i);
     expect(revalidatePath).toHaveBeenCalledWith('/tasks');
   });
 });

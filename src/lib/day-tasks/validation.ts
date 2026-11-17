@@ -36,6 +36,21 @@ export function validateDayTaskDefinition(input: { name: string; taskDate: strin
   return { name, targetValue, targetUnit };
 }
 
+/**
+ * The name a list task's day copy gets: list names may be up to 200 characters, day task names up
+ * to TASK_NAME_MAX. A longer name is cut to TASK_NAME_MAX characters in all, ending in '…'.
+ */
+export function dayTaskNameFrom(name: string) {
+  if (name.length <= TASK_NAME_MAX) return name;
+  // Cut on whole code points (and below the UTF-16 limit) so an emoji at the cut is never split in half.
+  let cut = '';
+  for (const char of name) {
+    if (cut.length + char.length > TASK_NAME_MAX - 1) break;
+    cut += char;
+  }
+  return `${cut.trimEnd()}…`;
+}
+
 /** Validates the date, type and target of a day task created from an existing (already named) list task. */
 export function validateDayTaskSchedule(input: { taskDate: string; type: DayTaskType; targetValue?: number; targetUnit?: string }) {
   try { assertDateKey(input.taskDate); } catch { throw new Error('Choose a valid date.'); }

@@ -88,3 +88,77 @@ describe('day-task actions revalidate the Tasks page', () => {
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
+
+describe('updateDayTask rename sync to the linked list task', () => {
+  type Call = { table: string; method: string; args: unknown[] };
+  /** Each `from(table)` takes the next queued result for that table and records its calls. */
+  function queue(results: Record<string, Result[]>) {
+    const calls: Call[] = [];
+    from.mockImplementation((table: string) => {
+      const result = results[table]?.shift() ?? { data: null, error: null };
+      const chain: unknown = new Proxy({}, {
+        get(_target, prop) {
+          if (prop === 'then') return (resolve: (v: Result) => unknown, reject: (e: unknown) => unknown) => Promise.resolve(result).then(resolve, reject);
+          return (...args: unknown[]) => { calls.push({ table, method: String(prop), args }); return chain; };
+        },
+      });
+      return chain;
+    });
+    return calls;
+  }
+  const LONG = 'Plan the quarterly review with the whole team and book a room for it, then send the agenda out early';
+  const SHORT = `${LONG.slice(0, 79).trimEnd()}…`;
+  const linked = { ...rows.yes_no, name: 'Write report', source_task_id: 'task-1' };
+  const taskUpdate = (calls: Call[]) => calls.find((call) => call.table === 'tasks' && call.method === 'update');
+
+  it('renames the list task too, scoped to the user', async () => {
+    const calls = queue({
+      day_tasks: [{ data: linked, error: null }, { data: { ...linked, name: 'Write the report' }, error: null }],
+      tasks: [{ data: { name: 'Write report' }, error: null }, { data: null, error: null }],
+    });
+    const result = await updateDayTask('day-1', { name: 'Write the report', taskDate: today });
+    expect(result.error).toBeNull();
+    expect(result.data).toMatchObject({ name: 'Write the report' });
+    expect(taskUpdate(calls)?.args[0]).toEqual({ name: 'Write the report' });
+    const taskCalls = calls.filter((call) => call.table === 'tasks');
+    expect(taskCalls).toContainEqual({ table: 'tasks', method: 'eq', args: ['id', 'task-1'] });
+    expect(taskCalls.filter((call) => call.method === 'eq' && call.args[0] === 'user_id').length).toBe(2);
+    expect(taskCalls.every((call) => call.method !== 'eq' || call.args[0] !== 'user_id' || call.args[1] === 'user-1')).toBe(true);
+    expect(revalidatePath).toHaveBeenCalledWith('/tasks');
+  });
+
+  it('leaves the list task alone when the name is unchanged', async () => {
+    queue({ day_tasks: [{ data: linked, error: null }, { data: { ...linked, task_date: '2026-11-18' }, error: null }] });
+    const result = await updateDayTask('day-1', { name: 'Write report', taskDate: '2026-11-18' });
+    expect(result.error).toBeNull();
+    expect(from.mock.calls.every(([table]) => table === 'day_tasks')).toBe(true);
+  });
+
+  it('leaves the list task alone for an unlinked day task', async () => {
+    queue({ day_tasks: [{ data: { ...rows.yes_no, source_task_id: null }, error: null }, { data: rows.yes_no, error: null }] });
+    const result = await updateDayTask('day-1', { name: 'Renamed', taskDate: today });
+    expect(result.error).toBeNull();
+    expect(from.mock.calls.every(([table]) => table === 'day_tasks')).toBe(true);
+  });
+
+  it('never truncates a long list name to the shortened day name', async () => {
+    const calls = queue({
+      day_tasks: [{ data: { ...linked, name: LONG }, error: null }, { data: { ...linked, name: SHORT }, error: null }],
+      tasks: [{ data: { name: LONG }, error: null }],
+    });
+    const result = await updateDayTask('day-1', { name: SHORT, taskDate: today });
+    expect(result.error).toBeNull();
+    expect(taskUpdate(calls)).toBeUndefined();
+  });
+
+  it('keeps the day rename and returns a clear error when the list rename fails', async () => {
+    queue({
+      day_tasks: [{ data: linked, error: null }, { data: { ...linked, name: 'Write the report' }, error: null }],
+      tasks: [{ data: { name: 'Write report' }, error: null }, { data: null, error: { message: 'boom' } }],
+    });
+    const result = await updateDayTask('day-1', { name: 'Write the report', taskDate: today });
+    expect(result.data).toMatchObject({ name: 'Write the report' });
+    expect(result.error?.message).toBe('Renamed on this day, but not in your Tasks list. Try again.');
+    expect(revalidatePath).toHaveBeenCalledWith('/tasks');
+  });
+});

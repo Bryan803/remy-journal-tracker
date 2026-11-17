@@ -80,10 +80,30 @@ export function splitListTasks(tasks: ListTask[], todayKey: string, timeZone: st
   return { open, done: done.slice(0, DONE_LIMIT).map((entry) => entry.task) };
 }
 
+const cleanQuickAddLine = (line: string) => line.trim().replace(/^(?:[-*]\s+\[[ xX]?\]\s+|[-*]\s+|\d+[.)]\s+)/, '').trim();
+
 export function parseQuickAddLines(text: string): string[] {
   return text
     .split(/\r?\n/)
-    .map((line) => line.trim().replace(/^(?:[-*]\s+\[[ xX]?\]\s+|[-*]\s+|\d+[.)]\s+)/, '').trim().slice(0, LINE_MAX))
+    .map((line) => cleanQuickAddLine(line).slice(0, LINE_MAX))
     .filter(Boolean)
     .slice(0, LINES_MAX);
+}
+
+/**
+ * For the quick add box, where nothing typed may be lost: the names to add now (at most 500, never
+ * cut short), the lines they came from (`taken`), the lines left over (`rest`, as typed), and whether
+ * any name is over the 200-character limit.
+ */
+export function takeQuickAddLines(text: string): { names: string[]; taken: string; rest: string; tooLong: boolean } {
+  const lines = text.split(/\r?\n/);
+  const names: string[] = [];
+  let end = lines.length;
+  for (let index = 0; index < lines.length; index++) {
+    const name = cleanQuickAddLine(lines[index]);
+    if (!name) continue;
+    names.push(name);
+    if (names.length === LINES_MAX) { end = index + 1; break; }
+  }
+  return { names, taken: lines.slice(0, end).join('\n'), rest: lines.slice(end).join('\n'), tooLong: names.some((name) => name.length > LINE_MAX) };
 }

@@ -115,7 +115,12 @@ export function StatisticsDashboard({ model, habits, categories, privacyLocked, 
         <h2 id="tasks-title" className="text-xl font-semibold">Day tasks</h2>
         <p className="mt-2 text-sm leading-6 text-[var(--muted-foreground)]">Day tasks keep their own assignment history and are not included in habit streaks or the charts above.</p>
         <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4"><TaskMetric label="Completed" value={`${model.dayTasks.completed}/${model.dayTasks.assigned}`} /><TaskMetric label="Same-day" value={String(model.dayTasks.sameDayCompleted)} /><TaskMetric label="Finished late" value={String(model.dayTasks.completedLate)} /><TaskMetric label="Open carryover" value={String(model.dayTasks.openCarryover)} /></dl>
-        <p className="mt-4 text-sm text-[var(--muted-foreground)]">{model.dayTasks.averageDaysLate === null ? 'No late task completions in this range.' : `Late completions averaged ${model.dayTasks.averageDaysLate} days after assignment.`}{model.dayTasks.oldestOpenCarryoverDays === null ? '' : ` Oldest open carryover: ${model.dayTasks.oldestOpenCarryoverDays} days.`}</p>
+        {model.listTasks === null ? (
+          <p className="mt-4 text-sm text-[var(--muted-foreground)]"><span className="font-medium text-[var(--foreground)]">Tasks completed: unavailable</span></p>
+        ) : (
+          <p className="mt-4 text-sm text-[var(--muted-foreground)]"><span className="font-medium text-[var(--foreground)]">Tasks completed: <span className="tabular-nums">{model.listTasks.completed}</span></span>{model.listTasks.previousCompleted === null ? '' : <> · <span className="tabular-nums">{formatCountDelta(model.listTasks.completed - model.listTasks.previousCompleted)}</span> from the prior period</>}</p>
+        )}
+        <p className="mt-2 text-sm text-[var(--muted-foreground)]">{model.dayTasks.averageDaysLate === null ? 'No late task completions in this range.' : `Late completions averaged ${model.dayTasks.averageDaysLate} days after assignment.`}{model.dayTasks.oldestOpenCarryoverDays === null ? '' : ` Oldest open carryover: ${model.dayTasks.oldestOpenCarryoverDays} days.`}</p>
       </section>
     </div>
   );
@@ -237,6 +242,7 @@ function formatEntryValue(habit: StatisticsHabit, entry: HabitCompletion) {
   if (entry.value !== null) return formatNumberUnit(entry.value, habit.target_unit ?? (habit.type === 'timed' ? 'seconds' : null));
   return habit.type === 'yes_no' ? entry.completed ? 'Completed' : 'Not completed' : '—';
 }
+function formatCountDelta(delta: number) { return `${delta >= 0 ? '+' : ''}${delta}`; }
 function formatDelta(delta: number | null) { return delta === null ? '—' : `${delta >= 0 ? '+' : ''}${delta} pp`; }
 function formatClock(minutes: number) { const hours = Math.floor(minutes / 60); return `${hours % 12 || 12}:${String(minutes % 60).padStart(2, '0')} ${hours >= 12 ? 'PM' : 'AM'}`; }
 function polar(cx: number, cy: number, radius: number, degrees: number): [number, number] { const radians = (degrees * Math.PI) / 180; return [cx + radius * Math.cos(radians), cy + radius * Math.sin(radians)]; }

@@ -8,13 +8,15 @@ import { TodayHabitList } from '@/components/habits';
 import { Button, Card, ConfirmModal, LateBadge, buttonClass, useToast } from '@/components/ui';
 import { endBreakToday } from '@/actions/breaks';
 import { DayTaskList } from '@/components/day-tasks';
+import { HomeTasksCard } from '@/components/home/HomeTasksCard';
 import { ReminderCueStrip } from '@/components/planner/ReminderCueStrip';
 import { getHabitsDueOnDate } from '@/lib/habits/scheduling';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
 import { dateKeyFromTimestamp, formatCalendarDateKey } from '@/lib/calendar-date';
 import { breakAwareDaysLate } from '@/lib/breaks';
 import type { CalendarRangeData } from '@/lib/calendar-range';
-import type { Category, DayTask, Habit, HabitCompletion, Note, Quote, Task, UserBreak } from '@/types/database';
+import type { ListTask } from '@/lib/tasks/list';
+import type { Category, DayTask, Habit, HabitCompletion, Note, Quote, UserBreak } from '@/types/database';
 import type { PlannerReminderCue } from '@/types/planner';
 
 type HabitWithCategory = Habit & { categories?: Category | null };
@@ -32,7 +34,10 @@ interface HomeDashboardProps {
   timeZone: string;
   quote?: Pick<Quote, 'excerpt' | 'author' | 'source'> | null;
   plannerCues?: PlannerReminderCue[];
-  backlogTasks?: Task[];
+  /** The Tasks list (items and linked day task applied), for the Home tasks card. */
+  listTasks?: ListTask[];
+  /** The tasks read failed: the card says so instead of "No open tasks." */
+  listTasksError?: boolean;
   lateHistory?: HabitCompletion[];
   /** The break that includes today, if any (shows the On break card). */
   activeBreak?: Pick<UserBreak, 'id' | 'start_date' | 'end_date' | 'label'> | null;
@@ -54,7 +59,8 @@ export function HomeDashboard({
   timeZone,
   quote,
   plannerCues = [],
-  backlogTasks = [],
+  listTasks = [],
+  listTasksError = false,
   lateHistory,
   activeBreak = null,
   breakDays,
@@ -65,6 +71,19 @@ export function HomeDashboard({
   const [homeRange, setHomeRange] = useState(initialCalendarRange);
   const [carryoverTasks, setCarryoverTasks] = useState(initialCalendarRange.signalsByDate[dateKey]?.carryoverTasks ?? []);
   const [calendarRefreshKey, setCalendarRefreshKey] = useState(0);
+  // Server actions revalidate Home and deliver fresh props (e.g. ticking a later-day list task from the Tasks card
+  // moves its day task onto today). Adopt them when their identity changes, for the day they describe; a rerender
+  // with the same props keeps local edits. DayTaskList follows its `initialTasks` the same way.
+  const [seenDayTasks, setSeenDayTasks] = useState(dayTasks);
+  const [seenRange, setSeenRange] = useState(initialCalendarRange);
+  if (dayTasks !== seenDayTasks || initialCalendarRange !== seenRange) {
+    if (activeDate === dateKey) {
+      if (dayTasks !== seenDayTasks) setHomeDayTasks(dayTasks);
+      if (initialCalendarRange !== seenRange) setCarryoverTasks(initialCalendarRange.signalsByDate[dateKey]?.carryoverTasks ?? []);
+    }
+    setSeenDayTasks(dayTasks);
+    setSeenRange(initialCalendarRange);
+  }
   const [currentBreak, setCurrentBreak] = useState<ActiveBreak | null>(activeBreak);
   const [lookbackBreakDays, setLookbackBreakDays] = useState<readonly string[]>(breakDays ?? []);
   const homeBreakDays = useMemo(
@@ -185,9 +204,9 @@ export function HomeDashboard({
     </Card>
   );
 
-  const backlogCard = (
-    <Card padding="lg"><div className="flex items-start justify-between gap-3"><div><p className="text-sm font-medium text-[var(--muted-foreground)]">Backlog</p><h2 className="mt-1 text-xl font-semibold">Next loose tasks</h2></div><Link href="/tasks" className="interaction-target inline-flex min-h-11 items-center text-sm font-semibold text-[var(--primary)]">Open tasks <span aria-hidden="true">→</span></Link></div>{backlogTasks.length > 0 ? <ol className="mt-4 space-y-2">{backlogTasks.map((task, index) => <li key={task.id} className="flex min-w-0 items-center gap-3 rounded-xl bg-[var(--secondary)] px-3 py-2.5"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--background)] text-xs font-semibold text-[var(--muted-foreground)]">{index + 1}</span><span className="min-w-0 flex-1 truncate text-sm font-medium">{task.name}</span>{task.effort && <span className="shrink-0 text-xs text-[var(--muted-foreground)] tabular-nums">{task.effort}/5</span>}</li>)}</ol> : <p className="mt-4 text-sm text-[var(--muted-foreground)]">No undated tasks yet.</p>}<Link href="/tasks/history" className="mt-3 inline-flex min-h-11 items-center text-sm text-[var(--muted-foreground)]">Task history →</Link></Card>
-  );
+  // Day tasks this view already lists (the day's own and those carried over): their list tasks stay out of the tasks card.
+  const shownDayTaskIds = useMemo(() => [...homeDayTasks, ...carryoverTasks].map((task) => task.id), [homeDayTasks, carryoverTasks]);
+  const tasksCard = <HomeTasksCard tasks={listTasks} loadError={listTasksError} dayTaskIds={shownDayTaskIds} todayKey={todayKey} timeZone={timeZone} breakDays={homeBreakDays} />;
 
   const calendarCard = (
     <Card padding="lg" className="overflow-hidden">
@@ -268,22 +287,22 @@ export function HomeDashboard({
 
       {currentBreak && <div className="mt-6"><HomeBreakCard activeBreak={currentBreak} todayKey={todayKey} onEnded={handleBreakEnded} /></div>}
 
-      {/* Below xl: stacked hero → reminders → habits → one-day → carryover → calendar → backlog. */}
+      {/* Below xl: stacked hero → reminders → habits → one-day → carryover → calendar → tasks. */}
       <div className="mt-6 space-y-6 xl:hidden">
         {reminderCards}
         {habitsCard}
         {oneDayCard}
         {carryoverCard}
         {calendarCard}
-        {backlogCard}
+        {tasksCard}
       </div>
 
-      {/* xl: two columns — left (wider) reminders/habits/backlog, right one-day/carryover/calendar. */}
+      {/* xl: two columns — left (wider) reminders/habits/tasks, right one-day/carryover/calendar. */}
       <div className="mt-6 hidden gap-6 xl:grid xl:grid-cols-[minmax(0,1.6fr)_minmax(22rem,1fr)]">
         <div className="space-y-6">
           {reminderCards}
           {habitsCard}
-          {backlogCard}
+          {tasksCard}
         </div>
         <div className="space-y-6">
           {oneDayCard}

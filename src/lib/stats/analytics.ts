@@ -1,4 +1,5 @@
-import type { Category, DayTask, Habit, HabitCompletion } from '@/types/database';
+import type { Category, DayTask, Habit, HabitCompletion, Task } from '@/types/database';
+import { calculateListTaskStats, type ListTaskStats } from './list-tasks';
 import { clockTimeToMinutes } from '@/lib/habits/time';
 import {
   calculateDailyStats,
@@ -67,6 +68,8 @@ export interface StatisticsAnalyticsModel {
   habitsNeedingAttention: HabitStats[];
   categories: AnalyticsCategoryRow[];
   dayTasks: ReturnType<typeof calculateDayTaskStats>;
+  /** Null when the tasks read failed: shown as unavailable rather than 0. */
+  listTasks: ListTaskStats | null;
   totalScheduled: number;
   totalCompleted: number;
   completionRate: number | null;
@@ -93,6 +96,7 @@ export function buildStatisticsAnalyticsModel({
   scope,
   timeZone,
   breakDays,
+  listTasks,
 }: {
   habits: readonly StatisticsHabit[];
   completions: readonly HabitCompletion[];
@@ -102,6 +106,8 @@ export function buildStatisticsAnalyticsModel({
   timeZone: string;
   /** Break day keys: never scheduled, and streaks skip them. */
   breakDays?: ReadonlySet<string>;
+  /** Completed list tasks (bounded to the comparison window) and linked day-task completions; null when the read failed. */
+  listTasks?: { tasks: Pick<Task, 'id' | 'completed_at'>[]; linked: { taskId: string; completedOn: string | null }[] } | null;
 }): StatisticsAnalyticsModel {
   const previousRange = previousPeriodRange(range.startDateKey, range.endDateKey);
   const scopedHabits = filterHabitsForScope(habits, scope);
@@ -157,6 +163,7 @@ export function buildStatisticsAnalyticsModel({
     habitsNeedingAttention: getHabitsNeedingAttention(scopedHabits, currentCompletions, range.startDateKey, range.endDateKey, timeZone, 3, breakDays).filter((habit) => habit.completionRate < 100),
     categories: aggregateCategories(habitRows),
     dayTasks: calculateDayTaskStats(dayTasks as DayTask[], range.startDateKey, range.endDateKey, timeZone),
+    listTasks: listTasks === null ? null : calculateListTaskStats({ tasks: listTasks?.tasks ?? [], linked: listTasks?.linked ?? [], range, previous: previousRange, timeZone }),
     totalScheduled,
     totalCompleted,
     completionRate,

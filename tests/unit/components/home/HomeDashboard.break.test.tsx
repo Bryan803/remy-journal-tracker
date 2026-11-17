@@ -8,6 +8,7 @@ vi.mock('@/actions/breaks', () => ({ endBreakToday: vi.fn() }));
 vi.mock('@/actions/day-tasks', () => ({ createDayTask: vi.fn(), updateDayTask: vi.fn(), updateDayTaskProgress: vi.fn(), updateDayTaskNote: vi.fn(), completeDayTaskAtTime: vi.fn(), setDayTaskCompleted: vi.fn(), deleteDayTask: vi.fn() }));
 vi.mock('@/components/calendar', () => ({ HabitCalendar: () => <div /> }));
 vi.mock('@/components/habits', () => ({ TodayHabitList: () => <div /> }));
+vi.mock('@/components/home/HomeTasksCard', () => ({ HomeTasksCard: () => <div /> }));
 
 const range = { startDateKey: '2026-08-01', endDateKey: '2026-08-31', timeZone: 'UTC', failureThreshold: 65, habits: [], completions: [], signalsByDate: {} } as never as CalendarRangeData;
 const base = { userId: 'u', habits: [], initialCompletions: [], hasJournalEntry: false, dayTasks: [], dateKey: '2026-08-18', todayKey: '2026-08-18', timeZone: 'UTC', initialCalendarRange: range, reminders: [] };

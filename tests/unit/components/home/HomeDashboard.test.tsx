@@ -9,6 +9,7 @@ vi.mock('@/components/calendar', () => ({ HabitCalendar: ({ todayKey }: { todayK
 vi.mock('@/components/habits', () => ({ TodayHabitList: ({ dateKey, breakDays }: { dateKey: string; breakDays?: readonly string[] }) => <div data-testid="habit-date" data-break-days={(breakDays ?? []).join(',')}>{dateKey}</div> }));
 vi.mock('@/actions/breaks', () => ({ endBreakToday: vi.fn() }));
 vi.mock('@/components/day-tasks', () => ({ DayTaskList: ({ date }: { date: string }) => <div data-testid="task-date">{date}</div> }));
+vi.mock('@/components/home/HomeTasksCard', () => ({ HomeTasksCard: ({ tasks, dayTaskIds, todayKey, loadError }: { tasks: { name: string }[]; dayTaskIds: readonly string[]; todayKey: string; loadError?: boolean }) => <div data-testid="home-tasks-card" data-day-task-ids={dayTaskIds.join(',')} data-today={todayKey} data-load-error={String(Boolean(loadError))}>{tasks.map((task) => task.name).join(',')}</div> }));
 
 const range: CalendarRangeData = { startDateKey: '2026-08-01', endDateKey: '2026-08-31', timeZone: 'Asia/Jakarta', failureThreshold: 65, habits: [], completions: [], signalsByDate: {} };
 
@@ -46,10 +47,26 @@ describe('HomeDashboard', () => {
     expect(document.getElementById('home-hero-title')!.className).not.toContain('line-clamp-2');
   });
 
-  it('shows the highest-ranked backlog tasks with a link to the full view', () => {
-    render(<HomeDashboard userId="user" habits={[]} initialCompletions={[]} initialCalendarRange={range} hasJournalEntry={false} reminders={[]} dayTasks={[]} dateKey="2026-08-18" todayKey="2026-08-18" timeZone="Asia/Jakarta" backlogTasks={[{ id: 'task-1', user_id: 'user', name: 'Book dentist', effort: 2, rank: 0, is_manually_ranked: false, due_date: null, tags: [], priority: 'normal', note: null, completed_at: null, created_at: '', updated_at: '' }]} />);
-    expect(screen.getAllByText('Book dentist')[0]).toBeVisible();
-    expect(screen.getAllByRole('link', { name: /Open tasks/ })[0]).toHaveAttribute('href', '/tasks');
+  it('shows the Tasks card in place of the old backlog card, in both layouts, with the list tasks', () => {
+    const listTask = { id: 'task-1', user_id: 'user', name: 'Book dentist', effort: null, rank: 0, is_manually_ranked: false, due_date: null, tags: [], priority: 'normal' as const, note: null, completed_at: null, created_at: '', updated_at: '', items: [], dayTask: null };
+    render(<HomeDashboard userId="user" habits={[]} initialCompletions={[]} initialCalendarRange={range} hasJournalEntry={false} reminders={[]} dayTasks={[]} dateKey="2026-08-18" todayKey="2026-08-18" timeZone="Asia/Jakarta" listTasks={[listTask]} />);
+    const cards = screen.getAllByTestId('home-tasks-card');
+    expect(cards).toHaveLength(2);
+    expect(cards[0]).toHaveTextContent('Book dentist');
+    expect(cards[0]).toHaveAttribute('data-today', '2026-08-18');
+    expect(screen.queryByText('Next loose tasks')).toBeNull();
+  });
+
+  it('passes a failed tasks read to the Tasks card', () => {
+    render(<HomeDashboard userId="user" habits={[]} initialCompletions={[]} initialCalendarRange={range} hasJournalEntry={false} reminders={[]} dayTasks={[]} dateKey="2026-08-18" todayKey="2026-08-18" timeZone="Asia/Jakarta" listTasksError />);
+    expect(screen.getAllByTestId('home-tasks-card')[0]).toHaveAttribute('data-load-error', 'true');
+  });
+
+  it('tells the Tasks card which day tasks Home already lists, including carried-over ones', () => {
+    const dayTask = (id: string, task_date: string) => ({ id, user_id: 'user', name: id, task_date, type: 'yes_no' as const, target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '', updated_at: '' });
+    const withCarryover = { ...range, signalsByDate: { '2026-08-18': { carryoverTasks: [dayTask('carried', '2026-08-15')] } } } as never;
+    render(<HomeDashboard userId="user" habits={[]} initialCompletions={[]} initialCalendarRange={withCarryover} hasJournalEntry={false} reminders={[]} dayTasks={[dayTask('today-1', '2026-08-18')]} dateKey="2026-08-18" todayKey="2026-08-18" timeZone="Asia/Jakarta" />);
+    expect(screen.getAllByTestId('home-tasks-card')[0]).toHaveAttribute('data-day-task-ids', 'today-1,carried');
   });
 
   it('does not render the removed "A page for later" journal card', () => {
