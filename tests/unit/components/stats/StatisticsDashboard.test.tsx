@@ -22,6 +22,7 @@ const model = {
   previousRange: { startDateKey: '2026-07-27', endDateKey: '2026-08-25' },
   scope: { kind: 'habit', id: habit.id }, daily: [], rollingAverage: [], previousDaily: [], weekday: [], habits: [], topHabits: [], habitsNeedingAttention: [], categories: [],
   dayTasks: { assigned: 0, completed: 0, sameDayCompleted: 0, carriedOver: 0, completedLate: 0, openCarryover: 0, averageDaysLate: null, oldestOpenCarryoverDays: null },
+  listTasks: { completed: 3, previousCompleted: 1 },
   totalScheduled: 0, totalCompleted: 0, completionRate: null,
   comparison: { currentRate: 0, previousRate: 0, percentagePointDelta: null }, numericTrackers: [],
 } as StatisticsAnalyticsModel;
@@ -85,5 +86,19 @@ describe('StatisticsDashboard habit entry log', () => {
     expect(within(screen.getByLabelText('Completion calendar legend')).getByText(/on break/)).toBeInTheDocument();
     // A missed day without a break is still low.
     expect(within(screen.getByRole('list', { name: /Completion calendar/ })).getByRole('listitem', { name: /Aug 1: 0 of 1/ })).toHaveClass('calendar-tone--low');
+  });
+});
+
+describe('StatisticsDashboard list tasks', () => {
+  it('shows tasks completed with the prior-period comparison', () => {
+    render(<StatisticsDashboard model={model} habits={[habit]} categories={[]} privacyLocked={false} habitEntryLog={null} todayDateKey="2026-09-24" failureThreshold={65} />);
+    expect(screen.getByText(/Tasks completed:/)).toHaveTextContent('Tasks completed: 3');
+    expect(screen.getByText(/\+2/)).toBeVisible();
+  });
+
+  it('says tasks completed is unavailable when the read failed, not 0', () => {
+    render(<StatisticsDashboard model={{ ...model, listTasks: null }} habits={[habit]} categories={[]} privacyLocked={false} habitEntryLog={null} todayDateKey="2026-09-24" failureThreshold={65} />);
+    expect(screen.getByText(/Tasks completed:/)).toHaveTextContent(/^Tasks completed: unavailable$/);
+    expect(screen.queryByText(/from the prior period/)).toBeNull();
   });
 });

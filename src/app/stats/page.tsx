@@ -8,8 +8,8 @@ import { buildStatisticsAnalyticsModel, filterHabitsForScope, previousPeriodRang
 import { completionsByHour } from '@/lib/stats/by-hour';
 import { resolveStatisticsFilters, validateStatisticsScope } from '@/lib/stats/filters';
 import { applyDayTaskStatesAsOf } from '@/lib/day-tasks/state';
-import { getTaskAssignmentDateAsOf } from '@/lib/daily-progress';
-import type { Category, DayTask, DayTaskAssignmentEvent, DayTaskState, Habit, HabitCompletion, Profile } from '@/types/database';
+import { getDayTaskCompletionDate, getTaskAssignmentDateAsOf } from '@/lib/daily-progress';
+import type { Category, DayTask, DayTaskAssignmentEvent, DayTaskState, Habit, HabitCompletion, Profile, Task } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,12 +49,18 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   // Breaks from the streak lookback (or the comparison period, if earlier) through the range end.
   const previousStart = previousPeriodRange(requestedFilters.range.startDateKey, requestedFilters.range.endDateKey).startDateKey;
   const lookbackStart = breakLookbackStart(requestedFilters.range.endDateKey);
-  const [habitsResult, completionsResult, dayTasksResult, taskStatesResult, assignmentEventsResult, breaks] = await Promise.all([
+  const [habitsResult, completionsResult, dayTasksResult, taskStatesResult, assignmentEventsResult, listTasksResult, breaks] = await Promise.all([
     habitsQuery,
     completionsQuery,
     supabase.from('day_tasks').select('*').eq('user_id', userId).order('task_date'),
     supabase.from('day_task_states').select('*').eq('user_id', userId).lte('state_date', requestedFilters.range.endDateKey).order('state_date'),
     supabase.from('day_task_assignment_events').select('*').eq('user_id', userId).order('effective_at'),
+    supabase
+      .from('tasks')
+      .select('id, completed_at')
+      .eq('user_id', userId)
+      .gte('completed_at', utcBound(previousStart, -1))
+      .lte('completed_at', utcBound(requestedFilters.range.endDateKey, 2)),
     loadUserBreaks(supabase, userId, previousStart < lookbackStart ? previousStart : lookbackStart, requestedFilters.range.endDateKey),
   ]);
 
@@ -83,6 +89,11 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
     scope,
     timeZone,
     breakDays: breaks.days,
+    // A failed tasks read shows "unavailable", not a misleading 0.
+    listTasks: listTasksResult.error ? null : {
+      tasks: (listTasksResult.data ?? []) as Pick<Task, 'id' | 'completed_at'>[],
+      linked: dayTasks.flatMap((task) => (task.source_task_id ? [{ taskId: task.source_task_id, completedOn: getDayTaskCompletionDate(task, timeZone) ?? null }] : [])),
+    },
   });
   const selectedHabit = scope.kind === 'habit' ? habits.find((habit) => habit.id === scope.id) : undefined;
   const habitEntryLog = selectedHabit ? {
@@ -107,4 +118,11 @@ function uniqueCategories(habits: readonly StatisticsHabit[]) {
   const categories = new Map<string, Pick<Category, 'id' | 'name' | 'color'>>();
   for (const habit of habits) if (habit.category) categories.set(habit.category.id, habit.category);
   return [...categories.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** UTC midnight of a date key shifted by whole days; padded so exact filtering can happen in the profile time zone. */
+function utcBound(dateKey: string, offsetDays: number) {
+  const date = new Date(`${dateKey}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + offsetDays);
+  return date.toISOString();
 }

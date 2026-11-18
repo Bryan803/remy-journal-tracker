@@ -9,7 +9,8 @@ import { loadCalendarRangeForUser } from '@/lib/calendar-loader';
 import { getCalendarVisibleRange, parseCalendarUrlState } from '@/lib/calendar-view';
 import { loadHabitLatenessHistory } from '@/lib/habits/lateness-history';
 import { pickRandomItem } from '@/lib/quotes';
-import type { Note, Profile, Quote, Task } from '@/types/database';
+import { loadHomeListTasks } from '@/lib/tasks/load';
+import type { Note, Profile, Quote } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,7 +41,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ v
 
   const remindersQuery = supabase.from('notes').select('*').eq('user_id', userId).eq('type', 'reminder').eq('is_completed', false).eq('is_private', false);
 
-  const [initialCalendarRange, notesResult, quotesResult, plannerCues, tasksResult, lateHistoryRows, lookbackBreaks] = await Promise.all([
+  const [initialCalendarRange, notesResult, quotesResult, plannerCues, listTasks, lateHistoryRows, lookbackBreaks] = await Promise.all([
     loadCalendarRangeForUser({
       supabase,
       userId,
@@ -54,7 +55,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ v
     remindersQuery.order('reminder_at'),
     supabase.from('quotes').select('*').eq('user_id', userId).eq('is_enabled', true),
     loadUpcomingPlannerReminderCues(),
-    supabase.from('tasks').select('*').eq('user_id', userId).order('rank').order('created_at').limit(3),
+    // The first open tasks for the Home tasks card (bounded); a failed read is flagged on the card rather than breaking Home.
+    loadHomeListTasks(supabase, userId, todayKey).then(
+      (tasks) => ({ tasks, error: false }),
+      (error: unknown) => { console.error('Home tasks load failed', error); return { tasks: [], error: true }; },
+    ),
     // Bounded habit history for missed-habit badges: the lookback's Monday week through today.
     loadHabitLatenessHistory(supabase, userId, todayKey),
     // Break days from the lateness lookback through today (late badges, the On break card); the calendar range
@@ -85,7 +90,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ v
       timeZone={initialCalendarRange.timeZone}
       quote={selectedQuote}
       plannerCues={plannerCues}
-      backlogTasks={(tasksResult.data ?? []) as Task[]}
+      listTasks={listTasks.tasks}
+      listTasksError={listTasks.error}
       lateHistory={lateHistory}
       activeBreak={currentBreak && { id: currentBreak.id, start_date: currentBreak.start_date, end_date: currentBreak.end_date, label: currentBreak.label }}
       breakDays={[...lookbackBreaks.days]}

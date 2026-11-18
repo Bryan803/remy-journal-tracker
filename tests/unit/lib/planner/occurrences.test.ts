@@ -18,7 +18,7 @@ describe('buildPlannerOccurrences', () => {
   });
 
   it('keeps multiple task sessions separate from the task due date', () => {
-    const task = { id: 'task', user_id: 'user', name: 'Draft report', task_date: '2026-08-24', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '' } satisfies DayTask;
+    const task = { id: 'task', user_id: 'user', name: 'Draft report', task_date: '2026-08-24', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '', updated_at: '' } satisfies DayTask;
     const block = (id: string, date: string): PlannerBlock => ({ id, user_id: 'user', source_type: 'task', task_id: 'task', habit_id: null, start_date: date, start_time: '09:00', duration_minutes: 60, reminder_offsets: [], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' });
     const items = buildPlannerOccurrences({ calendars: [], events: [], eventExceptions: [], blocks: [block('one', '2026-08-25'), block('two', '2026-08-27')], blockExceptions: [], tasks: [task], habits: [], notes: [], rangeStart: '2026-08-24', rangeEnd: '2026-08-30', timeZone: 'UTC' });
     expect(items.map((item) => item.dateKey)).toEqual(['2026-08-25', '2026-08-27']);

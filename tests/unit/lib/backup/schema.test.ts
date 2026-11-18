@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { backupSections, backupTables, chunkRows, parseBackup, stringifyBackup, type Backup } from '@/lib/backup/schema';
+import { backupSections, backupTables, chunkRows, tableColumns, parseBackup, stringifyBackup, type Backup } from '@/lib/backup/schema';
 
 const id = '00000000-0000-4000-8000-000000000001';
 const date = '2026-09-30';
@@ -7,10 +7,10 @@ const fixtures: Record<string, Record<string, unknown>> = {
   profiles: { timezone: 'Asia/Jakarta' }, categories: { name: 'Life', color: '#fff' },
   habits: { name: 'Read', type: 'count', schedule_type: 'daily', schedule_config: {}, category_id: id },
   habit_completions: { habit_id: id, completed_date: date, completed: true, value: 1.5 },
-  day_tasks: { name: 'Read', task_date: date, type: 'track', target_value: 3.5 },
+  day_tasks: { name: 'Read', task_date: date, type: 'track', target_value: 3.5, source_task_id: id },
   day_task_states: { task_id: id, state_date: date, current_value: 1.5, note: 'A note\nWith lines' },
   day_task_assignment_events: { task_id: id, assigned_date: date, effective_at: `${date}T00:00:00Z` },
-  tasks: { name: 'Read', rank: 1, effort: 3 }, task_history: { name: 'Read', source: 'backlog', action: 'deleted', snapshot: { effort: 3 } },
+  tasks: { name: 'Read', rank: -1, effort: 3, due_date: date, tags: ['a', 'b'], priority: 'high', note: 'N', completed_at: `${date}T00:00:00Z` }, task_items: { task_id: id, name: 'Step', is_done: true, position: 0 }, task_history: { name: 'Read', source: 'backlog', action: 'deleted', snapshot: { effort: 3 } },
   notes: { title: 'Note', body: 'Two\nLines', type: 'regular', is_private: true }, journal_entries: { entry_date: date, content_markdown: '# Journal\n\nHello' },
   journal_attachments: { entry_id: id, type: 'image', url: `${id}/${date}/image.jpg`, position: 0, original_filename: 'été.jpg', entry_date: date, mime_type: 'image/jpeg', file_size_bytes: 50 },
   planner_calendars: { name: 'Life', color_token: 'sage' }, planner_events: { calendar_id: id, title: 'Read', start_date: date, is_all_day: true, recurrence: { frequency: 'WEEKLY' } },
@@ -44,4 +44,22 @@ it('includes break days in the breaks section and validates their dates', () => 
   const backup = { version: 1, app: 're;my', exported_at: new Date().toISOString(), sections: { breaks: { user_breaks: [row] } } } as unknown as Backup;
   expect(() => stringifyBackup(backup)).toThrow(/end_date/);
   expect(() => stringifyBackup({ ...backup, sections: { breaks: { user_breaks: [{ id, end_date: date }] } } } as unknown as Backup)).toThrow(/start_date/);
+});
+
+it('orders tasks before day_tasks before task_items-dependent tables and includes new columns', () => {
+  const sections = backupSections as string[];
+  expect(backupTables.backlog).toEqual(['tasks', 'task_items']);
+  expect(sections.indexOf('backlog')).toBeLessThan(sections.indexOf('day_tasks'));
+  expect(tableColumns('tasks')).toEqual(expect.arrayContaining(['due_date', 'tags', 'priority', 'note', 'completed_at']));
+  expect(tableColumns('day_tasks')).toContain('source_task_id');
+  expect(tableColumns('task_items')).toEqual(expect.arrayContaining(['task_id', 'name', 'is_done', 'position']));
+});
+it('still validates a backup in the old shape (no new fields, no task_items)', () => {
+  const backup = { version: 1, app: 're;my', exported_at: new Date().toISOString(), sections: { backlog: { tasks: [{ id, name: 'Old', rank: 1, effort: 2 }] }, day_tasks: { day_tasks: [{ id, name: 'D', task_date: date, type: 'yes_no' }] } } } as unknown as Backup;
+  expect(parseBackup(stringifyBackup(backup))).toEqual(backup);
+});
+it('rejects malformed tags and priority', () => {
+  const mk = (extra: object) => ({ version: 1, app: 're;my', exported_at: new Date().toISOString(), sections: { backlog: { tasks: [{ id, name: 'T', rank: 1, ...extra }] } } }) as unknown as Backup;
+  expect(() => stringifyBackup(mk({ tags: 'x' }))).toThrow(/tags/);
+  expect(() => stringifyBackup(mk({ priority: 'urgent' }))).toThrow(/priority/);
 });

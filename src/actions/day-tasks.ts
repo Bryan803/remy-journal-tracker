@@ -1,11 +1,12 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
-import { assertDateKey, assertResultDateEditable, dateKeyFromDate } from '@/lib/calendar-date';
+import { assertDateKey, assertResultDateEditable } from '@/lib/calendar-date';
 import { applyDayTaskStateAsOf } from '@/lib/day-tasks/state';
-import type { DayTask, DayTaskState, DayTaskType, Profile } from '@/types/database';
+import { dayTaskNameFrom, profileTodayKey, validateDayTaskDefinition } from '@/lib/day-tasks/validation';
+import type { DayTask, DayTaskState, DayTaskType } from '@/types/database';
 import { normalizeEntryNote } from '@/lib/entry-notes';
-import { TASK_NAME_MAX, TRACKER_LABEL_MAX } from '@/lib/text-limits';
 
 export interface CreateDayTaskInput {
   name: string;
@@ -28,34 +29,19 @@ async function authenticatedClient() {
   return { supabase, userId: claims?.claims.sub, error };
 }
 
-function validateTaskDefinition(input: CreateDayTaskInput | (UpdateDayTaskInput & { type: DayTaskType })) {
-  const name = input.name.trim();
-  assertDateKey(input.taskDate);
-  // Accept decimals; round to 2 dp at the trust boundary. Reject non-numeric targets for track tasks.
-  const rawTarget = input.targetValue;
-  const targetValue = rawTarget === undefined || rawTarget === null ? 0 : Math.round(Number(rawTarget) * 100) / 100;
-  if (!name || (input.type === 'track' && (!Number.isFinite(targetValue) || targetValue <= 0))) {
-    throw new Error('Enter a name, date, and positive target for tracking tasks.');
-  }
-  if (name.length > TASK_NAME_MAX) {
-    throw new Error(`Task name must be ${TASK_NAME_MAX} characters or fewer`);
-  }
-  const targetUnit = input.targetUnit?.trim() || 'times';
-  if (targetUnit.length > TRACKER_LABEL_MAX) {
-    throw new Error(`Unit must be ${TRACKER_LABEL_MAX} characters or fewer`);
-  }
-  return { name, targetValue, targetUnit };
-}
-
 async function requireEditableTaskDate(
   supabase: Awaited<ReturnType<typeof createClient>>,
   userId: string,
   dateKey: string,
 ) {
   assertDateKey(dateKey);
-  const { data: profile } = await supabase.from('profiles').select('timezone').eq('id', userId).maybeSingle();
-  const todayKey = dateKeyFromDate(new Date(), (profile as Pick<Profile, 'timezone'> | null)?.timezone ?? 'UTC');
-  assertResultDateEditable(dateKey, todayKey);
+  assertResultDateEditable(dateKey, await profileTodayKey(supabase, userId));
+}
+
+/** Day tasks can be linked to list tasks, so every change also refreshes the Tasks page. */
+function refreshDayTasks<T extends { error: unknown }>(result: T): T {
+  if (!result.error) revalidatePath('/tasks');
+  return result;
 }
 
 async function getOwnedTask(supabase: Awaited<ReturnType<typeof createClient>>, userId: string, taskId: string) {
@@ -87,17 +73,17 @@ async function saveState(
     state_date: dateKey,
     ...values,
   }, { onConflict: 'task_id,state_date' }).select().single();
-  return {
+  return refreshDayTasks({
     data: result.data ? applyDayTaskStateAsOf(task, [result.data as DayTaskState], dateKey) : null,
     error: result.error,
-  };
+  });
 }
 
 export async function createDayTask(input: CreateDayTaskInput) {
   const { supabase, userId, error: authError } = await authenticatedClient();
   if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
   let validated;
-  try { validated = validateTaskDefinition(input); } catch (error) { return { data: null, error: error as Error }; }
+  try { validated = validateDayTaskDefinition(input); } catch (error) { return { data: null, error: error as Error }; }
 
   const result = await (supabase as any).from('day_tasks').insert({
     user_id: userId,
@@ -129,14 +115,28 @@ export async function updateDayTask(taskId: string, input: UpdateDayTaskInput) {
   if (current.error || !current.data) return { data: null, error: current.error ?? new Error('Task not found') };
   const task = current.data as DayTask;
   let validated;
-  try { validated = validateTaskDefinition({ ...input, type: task.type }); } catch (error) { return { data: null, error: error as Error }; }
+  try { validated = validateDayTaskDefinition({ ...input, type: task.type }); } catch (error) { return { data: null, error: error as Error }; }
   const result = await (supabase as any).from('day_tasks').update({
     name: validated.name,
     task_date: input.taskDate,
     target_value: task.type === 'track' ? validated.targetValue : null,
     target_unit: task.type === 'track' ? validated.targetUnit : null,
   }).eq('id', taskId).eq('user_id', userId).select().single();
-  return { data: result.data as DayTask | null, error: result.error };
+  if (result.error || !task.source_task_id || validated.name === task.name) {
+    return refreshDayTasks({ data: result.data as DayTask | null, error: result.error });
+  }
+  // A rename also renames the linked list task (the reverse of updateTask's sync). The day name is the list
+  // name shortened to fit, so a day name equal to that shortening (rescheduleTask, a no-op save) is not a
+  // rename and must never truncate the full list name. The day rename stands either way.
+  revalidatePath('/tasks');
+  const renamed = { data: result.data as DayTask, error: null };
+  const notSynced = { data: result.data as DayTask, error: new Error('Renamed on this day, but not in your Tasks list. Try again.') };
+  const listTask = await (supabase as any).from('tasks').select('name').eq('id', task.source_task_id).eq('user_id', userId).maybeSingle();
+  if (listTask.error) return notSynced;
+  const listName = (listTask.data as { name: string } | null)?.name;
+  if (listName === undefined || validated.name === dayTaskNameFrom(listName)) return renamed;
+  const synced = await (supabase as any).from('tasks').update({ name: validated.name }).eq('id', task.source_task_id).eq('user_id', userId);
+  return synced.error ? notSynced : renamed;
 }
 
 export async function updateDayTaskProgress(taskId: string, dateKey: string, value: number) {
@@ -221,5 +221,7 @@ export async function updateDayTaskNote(taskId: string, dateKey: string, value: 
 export async function deleteDayTask(taskId: string) {
   const { supabase, userId, error: authError } = await authenticatedClient();
   if (authError || !userId) return { error: new Error('Unauthorized') };
-  return (supabase as any).from('day_tasks').delete().eq('id', taskId).eq('user_id', userId);
+  const result = await (supabase as any).from('day_tasks').delete().eq('id', taskId).eq('user_id', userId);
+  if (!result.error) revalidatePath('/');
+  return refreshDayTasks(result);
 }

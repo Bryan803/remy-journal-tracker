@@ -8,6 +8,8 @@ import { lockScroll } from '@/lib/ui/scroll-lock';
 export interface SheetProps {
   /** Rendered as the sheet heading and used for aria-labelledby. */
   title: string;
+  /** A fuller accessible name than the visible heading (e.g. "Task: Buy milk" under a "Task" heading). */
+  label?: string;
   onClose: () => void;
   /** Scrollable body. */
   children: ReactNode;
@@ -47,6 +49,7 @@ function focusables(root: HTMLElement | null) {
  */
 export function Sheet({
   title,
+  label,
   onClose,
   children,
   footer,
@@ -140,9 +143,10 @@ export function Sheet({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={headingId}
+        aria-labelledby={label ? undefined : headingId}
+        aria-label={label}
         style={isDrawer ? undefined : { bottom: inset, maxHeight: keyboardOpen && visibleHeight ? visibleHeight - 16 : undefined }}
-        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] flex-col rounded-t-3xl border-t border-[var(--border)] bg-[var(--card)] pt-2 shadow-[0_-12px_40px_rgb(0_0_0_/_0.18)] animate-rise-in lg:inset-y-0 lg:left-auto lg:right-0 lg:max-h-none lg:w-[28rem] lg:rounded-none lg:rounded-l-3xl lg:border-l lg:border-t-0 lg:pt-6"
+        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] flex-col rounded-t-3xl border-t border-[var(--border)] bg-[var(--card)] pt-2 shadow-[0_-12px_40px_rgb(0_0_0_/_0.18)] animate-rise-in md:mx-auto md:max-w-2xl md:border-x lg:inset-y-0 lg:left-auto lg:right-0 lg:mx-0 lg:max-h-none lg:w-[28rem] lg:max-w-none lg:rounded-none lg:rounded-l-3xl lg:border-l lg:border-r-0 lg:border-t-0 lg:pt-6"
       >
         <div className="mx-auto mb-2 h-1 w-10 shrink-0 rounded-full bg-[var(--border)] lg:hidden" aria-hidden="true" />
         <div className="flex shrink-0 items-center justify-between gap-3 px-4 pb-3 lg:px-6">

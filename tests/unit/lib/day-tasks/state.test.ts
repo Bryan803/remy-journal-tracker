@@ -3,7 +3,7 @@ import { applyDayTaskStateAsOf } from '@/lib/day-tasks/state';
 import { getDayTaskCompletionDate, isDayTaskComplete } from '@/lib/daily-progress';
 import type { DayTask, DayTaskState } from '@/types/database';
 
-const task: DayTask = { id: 'task', user_id: 'user', name: 'Read', task_date: '2026-08-01', type: 'track', target_value: 10, target_unit: 'pages', current_value: 9, completed_time: null, submitted_at: null, completed_at: null, created_at: '2026-08-01T00:00:00Z', updated_at: '' };
+const task: DayTask = { id: 'task', user_id: 'user', name: 'Read', task_date: '2026-08-01', type: 'track', target_value: 10, target_unit: 'pages', current_value: 9, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '2026-08-01T00:00:00Z', updated_at: '' };
 const state = (overrides: Partial<DayTaskState>): DayTaskState => ({ id: 'state', task_id: 'task', user_id: 'user', state_date: '2026-08-01', current_value: 2, completed_time: null, submitted_at: '2026-08-01T12:00:00Z', completed_at: null, created_at: '', updated_at: '', ...overrides });
 
 describe('date-specific day task state', () => {

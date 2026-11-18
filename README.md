@@ -12,7 +12,7 @@ most people juggle across several apps:
 
 - **Habits** — the routines you want to keep (drink water, read, meditate,
   wake up on time) and a gentle record of how they're going.
-- **Tasks** — a simple backlog of to-dos you can schedule onto any day.
+- **Tasks** — a quick-capture to-do list you can tick off, reorder, and schedule onto any day.
 - **A planner** — a day/week calendar for events, task sessions, and habit time,
   with reminders.
 - **A journal** — a quiet space to write, with Markdown, images, and reusable
@@ -63,8 +63,10 @@ private storage with short-lived signed URLs.
   categories, per-entry notes, decimal count inputs, and configurable button steps.
 - **Home and statistics:** selected-date editing, carried day tasks, completion
   calendars, streaks, rolling averages, range/scope filters, and full habit entry logs.
-- **Tasks:** undated backlog with effort tags and ordering, promotion to dated
-  tasks, past-date planning, and a 30-day history with deleted-task restoration.
+- **Tasks:** quick-capture list with notes, checklist items, due dates,
+  priority, tags, and touch drag reordering; scheduling links a task to a day
+  task (completion stays in sync), plus a Home quick-add card, a "Tasks
+  completed" statistic, and a 30-day history with deleted-task restoration.
 - **Planner:** Day/Week views with vertical or horizontal timelines, recurring
   events, all-day spans, task sessions, habit blocks, drag-and-drop, in-app
   reminders, and daily logs with reusable typed templates.
@@ -74,7 +76,7 @@ private storage with short-lived signed URLs.
 - **Personalization:** light, dark, and peach blossom themes, profile time zone,
   quote library, responsive navigation, and PIN-protected private items.
 - **Data:** section-based YAML backup/restore, legacy habit JSON/CSV exports,
-  backlog TXT/Markdown/CSV exchange, and task-history JSON exchange.
+  task list TXT/Markdown/CSV exchange, and task-history JSON exchange.
 
 ### Design system
 
@@ -147,7 +149,7 @@ and saved browser sessions out of version control.
 | `/` | Home, selected-date progress, and day tasks |
 | `/habits` | Habit directory and management |
 | `/habits/[id]` · `/habits/new` · `/habits/[id]/edit` | Habit detail, create, and edit |
-| `/tasks` | Task backlog and file import/export |
+| `/tasks` | Task list, scheduling, and file import/export |
 | `/tasks/history` | Deleted, moved, and completed task history |
 | `/day/[date]` | A single day: habits, tasks, reminders, and journal |
 | `/planner` | Day/Week schedule and daily logs |

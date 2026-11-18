@@ -4,7 +4,7 @@ import type { DayTask, Habit } from '@/types/database';
 
 const task = (overrides: Partial<DayTask> = {}): DayTask => ({
   id: 'task-1', user_id: 'user-1', name: 'Plan', task_date: '2026-08-01', type: 'yes_no', target_value: null, target_unit: null,
-  current_value: null, completed_time: null, submitted_at: null, completed_at: null, created_at: '2026-08-01T01:00:00.000Z', updated_at: '', ...overrides,
+  current_value: null, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '2026-08-01T01:00:00.000Z', updated_at: '', ...overrides,
 });
 const habit = (overrides: Partial<Habit> = {}): Habit => ({
   id: 'habit-1', user_id: 'user-1', category_id: null, name: 'Habit', description: null, type: 'yes_no', target_value: null, target_unit: null,

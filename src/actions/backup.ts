@@ -40,7 +40,25 @@ export async function importBackupChunk(input: { section: BackupSection; table: 
     const owned = new Set((await reader.owned(input.table)).map((row) => row.id));
     const visible = new Set((await reader.visible(input.table)).map((row) => row.id));
     const parents = await Promise.all(Object.entries(references[input.table] ?? {}).map(async ([field, table]) => [field, new Set((await reader.visible(table)).map((row) => row.id))] as const));
-    let rows = input.rows.map((row) => {
+    let source = input.rows;
+    // Links to rows absent from the file/account are dropped rather than failing the import.
+    if (input.table === 'day_tasks') {
+      const tasks = new Set((await reader.owned('tasks')).map((row) => row.id));
+      const taken = new Set((await reader.owned('day_tasks')).filter((row) => !input.rows.some((r) => r.id === row.id)).map((row) => row.source_task_id));
+      source = input.rows.map((row) => {
+        const link = row.source_task_id;
+        if (link == null) return row;
+        if (typeof link === 'string' && tasks.has(link) && !taken.has(link)) { taken.add(link); return row; }
+        return { ...row, source_task_id: null };
+      });
+    }
+    let missingItems = 0;
+    if (input.table === 'task_items') {
+      const tasks = new Set((await reader.owned('tasks')).map((row) => row.id));
+      source = input.rows.filter((row) => typeof row.task_id === 'string' && tasks.has(row.task_id));
+      missingItems = input.rows.length - source.length;
+    }
+    let rows = source.map((row) => {
       if (!unlocked && (row.is_private === true || owned.has(row.id) && !visible.has(row.id))) throw new Error('Unlock Private before importing private items');
       for (const [field, ids] of parents) if (row[field] != null && (typeof row[field] !== 'string' || !ids.has(row[field]))) throw new Error(`${input.table}.${field}: parent is missing, private or not yours. Import its section first.`);
       if (input.table === 'journal_attachments' && row.type === 'image') {
@@ -54,7 +72,7 @@ export async function importBackupChunk(input: { section: BackupSection; table: 
       return copy;
     });
     if (input.table === 'task_history') rows = parseTaskHistory(JSON.stringify(rows)).map((row) => ({ ...row, user_id: userId }));
-    const skipped = input.mode === 'merge' ? rows.filter((row) => owned.has(row.id)).length : 0;
+    const skipped = missingItems + (input.mode === 'merge' ? rows.filter((row) => owned.has(row.id)).length : 0);
     if (input.mode === 'merge') rows = rows.filter((row) => !owned.has(row.id));
     if (!rows.length) return { imported: 0, skipped, error: null };
     const result = input.table === 'task_history'

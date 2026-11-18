@@ -27,6 +27,8 @@ export interface ParsedTaskItem {
   due_date?: string | null;
   tags?: string[];
   priority?: TaskPriority;
+  /** Serialization only: markdown writes `- [x]` for done tasks. */
+  completed?: boolean;
 }
 
 export interface ParsedTaskList {
@@ -189,7 +191,7 @@ export function serializeTaskList(tasks: readonly ParsedTaskItem[], format: Task
     return rows.join('\n');
   }
   if (format === 'md') {
-    return tasks.map((task) => `- [ ] ${task.name}${task.effort ? ` | ${task.effort}` : ''}`).join('\n');
+    return tasks.map((task) => `- [${task.completed ? 'x' : ' '}] ${task.name}${task.effort ? ` | ${task.effort}` : ''}`).join('\n');
   }
   return tasks.map((task) => `${task.name}${task.effort ? ` | ${task.effort}` : ''}`).join('\n');
 }

@@ -15,3 +15,24 @@ export function normalizeTags(raw: string[] | string): string[] {
   }
   return tags.slice(0, MAX_TAGS);
 }
+
+export const TASK_NAME_MAX = 200;
+export const TASK_NOTE_MAX = 2000;
+export const TASK_ITEM_NAME_MAX = 200;
+export const MAX_BATCH_TASKS = 500;
+
+/** Trims and validates a task or sub-item name (1-200 chars). Throws on failure. */
+export function cleanName(raw: unknown): string {
+  const name = typeof raw === 'string' ? raw.trim() : '';
+  if (!name || name.length > TASK_NAME_MAX) throw new Error('Names must be between 1 and 200 characters.');
+  return name;
+}
+
+/** Trims a note; empty/nullish becomes null. Throws over 2000 chars. */
+export function cleanNote(raw: unknown): string | null {
+  if (raw == null) return null;
+  const note = String(raw).trim();
+  if (!note) return null;
+  if (note.length > TASK_NOTE_MAX) throw new Error(`Notes must be ${TASK_NOTE_MAX} characters or fewer.`);
+  return note;
+}

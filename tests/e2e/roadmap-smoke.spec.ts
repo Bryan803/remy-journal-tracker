@@ -8,7 +8,7 @@ test.describe('Roadmap visual smoke checks', () => {
     testInfo
   ) => {
     await page.goto('/');
-    await expect(page.getByTestId('habit-calendar')).toBeVisible();
+    await expect(page.locator('[data-testid="habit-calendar"]:visible')).toBeVisible();
     await page.getByRole('button', { name: 'Week', exact: true }).click();
     await expect(page).toHaveURL(/view=week/);
     await expect(
@@ -48,7 +48,7 @@ test.describe('Roadmap visual smoke checks', () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     for (const [name, url, ready] of [
-      ['calendar', '/?view=week', page.getByTestId('habit-calendar')],
+      ['calendar', '/?view=week', page.locator('[data-testid="habit-calendar"]:visible')],
       [
         'templates',
         '/settings/journal-templates',
@@ -80,7 +80,7 @@ test.describe('Roadmap visual smoke checks', () => {
     ]) {
       await page.setViewportSize(viewport);
       await page.goto('/?view=month');
-      await expect(page.getByTestId('habit-calendar')).toBeVisible();
+      await expect(page.locator('[data-testid="habit-calendar"]:visible')).toBeVisible();
       await expectNoHorizontalOverflow(page);
       await page.screenshot({ path: testInfo.outputPath(`calendar-${viewport.name}.png`) });
     }
@@ -146,16 +146,20 @@ test.describe('Roadmap visual smoke checks', () => {
 
   test('renders Planner V1 in both orientations across responsive widths', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.goto('/planner');
-    await expect(page.getByRole('heading', { name: 'Make space for the whole day' })).toBeVisible();
+    await page.goto('/planner?orientation=vertical&view=week');
+    await expect(page.getByRole('heading', { name: 'Planner', level: 1 })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Weekly schedule, vertical time axis' })).toBeVisible();
     await expect(page.getByLabel('All-day events', { exact: true }).getByText('All day', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: /vertical/i, exact: true })).toHaveAttribute('aria-pressed', 'true');
+    // Orientation, Calendars and the Daily log live in the "More planner options" menu.
+    await page.getByRole('button', { name: 'More planner options' }).click();
+    await expect(page.getByRole('button', { name: 'vertical', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Add event' }).click();
     const eventDialog = page.getByRole('dialog', { name: 'New event' });
     await expect(eventDialog.getByLabel('Title')).toBeVisible();
     await expect(eventDialog.getByLabel('Start time')).toBeVisible();
-    await eventDialog.getByLabel('Repeat').selectOption('WEEKLY');
+    await eventDialog.getByRole('combobox', { name: 'Repeat' }).click();
+    await page.getByRole('option', { name: 'Weekly' }).click();
     await expect(eventDialog.getByRole('group', { name: 'Recurrence' })).toBeVisible();
     await eventDialog.getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('button', { name: 'Manage' }).click();
@@ -163,7 +167,8 @@ test.describe('Roadmap visual smoke checks', () => {
     await expect(calendarsDialog.getByRole('button', { name: 'Edit' })).toBeVisible();
     await expect(calendarsDialog.getByRole('button', { name: 'Create calendar' })).toBeVisible();
     await calendarsDialog.getByRole('button', { name: 'Done' }).click();
-    await page.getByRole('button', { name: /horizontal/i, exact: true }).click();
+    await page.getByRole('button', { name: 'More planner options' }).click();
+    await page.getByRole('button', { name: 'horizontal', exact: true }).click();
     await expect(page).toHaveURL(/orientation=horizontal/);
     await expect(page.getByRole('region', { name: 'Weekly schedule, horizontal time axis' })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('planner-horizontal-desktop.png') });
@@ -175,17 +180,19 @@ test.describe('Roadmap visual smoke checks', () => {
       { name: 'tablet-landscape', width: 1024, height: 768 },
     ]) {
       await page.setViewportSize(viewport);
-      await page.goto('/planner?orientation=vertical');
-      await expect(page.getByRole('heading', { name: 'Make space for the whole day' })).toBeVisible();
+      await page.goto('/planner?orientation=vertical&view=week');
+      await expect(page.getByRole('heading', { name: 'Planner', level: 1 })).toBeVisible();
       await expectNoHorizontalOverflow(page);
       if (viewport.width < 768) {
         await expect(page.getByLabel(/All-day events for/)).toBeVisible();
       }
       if (viewport.width === 1024) {
-        await expect(page.getByRole('row').getByRole('button', { name: /Sun 30/ })).toBeVisible();
+        // The full week's day headers fit at this width (the dates change with the current week).
+        await expect(page.getByRole('row').getByRole('button', { name: /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d+/ })).toHaveCount(7);
       }
       if (viewport.width < 1024) {
-        await page.getByRole('button', { name: 'Day log' }).click();
+        await page.getByRole('button', { name: 'More planner options' }).click();
+        await page.getByRole('menuitem', { name: 'Day log' }).click();
         await expect(page.getByRole('dialog', { name: 'Daily log' })).toBeVisible();
         await page.getByRole('button', { name: 'Close modal' }).click();
       }
@@ -194,7 +201,7 @@ test.describe('Roadmap visual smoke checks', () => {
 
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/planner?orientation=horizontal');
+    await page.goto('/planner?orientation=horizontal&view=week');
     await expect(page.locator('html')).toHaveClass(/dark/);
     await expectNoHorizontalOverflow(page);
     await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });

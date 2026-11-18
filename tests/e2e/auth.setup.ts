@@ -71,6 +71,8 @@ async function cleanupE2EArtifacts(
     headers
   );
   await deleteMatchingRows(request, supabaseUrl, 'day_tasks', 'name', 'like.e2e-*', headers);
+  // List tasks last: deleting one also removes its linked day task and checklist items.
+  await deleteMatchingRows(request, supabaseUrl, 'tasks', 'name', 'like.e2e-*', headers);
   await deleteMatchingRows(request, supabaseUrl, 'quotes', 'excerpt', 'like.e2e-*', headers);
   await deleteMatchingRows(request, supabaseUrl, 'notes', 'title', 'like.e2e-*', headers);
 }

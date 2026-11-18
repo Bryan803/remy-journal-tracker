@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, useTransition } from 'react';
 import { completeDayTaskAtTime, createDayTask, deleteDayTask, setDayTaskCompleted, updateDayTask, updateDayTaskNote, updateDayTaskProgress, type UpdateDayTaskInput } from '@/actions/day-tasks';
-import { Button, LateBadge, Modal, ModalFooter } from '@/components/ui';
+import { Button, ConfirmModal, LateBadge, Modal, ModalFooter } from '@/components/ui';
 import { breakAwareDaysLate } from '@/lib/breaks';
 import { EntryCardHeader, NoteToggle } from '@/components/entry-notes/EntryCardHeader';
 import { EntryNoteEditor } from '@/components/entry-notes/EntryNoteEditor';
@@ -15,6 +15,7 @@ import { ActionMenu } from '@/components/ui/ActionMenu';
 import { DateChips } from '@/components/ui/DateChips';
 import { formatCalendarDateKey } from '@/lib/calendar-date';
 import { isDayTaskComplete } from '@/lib/daily-progress';
+import { focusedRow, moveFocusOffRow } from '@/lib/ui/focus';
 import type { DayTask, DayTaskType } from '@/types/database';
 
 /** Viewed date key for carryover lists (when set, tasks show a LateBadge) and the break days lateness skips. */
@@ -31,11 +32,21 @@ export function DayTaskList({ initialTasks, date, todayKey, onTasksChange, headi
   const [noticeDate, setNoticeDate] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const tasksRef = useRef(initialTasks);
+  // A new `initialTasks` (fresh server props, or the parent echoing a publish) replaces the list.
+  const [seenInitial, setSeenInitial] = useState(initialTasks);
+  if (initialTasks !== seenInitial) { setSeenInitial(initialTasks); setTasks(initialTasks); }
+  useEffect(() => { tasksRef.current = seenInitial; }, [seenInitial]);
   const completed = tasks.filter(isDayTaskComplete).length;
   const planningOnly = Boolean(todayKey && date > todayKey);
   const publishTasks = (next: DayTask[]) => { tasksRef.current = next; setTasks(next); onTasksChange?.(next); };
   const replaceTask = (task: DayTask) => publishTasks(tasksRef.current.map((item) => item.id === task.id ? task : item));
-  const removeTask = (id: string) => publishTasks(tasksRef.current.filter((item) => item.id !== id));
+  // Focus lands on the heading when the last task goes.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const removeTask = (id: string) => {
+    // A deleted task's card leaves the page: keep keyboard focus on a neighbouring task.
+    moveFocusOffRow(focusedRow(id), () => headingRef.current);
+    publishTasks(tasksRef.current.filter((item) => item.id !== id));
+  };
 
   const lateContext = useMemo(() => ({ asOf: lateAsOf, breakDays: breakDays ? new Set(breakDays) : undefined }), [lateAsOf, breakDays]);
 
@@ -52,12 +63,12 @@ export function DayTaskList({ initialTasks, date, todayKey, onTasksChange, headi
   </section>;
 
   return <LateAsOfContext.Provider value={lateContext}><section aria-labelledby={headingId}>
-    <div className="mb-4 flex items-center justify-between gap-3"><h2 id={headingId} className="text-lg font-semibold text-[var(--card-foreground)]">{heading}</h2><div className="flex items-center gap-2">{tasks.length > 0 && <span className="text-sm text-[var(--muted-foreground)]">{completed}/{tasks.length} done</span>}{showAdd && <Button size="sm" onClick={() => setAdding(true)}>Add task</Button>}</div></div>
+    <div className="mb-4 flex items-center justify-between gap-3"><h2 ref={headingRef} id={headingId} tabIndex={-1} className="text-lg font-semibold text-[var(--card-foreground)] focus-visible:outline-none">{heading}</h2><div className="flex items-center gap-2">{tasks.length > 0 && <span className="text-sm text-[var(--muted-foreground)]">{completed}/{tasks.length} done</span>}{showAdd && <Button size="sm" onClick={() => setAdding(true)}>Add task</Button>}</div></div>
     {planningOnly && <p className="mb-3 rounded-xl bg-[var(--secondary)] px-3 py-2 text-sm text-[var(--muted-foreground)]">Future dates are for planning. You can add or edit tasks now and record results when the day arrives.</p>}
-    {tasks.length === 0 ? showAdd ? <button onClick={() => setAdding(true)} className="min-h-24 w-full rounded-2xl border border-dashed border-[var(--border)] bg-[var(--secondary)]/45 px-5 text-center text-sm text-[var(--muted-foreground)] transition-colors hover:border-[var(--ring)] hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Nothing extra planned for this day. Add a one-off yes/no, time, or tracking task.</button> : null : <div className="space-y-3">{tasks.map((task) => <div key={`${task.id}:${date}`}>{showAssignment && <p className="mb-1.5 px-1 text-xs text-[var(--muted-foreground)]">Originally assigned {task.task_date} · {describeAge(task.task_date, date)}</p>}{planningOnly ? <PlanningTask task={task} date={date} onChange={replaceTask} onDelete={() => removeTask(task.id)} onEdit={() => setEditing(task)} /> : task.type === 'time' ? <TimeTask task={task} date={date} onChange={replaceTask} onDelete={() => removeTask(task.id)} onEdit={() => setEditing(task)} /> : task.type === 'yes_no' ? <YesNoTask task={task} date={date} onChange={replaceTask} onDelete={() => removeTask(task.id)} onEdit={() => setEditing(task)} /> : <TrackTask task={task} date={date} onChange={replaceTask} onDelete={() => removeTask(task.id)} onEdit={() => setEditing(task)} />}</div>)}</div>}
+    {tasks.length === 0 ? showAdd ? <button onClick={() => setAdding(true)} className="min-h-24 w-full rounded-2xl border border-dashed border-[var(--border)] bg-[var(--secondary)]/45 px-5 text-center text-sm text-[var(--muted-foreground)] transition-colors hover:border-[var(--ring)] hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Nothing extra planned for this day. Add a one-off yes/no, time, or tracking task.</button> : null : <div className="space-y-3">{tasks.map((task) => <div key={`${task.id}:${date}`} data-row-id={task.id}>{showAssignment && <p className="mb-1.5 px-1 text-xs text-[var(--muted-foreground)]">Originally assigned {task.task_date} · {describeAge(task.task_date, date)}</p>}{planningOnly ? <PlanningTask task={task} date={date} onChange={replaceTask} onDelete={() => removeTask(task.id)} onEdit={() => setEditing(task)} /> : task.type === 'time' ? <TimeTask task={task} date={date} onChange={replaceTask} onDelete={() => removeTask(task.id)} onEdit={() => setEditing(task)} /> : task.type === 'yes_no' ? <YesNoTask task={task} date={date} onChange={replaceTask} onDelete={() => removeTask(task.id)} onEdit={() => setEditing(task)} /> : <TrackTask task={task} date={date} onChange={replaceTask} onDelete={() => removeTask(task.id)} onEdit={() => setEditing(task)} />}</div>)}</div>}
     {notice && <p role="status" className="mt-3 text-sm text-[var(--muted-foreground)]">{notice}{noticeDate && <> · <Link href={`/?date=${noticeDate}`} className="font-semibold text-[var(--primary)] underline underline-offset-2">View</Link></>}</p>}
     {showAdd && <DayTaskForm key={date} open={adding} date={date} todayKey={todayKey ?? date} pending={pending} onClose={() => setAdding(false)} onCreate={(input) => startTransition(async () => { const result = await createDayTask(input); if (!result.data) return; const created = result.data as DayTask; if (created.task_date === date) publishTasks([...tasksRef.current, created]); else { setNotice(`Added to ${formatCalendarDateKey(created.task_date, { weekday: 'short', day: 'numeric', month: 'short' })}`); setNoticeDate(created.task_date); } setAdding(false); })} />}
-    {editing && <DayTaskEditForm task={editing} todayKey={todayKey ?? date} pending={pending} onClose={() => setEditing(null)} onSave={(input) => startTransition(async () => { const result = await updateDayTask(editing.id, input); if (!result.data) return; const row = result.data as DayTask; const updated = { ...editing, name: row.name, task_date: row.task_date, target_value: row.target_value, target_unit: row.target_unit, updated_at: row.updated_at }; if (updated.task_date === date) replaceTask(updated); else removeTask(updated.id); if (updated.task_date === date) { setNotice('Task updated.'); setNoticeDate(null); } else { setNotice(`Moved to ${formatCalendarDateKey(updated.task_date, { weekday: 'short', day: 'numeric', month: 'short' })}`); setNoticeDate(updated.task_date); } setEditing(null); })} />}
+    {editing && <DayTaskEditForm task={editing} todayKey={todayKey ?? date} pending={pending} onClose={() => setEditing(null)} onSave={(input) => startTransition(async () => { const result = await updateDayTask(editing.id, input); if (!result.data) return; const row = result.data as DayTask; const updated = { ...editing, name: row.name, task_date: row.task_date, target_value: row.target_value, target_unit: row.target_unit, updated_at: row.updated_at }; if (updated.task_date === date) replaceTask(updated); else removeTask(updated.id); if (result.error) { setNotice(result.error.message); setNoticeDate(null); } else if (updated.task_date === date) { setNotice('Task updated.'); setNoticeDate(null); } else { setNotice(`Moved to ${formatCalendarDateKey(updated.task_date, { weekday: 'short', day: 'numeric', month: 'short' })}`); setNoticeDate(updated.task_date); } setEditing(null); })} />}
   </section></LateAsOfContext.Provider>;
 }
 
@@ -137,16 +148,21 @@ function YesNoTask({ task, date, onChange, onDelete, onEdit, compact }: TaskProp
 function TaskShell({ task, date, pending, onChange, onEdit, onDelete, children, inlineControl = false, onToggle, toggleLabel }: { task: DayTask; date?: string; pending: boolean; onChange?: (task: DayTask) => void; onEdit: () => void; onDelete: () => void; children: React.ReactNode; inlineControl?: boolean; onToggle?: () => void; toggleLabel?: string }) {
   const complete = isDayTaskComplete(task);
   const [noteOpen, setNoteOpen] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const linked = Boolean(task.source_task_id);
   const meta = task.type === 'time'
     ? (complete ? `Recorded at ${task.completed_time?.slice(0, 5)}` : 'Record a clock time')
     : task.type === 'yes_no'
       ? (complete ? 'Completed' : 'Simple completion check')
       : `Track progress${complete ? ' · completed' : ''}`;
   const noteToggle = date && onChange ? <NoteToggle hasNote={Boolean(task.note)} open={noteOpen} onToggle={() => setNoteOpen((value) => !value)} /> : undefined;
-  const trailing = <div className="flex items-start gap-2">{inlineControl && !onToggle && <div className="min-w-0">{children}</div>}<ActionMenu label={`Actions for ${task.name}`} disabled={pending} items={[{ label: 'Edit', onSelect: onEdit }, { label: 'Delete', destructive: true, onSelect: onDelete }]} /></div>;
+  const trailing = <div className="flex items-start gap-2">{inlineControl && !onToggle && <div className="min-w-0">{children}</div>}<ActionMenu label={`Actions for ${task.name}`} disabled={pending} items={[{ label: 'Edit', onSelect: onEdit }, { label: 'Delete', destructive: true, onSelect: linked ? () => setConfirmingDelete(true) : onDelete }]} /></div>;
   const late = useContext(LateAsOfContext);
   const lateDays = late.asOf ? breakAwareDaysLate(task.task_date, late.asOf, late.breakDays) : 0;
-  const titleBlock = <span className="min-w-0"><span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"><span className={`min-w-0 truncate ${complete ? 'text-[var(--success)]' : 'text-[var(--card-foreground)]'}`}>{task.name}</span><LateBadge days={lateDays} className="shrink-0" /></span><span className="mt-0.5 block text-xs font-normal text-[var(--muted-foreground)]">{meta}</span></span>;
+  // Kept out of the click-to-complete button (onToggle) so the link is never nested inside a button.
+  const fromTasksLink = <Link href="/tasks" aria-label={`From Tasks: ${task.name}`} className="interaction-target mt-0.5 inline-flex min-h-11 items-center text-xs text-[var(--muted-foreground)] underline underline-offset-2 hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">From Tasks</Link>;
+  const titleBlock = <span className="min-w-0"><span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"><span className={`min-w-0 truncate ${complete ? 'text-[var(--success)]' : 'text-[var(--card-foreground)]'}`}>{task.name}</span><LateBadge days={lateDays} className="shrink-0" /></span><span className="mt-0.5 block text-xs font-normal text-[var(--muted-foreground)]">{meta}</span>{linked && !onToggle && fromTasksLink}</span>;
+  const deleteConfirm = linked ? <ConfirmModal open={confirmingDelete} title="Delete this day task?" pending={pending} onConfirm={() => { setConfirmingDelete(false); onDelete(); }} onClose={() => setConfirmingDelete(false)}>This removes it from this day. It stays in your Tasks list{complete ? ' as done' : ''}.</ConfirmModal> : null;
   const noteEditor = date && onChange ? <EntryNoteEditor label={task.name} initialNote={task.note} open={noteOpen} onSave={async (note) => { const result = await updateDayTaskNote(task.id, date, note); if (result.error || !result.data) throw result.error ?? new Error('Could not save note.'); onChange(result.data as DayTask); return (result.data as DayTask).note ?? null; }} /> : null;
 
   // Click-the-card completion (yes/no only): the clickable surface wraps status + title and sits as
@@ -161,7 +177,9 @@ function TaskShell({ task, date, pending, onChange, onEdit, onDelete, children, 
         </button>
         <div className="flex items-start gap-1">{noteToggle}{trailing}</div>
       </div>
+      {linked && <div className="pl-[30px]">{fromTasksLink}</div>}
       {noteEditor}
+      {deleteConfirm}
     </article>;
   }
 
@@ -174,6 +192,7 @@ function TaskShell({ task, date, pending, onChange, onEdit, onDelete, children, 
     />
     {!inlineControl && <div className="mt-3 min-w-0">{children}</div>}
     {noteEditor}
+    {deleteConfirm}
   </article>;
 }
 

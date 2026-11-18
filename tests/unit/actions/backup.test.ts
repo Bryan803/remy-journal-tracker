@@ -84,3 +84,27 @@ it('rejects anonymous requests and never exports unlisted settings secrets', asy
   mocks.user = null;
   expect((await buildBackup({ sections: ['notes'], includePrivate: false })).error).toBe('Unauthorized');
 });
+
+const other = '00000000-0000-4000-8000-000000000003';
+it('nulls a day_tasks.source_task_id whose task is absent, and keeps one that exists', async () => {
+  const row = { id, name: 'D', task_date: '2026-09-30', type: 'yes_no', source_task_id: other };
+  expect((await importBackupChunk({ section: 'day_tasks', table: 'day_tasks', rows: [row], mode: 'merge' })).error).toBeNull();
+  expect(mocks.insert).toHaveBeenLastCalledWith([{ ...row, user_id: mocks.user, source_task_id: null }]);
+  mocks.rows.tasks = [{ id: other }];
+  await importBackupChunk({ section: 'day_tasks', table: 'day_tasks', rows: [row], mode: 'merge' });
+  expect(mocks.insert).toHaveBeenLastCalledWith([{ ...row, user_id: mocks.user }]);
+});
+it('nulls a link whose task is already linked by another day task (unique link)', async () => {
+  mocks.rows.tasks = [{ id: other }];
+  mocks.rows.day_tasks = [{ id: other, source_task_id: other }];
+  const row = { id, name: 'D', task_date: '2026-09-30', type: 'yes_no', source_task_id: other };
+  await importBackupChunk({ section: 'day_tasks', table: 'day_tasks', rows: [row], mode: 'merge' });
+  expect(mocks.insert).toHaveBeenLastCalledWith([{ ...row, user_id: mocks.user, source_task_id: null }]);
+});
+it('skips task_items whose task is absent and counts them', async () => {
+  mocks.rows.tasks = [{ id: other }];
+  const keep = { id, task_id: other, name: 'Step', is_done: false, position: 0 };
+  const drop = { id: '00000000-0000-4000-8000-000000000004', task_id: '00000000-0000-4000-8000-000000000009', name: 'X', is_done: false, position: 1 };
+  expect(await importBackupChunk({ section: 'backlog', table: 'task_items', rows: [keep, drop], mode: 'merge' })).toEqual({ imported: 1, skipped: 1, error: null });
+  expect(mocks.insert).toHaveBeenCalledWith([{ ...keep, user_id: mocks.user }]);
+});

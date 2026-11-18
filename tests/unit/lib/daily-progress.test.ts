@@ -7,7 +7,7 @@ import type { DayTask, Habit, HabitCompletion } from '@/types/database';
 const timeZone = 'Asia/Bangkok';
 const habit = (overrides: Partial<Habit> = {}): Habit => ({ id: 'habit-1', user_id: 'user-1', category_id: null, name: 'Habit', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, created_at: '2026-08-01T00:00:00Z', updated_at: '', ...overrides });
 const completion = (overrides: Partial<HabitCompletion> = {}): HabitCompletion => ({ id: 'completion-1', habit_id: 'habit-1', completed_date: '2026-08-03', completed: true, value: null, input_text: null, input_image_url: null, created_at: '', ...overrides });
-const task = (overrides: Partial<DayTask> = {}): DayTask => ({ id: 'task-1', user_id: 'user-1', name: 'Task', task_date: '2026-08-01', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, created_at: '', updated_at: '', ...overrides });
+const task = (overrides: Partial<DayTask> = {}): DayTask => ({ id: 'task-1', user_id: 'user-1', name: 'Task', task_date: '2026-08-01', type: 'yes_no', target_value: null, target_unit: null, current_value: null, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '', updated_at: '', ...overrides });
 
 describe('historical day-task carryover', () => {
   const completedBefore = task({ id: 'before', completed_at: '2026-08-02T05:00:00Z' });
