@@ -76,4 +76,25 @@ describe('PlannerSchedule', () => {
     render(<PlannerSchedule dates={dates} selectedDate={dates[1]} todayKey={dates[1]} orientation="vertical" occurrences={[external]} onSelectDate={vi.fn()} onCreate={vi.fn()} onOpen={vi.fn()} />);
     expect(screen.getByRole('button', { name: /Outlook review.*Microsoft Outlook, read only/ })).toBeInTheDocument();
   });
+
+  it('renders the block control inside habit and task blocks only, and presses and keys on it reach neither the block nor the timeline', () => {
+    const onOpen = vi.fn();
+    const onCreate = vi.fn();
+    const taskBlock: PlannerOccurrence = { ...occurrence, id: 'task:1', occurrenceKey: 'task:1:2026-08-25', kind: 'task', sourceId: 't', title: 'Write report', hasConflict: false };
+    const habitBlock: PlannerOccurrence = { ...taskBlock, id: 'habit:1', occurrenceKey: 'habit:1:2026-08-25', kind: 'habit', sourceId: 'h', title: 'Read', startTime: '10:00' };
+    const event: PlannerOccurrence = { ...taskBlock, id: 'event:9', occurrenceKey: 'event:9:2026-08-25', kind: 'event', sourceId: 'e', title: 'Standup', startTime: '12:00' };
+    // The stub control does no event handling of its own: the card's wrapper must keep its events in.
+    render(<PlannerSchedule dates={dates} selectedDate={dates[1]} todayKey={dates[1]} orientation="vertical" occurrences={[taskBlock, habitBlock, event]} onSelectDate={vi.fn()} onCreate={onCreate} onOpen={onOpen} onReschedule={vi.fn()}
+      renderBlockControl={(item) => <button type="button">{`Mark ${item.title}`}</button>} />);
+    expect(screen.getByRole('button', { name: 'Mark Write report' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mark Read' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mark Standup' })).toBeNull();
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Mark Write report' }));
+    fireEvent.pointerUp(screen.getByRole('button', { name: 'Mark Write report' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark Write report' }));
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Mark Write report' }), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Mark Write report' }), { key: ' ' });
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(onCreate).not.toHaveBeenCalled();
+  });
 });

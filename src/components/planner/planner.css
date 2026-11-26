@@ -29,6 +29,7 @@
 .planner-occurrence-log { display: inline-flex; align-items: center; justify-content: center; min-height: 24px; min-width: 24px; border-radius: 999px; color: var(--primary); background: color-mix(in srgb, var(--card) 80%, transparent); }
 .planner-occurrence-log:disabled { opacity: .5; }
 .dark .planner-occurrence-log, .peach-blossom .planner-occurrence-log { color: var(--accent); }
+.planner-occurrence-error { order: -1; align-self: center; max-width: 8rem; margin-right: .2rem; overflow: hidden; border-radius: 999px; background: var(--danger-soft); padding: 0 .35rem; color: var(--danger); font-size: .6rem; font-weight: 700; line-height: 1.1rem; text-overflow: ellipsis; white-space: nowrap; }
 .planner-occurrence-future { position: absolute; top: 2px; right: 2px; z-index: 6; border-radius: 999px; background: color-mix(in srgb, var(--muted-foreground) 15%, transparent); padding: 0 .3rem; color: var(--muted-foreground); font-size: .55rem; font-weight: 700; }
 .planner-note { border-style: dashed; }
 .planner-external { border-style: dashed; background-image: repeating-linear-gradient(135deg, transparent 0, transparent 5px, color-mix(in srgb, var(--planner-color) 8%, transparent) 5px, color-mix(in srgb, var(--planner-color) 8%, transparent) 9px); }

@@ -3,12 +3,12 @@
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { addCalendarDays, assertDateKey, calendarDaysBetween, dateKeyFromDate, localDayIntervalUtc, localDayStartUtc } from '@/lib/calendar-date';
-import { isDayTaskComplete } from '@/lib/daily-progress';
 import { applyDayTaskStatesAsOf } from '@/lib/day-tasks/state';
 import { breakLookbackStart, loadUserBreaks } from '@/lib/breaks/server';
 import { loadHabitLatenessHistory } from '@/lib/habits/lateness-history';
 import { getHabitsDueOnDate } from '@/lib/habits/schedule-rules';
 import { habitBlockLateness } from '@/lib/planner/block-lateness';
+import { buildPlannerBlockTaskStatus, buildPlannerHabitCompletions } from '@/lib/planner/block-status';
 import { loadDayTaskStatesThrough, loadLatenessBlockExceptions } from '@/lib/planner/lateness-reads';
 import { selectUnplannedDueHabits } from '@/lib/planner/due-habits';
 import { buildPlannerOccurrences } from '@/lib/planner/occurrences';
@@ -26,7 +26,8 @@ import {
   validateTime,
 } from '@/lib/planner/validation';
 import { isPrivacyUnlocked } from '@/lib/privacy';
-import type { DayTask, DayTaskState, Habit, Note, Profile } from '@/types/database';
+import { selectAllPages } from '@/lib/supabase/paging';
+import type { DayTask, DayTaskState, Habit, HabitCompletion, Note, Profile } from '@/types/database';
 import type {
   PlannerBlock,
   PlannerBlockException,
@@ -100,6 +101,8 @@ export async function loadPlannerWeek(startDateKey: string, selectedDateKey: str
   let habitsQuery = supabase.from('habits').select('*').eq('user_id', userId).eq('is_active', true).order('name');
   let externalCalendarsQuery = supabase.from('planner_external_calendars').select('*').eq('user_id', userId).eq('is_visible', true).order('name');
   let externalTimedQuery = supabase.from('planner_external_events').select('*').eq('user_id', userId).eq('is_all_day', false).lt('start_at', externalRangeEnd).gt('end_at', externalRangeStart);
+  // Habit block done state: the week's completions (at most 7 rows per habit), narrowed to planned habits below.
+  let weekCompletionsQuery = supabase.from('habit_completions').select('*, habits!inner(user_id, is_private)').eq('habits.user_id', userId).gte('completed_date', startDateKey).lte('completed_date', endDateKey);
   let externalAllDayQuery = supabase.from('planner_external_events').select('*').eq('user_id', userId).eq('is_all_day', true).lte('start_date', endDateKey).gte('end_date', startDateKey);
   if (!includePrivate) {
     calendarsQuery = calendarsQuery.eq('is_private', false);
@@ -110,16 +113,18 @@ export async function loadPlannerWeek(startDateKey: string, selectedDateKey: str
     externalCalendarsQuery = externalCalendarsQuery.eq('is_private', false);
     externalTimedQuery = externalTimedQuery.eq('is_private', false);
     externalAllDayQuery = externalAllDayQuery.eq('is_private', false);
+    weekCompletionsQuery = weekCompletionsQuery.eq('habits.is_private', false);
   }
 
-  const [calendarsResult, eventsResult, eventExceptionsResult, blocksResult, blockExceptionsResult, lateBlockExceptionsResult, tasksResult, statesResult, habitsResult, notesResult, journalResult, dayLogResult, templatesResult, defaultsResult, externalConnectionsResult, externalCalendarsResult, externalTimedResult, externalAllDayResult, lateHistoryRows, breaks] = await Promise.all([
+  const [calendarsResult, eventsResult, eventExceptionsResult, blocksResult, blockExceptionsResult, lateBlockExceptionsResult, tasksResult, statesResult, habitsResult, notesResult, journalResult, dayLogResult, templatesResult, defaultsResult, externalConnectionsResult, externalCalendarsResult, externalTimedResult, externalAllDayResult, lateHistoryRows, breaks, weekCompletionsResult] = await Promise.all([
     calendarsQuery,
     supabase.from('planner_events').select('*').eq('user_id', userId).lte('start_date', endDateKey).or(`recurrence_until.is.null,recurrence_until.gte.${startDateKey}`).order('start_date'),
     supabase.from('planner_event_exceptions').select('*').eq('user_id', userId).or(`and(original_date.gte.${addCalendarDays(startDateKey, -366)},original_date.lte.${endDateKey}),and(moved_date.gte.${startDateKey},moved_date.lte.${endDateKey})`),
     supabase.from('planner_blocks').select('*').eq('user_id', userId).lte('start_date', blocksThrough).eq('is_enabled', true),
     supabase.from('planner_block_exceptions').select('*').eq('user_id', userId).or(`and(original_date.gte.${startDateKey},original_date.lte.${endDateKey}),and(moved_date.gte.${startDateKey},moved_date.lte.${endDateKey})`),
     loadLatenessBlockExceptions(supabase, userId, todayKey),
-    supabase.from('day_tasks').select('*').eq('user_id', userId).order('task_date').order('created_at'),
+    // Paged: task blocks point at the newest and future day tasks, which sort last. id makes the page order unique.
+    selectAllPages<DayTask>((from, to) => supabase.from('day_tasks').select('*').eq('user_id', userId).order('task_date').order('created_at').order('id').range(from, to)),
     loadDayTaskStatesThrough(supabase, userId, statesThrough),
     habitsQuery,
     notesQuery.order('reminder_at'),
@@ -134,6 +139,7 @@ export async function loadPlannerWeek(startDateKey: string, selectedDateKey: str
     loadHabitLatenessHistory(supabase, userId, todayKey),
     // Break days: habit blocks and due habits pause on them, and late badges skip them.
     loadUserBreaks(supabase, userId, breakLookbackStart(todayKey < startDateKey ? todayKey : startDateKey), blocksThrough),
+    weekCompletionsQuery.order('completed_date').order('id'),
   ]);
   const firstError = [calendarsResult, eventsResult, eventExceptionsResult, blocksResult, blockExceptionsResult, lateBlockExceptionsResult, tasksResult, statesResult, habitsResult, notesResult, journalResult, dayLogResult, templatesResult, defaultsResult, externalConnectionsResult, externalCalendarsResult, externalTimedResult, externalAllDayResult].find((result) => result.error)?.error;
   if (firstError) throw new Error(firstError.message);
@@ -180,8 +186,12 @@ export async function loadPlannerWeek(startDateKey: string, selectedDateKey: str
   const blockHabitIds = new Set(blocks.filter((block) => block.habit_id).map((block) => block.habit_id));
   const blockHabits = habits.filter((habit) => blockHabitIds.has(habit.id));
   const blockTaskIds = new Set(blocks.filter((block) => block.task_id).map((block) => block.task_id));
-  const completedBlockTaskIds = applyDayTaskStatesAsOf(tasks.filter((task) => blockTaskIds.has(task.id)), taskStates, todayKey)
-    .filter(isDayTaskComplete).map((task) => task.id);
+  // Task blocks show the day task's status as of today whatever their date, matching Home and /tasks.
+  const blockTaskStatus = buildPlannerBlockTaskStatus(tasks.filter((task) => blockTaskIds.has(task.id)), taskStates, todayKey);
+  const completedBlockTaskIds = Object.values(blockTaskStatus).filter((status) => status.done).map((status) => status.id);
+  // A failed read leaves habit done state unknown (absent) rather than showing every block as not done.
+  const habitCompletions = weekCompletionsResult.error ? undefined
+    : buildPlannerHabitCompletions(blockHabits, (weekCompletionsResult.data ?? []) as HabitCompletion[], startDateKey, endDateKey);
   // Visible habits only (privacy filter above). A failed history read shows no habit badges rather than guessing.
   const lateBlocks = startedBlocks.filter((block) => block.source_type === 'habit' && block.start_date <= todayKey);
   const lateHabitIds = new Set(lateBlocks.map((block) => block.habit_id));
@@ -195,7 +205,7 @@ export async function loadPlannerWeek(startDateKey: string, selectedDateKey: str
     startDateKey, endDateKey, selectedDateKey, timeZone, calendars, externalConnections, externalCalendars, events, eventExceptions,
     blocks, blockExceptions, occurrences, openTasks, dueHabits: unplannedDueHabits, blockHabits, noteReminders,
     journalExists: Boolean(journalResult.data), dayLog, dayLogTemplate, logTemplates: templates,
-    privateLogNotice: !includePrivate, habitBlockLateness: habitLateness, completedBlockTaskIds,
+    privateLogNotice: !includePrivate, habitBlockLateness: habitLateness, completedBlockTaskIds, blockTaskStatus, habitCompletions,
     breakDays: [...breakDays].sort(),
   };
 }

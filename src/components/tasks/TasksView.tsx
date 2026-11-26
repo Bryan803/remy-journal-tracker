@@ -26,6 +26,9 @@ export interface TasksViewProps {
   initialOpenTaskId?: string | null;
 }
 
+/** How long a ticked row stays in place, showing its done mark, before it moves to Done. */
+export const DONE_PAUSE_MS = 1000;
+
 const asListTask = (task: Task): ListTask => ({ ...task, items: [], dayTask: null });
 
 /**
@@ -68,6 +71,9 @@ export function TasksView({ tasks, todayKey, timeZone, breakDays, initialOpenTas
   const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map());
   // Per row with a tick on its way: the done state the latest tap asked for.
   const tickWanted = useRef(new Map<string, boolean>());
+  // Rows just ticked: they stay in the open list, shown done, until their pause runs out.
+  const [holding, setHolding] = useState<ReadonlySet<string>>(new Set());
+  const holdTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const tempSeq = useRef(0);
   // Ids whose origin is known (there before an add started, or returned by an add or import). A row a
   // refresh delivers that is not among them may be an add still waiting for its answer; see `shownAdding`.
@@ -117,10 +123,14 @@ export function TasksView({ tasks, todayKey, timeZone, breakDays, initialOpenTas
       return count === 0;
     });
     const shown = [...shownAdding, ...saved.map((task) => (ticks.has(task.id) ? withDone(task, ticks.get(task.id)!, todayKey, timeZone) : task))];
-    const split = splitListTasks(shown, todayKey, timeZone);
-    const doneCount = shown.length - split.open.length;
-    return { open: order ? inOrder(split.open, order) : split.open, done: split.done, doneCount };
-  }, [adding, saved, knownIds, ticks, order, todayKey, timeZone]);
+    // A held row keeps its place among the open rows (by rank, as `splitListTasks` sorts them), shown done.
+    const held = shown.filter((task) => holding.has(task.id));
+    const rest = held.length ? shown.filter((task) => !holding.has(task.id)) : shown;
+    const split = splitListTasks(rest, todayKey, timeZone);
+    const openRows = held.length ? [...split.open, ...held].sort((a, b) => a.rank - b.rank) : split.open;
+    const doneCount = rest.length - split.open.length;
+    return { open: order ? inOrder(openRows, order) : openRows, done: split.done, doneCount };
+  }, [adding, saved, knownIds, ticks, holding, order, todayKey, timeZone]);
 
   // Tag filter: single-select over the tags on open tasks. A tag nobody carries any more falls back to All.
   const allTags = useMemo(() => [...new Set(open.flatMap((task) => task.tags ?? []))].sort(), [open]);
@@ -131,7 +141,34 @@ export function TasksView({ tasks, todayKey, timeZone, breakDays, initialOpenTas
   const filterActive = activeTag !== null;
 
   // The server only accepts exactly its own open ids, so no reordering while a row is being added or ticked.
-  const reorderLocked = adding.length > 0 || ticks.size > 0;
+  const reorderLocked = adding.length > 0 || ticks.size > 0 || holding.size > 0;
+
+  /** Ends a row's pause early (un-ticked, or its tick failed). Returns whether it was holding. */
+  const release = (id: string): boolean => {
+    const timer = holdTimers.current.get(id);
+    if (timer === undefined) return false;
+    clearTimeout(timer);
+    holdTimers.current.delete(id);
+    setHolding((current) => { const next = new Set(current); next.delete(id); return next; });
+    return true;
+  };
+
+  /** Keeps a just-ticked row in place for `DONE_PAUSE_MS` so its done mark is seen, then lets it move to Done. */
+  const hold = (id: string) => {
+    release(id);
+    setHolding((current) => new Set(current).add(id));
+    holdTimers.current.set(id, setTimeout(() => {
+      holdTimers.current.delete(id);
+      // The row leaves its list now: keep keyboard focus in the list it left.
+      moveFocusOffRow(focusedRow(id), () => titleRef.current);
+      setHolding((current) => { const next = new Set(current); next.delete(id); return next; });
+    }, DONE_PAUSE_MS));
+  };
+
+  useEffect(() => {
+    const timers = holdTimers.current;
+    return () => { for (const timer of timers.values()) clearTimeout(timer); timers.clear(); };
+  }, []);
 
   const add = async (names: string[]): Promise<{ error: Error | null }> => {
     // Optimistic rows rank above everything already shown, first name on top.
@@ -167,9 +204,18 @@ export function TasksView({ tasks, todayKey, timeZone, breakDays, initialOpenTas
   };
 
   const toggle = async (task: ListTask, nextDone: boolean) => {
-    // The row leaves its list at once: keep keyboard focus in the list it left.
-    moveFocusOffRow(focusedRow(task.id), () => titleRef.current);
-    announce(nextDone ? `Moved to Done: ${task.name}` : `Moved back to Tasks: ${task.name}`);
+    if (nextDone) {
+      // The row stays put, shown done, for a moment; it (and focus, if on it) moves once the pause ends.
+      hold(task.id);
+      announce(`Moved to Done: ${task.name}`);
+    } else if (release(task.id)) {
+      // Un-ticked during its pause: it never left, so focus stays where it is.
+      announce(`Kept in Tasks: ${task.name}`);
+    } else {
+      // The row leaves the Done list at once: keep keyboard focus in the list it left.
+      moveFocusOffRow(focusedRow(task.id), () => titleRef.current);
+      announce(`Moved back to Tasks: ${task.name}`);
+    }
     setTicks((current) => new Map(current).set(task.id, nextDone));
     // Taps on one row go to the server one at a time: a tap made while an earlier one is on its way
     // only updates what the row should end up as, and is sent (if still needed) once that is answered.
@@ -191,7 +237,11 @@ export function TasksView({ tasks, todayKey, timeZone, breakDays, initialOpenTas
     // A failure drops any tap still waiting: the row goes back to what the server has.
     tickWanted.current.delete(task.id);
     setTicks((current) => { const next = new Map(current); next.delete(task.id); return next; });
-    if (!ok) addToast(`Couldn’t update “${task.name}”. Try again.`, 'error');
+    if (!ok) {
+      // The row goes back to what the server has; a pause still running has nothing left to show.
+      release(task.id);
+      addToast(`Couldn’t update “${task.name}”. Try again.`, 'error');
+    }
   };
 
   const reorder = (orderedIds: string[]) => {
@@ -205,7 +255,7 @@ export function TasksView({ tasks, todayKey, timeZone, breakDays, initialOpenTas
   // open set even if tasks were added or ticked meanwhile. One save at a time, so a quick second move
   // can never reach the server before the first.
   useEffect(() => {
-    if (!order || orderSaving.current || sentSeq.current === orderSeq.current || adding.length > 0 || ticks.size > 0) return;
+    if (!order || orderSaving.current || sentSeq.current === orderSeq.current || adding.length > 0 || ticks.size > 0 || holding.size > 0) return;
     const seq = orderSeq.current;
     sentSeq.current = seq;
     orderSaving.current = true;
@@ -221,7 +271,7 @@ export function TasksView({ tasks, todayKey, timeZone, breakDays, initialOpenTas
       if (!ok) addToast('Couldn’t save the new order. Try again.', 'error');
       setOrderRound((round) => round + 1);
     })();
-  }, [order, orderRound, saved, adding.length, ticks.size, todayKey, timeZone, addToast]);
+  }, [order, orderRound, saved, adding.length, ticks.size, holding.size, todayKey, timeZone, addToast]);
 
   // Move up / Move down in the sheet: the keyboard and pointer alternative to dragging, through the same
   // reorder path (and the same locks). Offered for open, saved tasks while the whole list is shown.

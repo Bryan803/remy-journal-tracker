@@ -35,12 +35,23 @@ async function requireEditableTaskDate(
   dateKey: string,
 ) {
   assertDateKey(dateKey);
-  assertResultDateEditable(dateKey, await profileTodayKey(supabase, userId));
+  const todayKey = await profileTodayKey(supabase, userId);
+  assertResultDateEditable(dateKey, todayKey);
+  return todayKey;
 }
 
-/** Day tasks can be linked to list tasks, so every change also refreshes the Tasks page. */
+/** The profile today when dateKey is editable, otherwise the error. */
+function editableTaskDate(supabase: Awaited<ReturnType<typeof createClient>>, userId: string, dateKey: string) {
+  return requireEditableTaskDate(supabase, userId, dateKey).catch((error: Error) => error);
+}
+
+/** Day tasks show on Home and the planner and can be linked to list tasks, so every change refreshes all three. */
+function revalidateDayTaskViews() {
+  for (const path of ['/', '/planner', '/tasks']) revalidatePath(path);
+}
+
 function refreshDayTasks<T extends { error: unknown }>(result: T): T {
-  if (!result.error) revalidatePath('/tasks');
+  if (!result.error) revalidateDayTaskViews();
   return result;
 }
 
@@ -76,6 +87,38 @@ async function saveState(
   return refreshDayTasks({
     data: result.data ? applyDayTaskStateAsOf(task, [result.data as DayTaskState], dateKey) : null,
     error: result.error,
+  });
+}
+
+type ProgressValues = Pick<DayTaskState, 'current_value' | 'completed_time' | 'submitted_at' | 'completed_at'>;
+
+/**
+ * Saves a progress or completion state. A task dated after dateKey (ticked ahead from the planner) goes through
+ * save_day_task_state, which in one transaction drops the task's blank later states, so the blank row on the old
+ * date cannot undo the progress once that date arrives, and moves the task to today when the write completes it
+ * today. Other writes keep the plain upsert.
+ */
+async function saveProgressState(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  task: DayTask,
+  dateKey: string,
+  todayKey: string,
+  values: ProgressValues,
+) {
+  if (task.task_date <= dateKey) return saveState(supabase, task, dateKey, values);
+  const result = await (supabase as any).rpc('save_day_task_state', {
+    p_task_id: task.id,
+    p_state_date: dateKey,
+    p_today: todayKey,
+    p_current_value: values.current_value,
+    p_completed_time: values.completed_time,
+    p_submitted_at: values.submitted_at,
+    p_completed_at: values.completed_at,
+  });
+  const saved = result.error ? null : result.data as { task: DayTask; state: DayTaskState } | null;
+  return refreshDayTasks({
+    data: saved ? applyDayTaskStateAsOf({ ...task, ...saved.task }, [saved.state], dateKey) : null,
+    error: result.error ?? (saved ? null : new Error('Task not found')),
   });
 }
 
@@ -128,7 +171,7 @@ export async function updateDayTask(taskId: string, input: UpdateDayTaskInput) {
   // A rename also renames the linked list task (the reverse of updateTask's sync). The day name is the list
   // name shortened to fit, so a day name equal to that shortening (rescheduleTask, a no-op save) is not a
   // rename and must never truncate the full list name. The day rename stands either way.
-  revalidatePath('/tasks');
+  revalidateDayTaskViews();
   const renamed = { data: result.data as DayTask, error: null };
   const notSynced = { data: result.data as DayTask, error: new Error('Renamed on this day, but not in your Tasks list. Try again.') };
   const listTask = await (supabase as any).from('tasks').select('name').eq('id', task.source_task_id).eq('user_id', userId).maybeSingle();
@@ -143,15 +186,15 @@ export async function updateDayTaskProgress(taskId: string, dateKey: string, val
   const { supabase, userId, error: authError } = await authenticatedClient();
   if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
   const [editable, result] = await Promise.all([
-    requireEditableTaskDate(supabase, userId, dateKey).then(() => null).catch((error: Error) => error),
+    editableTaskDate(supabase, userId, dateKey),
     getOwnedTask(supabase, userId, taskId),
   ]);
-  if (editable) return { data: null, error: editable };
+  if (editable instanceof Error) return { data: null, error: editable };
   const task = result.data as DayTask | null;
   if (result.error || !task || task.type !== 'track') return { data: null, error: result.error ?? new Error('Tracking task not found') };
   const currentValue = Math.max(0, Math.round(value * 100) / 100);
   const submittedAt = new Date().toISOString();
-  return saveState(supabase, task, dateKey, {
+  return saveProgressState(supabase, task, dateKey, editable, {
     current_value: currentValue,
     completed_time: null,
     submitted_at: submittedAt,
@@ -164,14 +207,14 @@ export async function completeDayTaskAtTime(taskId: string, dateKey: string, com
   if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(completedTime)) return { data: null, error: new Error('Enter a valid time.') };
   const [editable, result] = await Promise.all([
-    requireEditableTaskDate(supabase, userId, dateKey).then(() => null).catch((error: Error) => error),
+    editableTaskDate(supabase, userId, dateKey),
     getOwnedTask(supabase, userId, taskId),
   ]);
-  if (editable) return { data: null, error: editable };
+  if (editable instanceof Error) return { data: null, error: editable };
   const task = result.data as DayTask | null;
   if (result.error || !task || task.type !== 'time') return { data: null, error: result.error ?? new Error('Time task not found') };
   const submittedAt = new Date().toISOString();
-  return saveState(supabase, task, dateKey, { current_value: null, completed_time: completedTime, submitted_at: submittedAt, completed_at: submittedAt });
+  return saveProgressState(supabase, task, dateKey, editable, { current_value: null, completed_time: completedTime, submitted_at: submittedAt, completed_at: submittedAt });
 }
 
 export async function setDayTaskCompleted(taskId: string, dateKey: string, completed: boolean) {
@@ -181,15 +224,15 @@ export async function setDayTaskCompleted(taskId: string, dateKey: string, compl
   // independent — run them in one round-trip instead of four serial hops (cuts tap latency,
   // especially cross-region on hosted Supabase).
   const [editable, result, previous] = await Promise.all([
-    requireEditableTaskDate(supabase, userId, dateKey).then(() => null).catch((error: Error) => error),
+    editableTaskDate(supabase, userId, dateKey),
     getOwnedTask(supabase, userId, taskId),
     effectiveState(supabase, userId, taskId, dateKey),
   ]);
-  if (editable) return { data: null, error: editable };
+  if (editable instanceof Error) return { data: null, error: editable };
   const task = result.data as DayTask | null;
   if (result.error || !task || task.type !== 'yes_no') return { data: null, error: result.error ?? new Error('Yes/no task not found') };
   const submittedAt = new Date().toISOString();
-  return saveState(supabase, task, dateKey, {
+  return saveProgressState(supabase, task, dateKey, editable, {
     current_value: previous?.current_value ?? null,
     completed_time: previous?.completed_time ?? null,
     submitted_at: submittedAt,
@@ -222,6 +265,5 @@ export async function deleteDayTask(taskId: string) {
   const { supabase, userId, error: authError } = await authenticatedClient();
   if (authError || !userId) return { error: new Error('Unauthorized') };
   const result = await (supabase as any).from('day_tasks').delete().eq('id', taskId).eq('user_id', userId);
-  if (!result.error) revalidatePath('/');
   return refreshDayTasks(result);
 }

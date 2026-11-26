@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlannerWorkspace } from '@/components/planner/PlannerWorkspace';
 import type { PlannerOccurrence, PlannerWeekData } from '@/types/planner';
 import type { DayTask, Habit } from '@/types/database';
@@ -25,6 +25,11 @@ vi.mock('@/actions/planner', () => ({
 }));
 const completions = vi.hoisted(() => ({ recordCompletion: vi.fn(async () => ({ data: {}, error: null })) }));
 vi.mock('@/lib/habits/completions', () => completions);
+const dayTasks = vi.hoisted(() => ({
+  setDayTaskCompleted: vi.fn(async () => ({ data: { completed_at: '2026-08-26T10:00:00Z' }, error: null })),
+  updateDayTaskProgress: vi.fn(), completeDayTaskAtTime: vi.fn(),
+}));
+vi.mock('@/actions/day-tasks', () => dayTasks);
 
 const task = (id: string): DayTask => ({
   id, user_id: 'user', name: `Task ${id}`, task_date: '2026-08-24', type: 'yes_no',
@@ -42,7 +47,7 @@ const data: PlannerWeekData = {
   calendars: [], externalConnections: [], externalCalendars: [], events: [], eventExceptions: [],
   blocks: [], blockExceptions: [], occurrences: [],
   openTasks: [task('a'), task('b')], dueHabits: [habit('x'), habit('y')], blockHabits: [], noteReminders: [],
-  journalExists: false, dayLog: null, dayLogTemplate: null, logTemplates: [], privateLogNotice: false,
+  journalExists: false, dayLog: null, dayLogTemplate: null, logTemplates: [], privateLogNotice: false, habitCompletions: {},
 };
 
 describe('PlannerWorkspace rail', () => {
@@ -269,3 +274,122 @@ describe('PlannerWorkspace late block badges', () => {
   });
 });
 
+
+describe('PlannerWorkspace block marks', () => {
+  const TODAY = '2026-08-26';
+  // jsdom has no pointer capture; pressing a draggable block card calls setPointerCapture.
+  const pointerCapture = ['setPointerCapture', 'releasePointerCapture', 'hasPointerCapture'] as const;
+  const originalPointerCapture = pointerCapture.map((name) => [name, Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)] as const);
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${TODAY}T12:00:00Z`));
+    for (const name of pointerCapture) Object.defineProperty(HTMLElement.prototype, name, { configurable: true, writable: true, value: name === 'hasPointerCapture' ? () => false : () => {} });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    for (const [name, descriptor] of originalPointerCapture) {
+      if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor);
+      else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name];
+    }
+  });
+  const occurrenceOf = (kind: 'task' | 'habit', blockId: string, dateKey: string, title: string): PlannerOccurrence => ({
+    id: `${blockId}:${dateKey}`, occurrenceKey: `${kind}:${blockId}:${dateKey}`, kind, sourceId: blockId, title,
+    dateKey, endDateKey: dateKey, isAllDay: false, startTime: '09:00', durationMinutes: 60, colorToken: 'blue',
+    calendarId: null, reminderOffsets: [],
+  });
+  const taskBlock = (dateKey: string) => ({ id: 'tb', user_id: 'user', source_type: 'task' as const, task_id: 'a', habit_id: null, start_date: dateKey, start_time: '09:00', duration_minutes: 60, reminder_offsets: [], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' });
+  const habitBlock = { ...taskBlock('2026-08-01'), id: 'hb', source_type: 'habit' as const, task_id: null, habit_id: 'h1' };
+  const taskStatus = (overrides: Partial<NonNullable<PlannerWeekData['blockTaskStatus']>[string]> = {}) => ({
+    a: { id: 'a', name: 'Write report', task_date: '2026-08-24', type: 'yes_no' as const, target_value: null, target_unit: null, current_value: null,
+      completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, state_date: null, done: false, ...overrides },
+  });
+  const props = (overrides: Partial<PlannerWeekData>) => ({ initialData: { ...data, selectedDateKey: TODAY, ...overrides }, reminderCues: [], todayKey: TODAY, initialOrientation: 'vertical' as const, initialView: 'week' as const });
+
+  it('seeds a habit block from the loaded completion for its date and unticks with completed: false', () => {
+    completions.recordCompletion.mockClear();
+    const habitCompletions = { [`h1:${TODAY}`]: { id: 'c', habit_id: 'h1', completed_date: TODAY, completed: true, value: null, input_text: null, input_image_url: null, created_at: '', done: true } };
+    render(<PlannerWorkspace {...props({ blocks: [habitBlock], blockHabits: [habit('h1')], habitCompletions, occurrences: [occurrenceOf('habit', 'hb', '2026-08-25', 'Habit h1'), occurrenceOf('habit', 'hb', TODAY, 'Habit h1')] })} />);
+    // Only today's occurrence has a completion; yesterday's stays not done.
+    expect(screen.getAllByRole('button', { name: 'Mark Habit h1 complete' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Mark Habit h1 incomplete' }));
+    expect(completions.recordCompletion).toHaveBeenCalledWith(expect.objectContaining({ habitId: 'h1', dateKey: TODAY, completed: false }));
+  });
+
+  it('shows no habit block mark when the completions read failed', () => {
+    render(<PlannerWorkspace {...props({ blocks: [habitBlock], blockHabits: [{ ...habit('h1'), type: 'count' as const, target_value: 8 }], habitCompletions: undefined, occurrences: [occurrenceOf('habit', 'hb', TODAY, 'Habit h1')] })} />);
+    expect(screen.queryByRole('button', { name: /^Log Habit h1/ })).toBeNull();
+    expect(document.querySelector('.status-mark')).toBeNull();
+  });
+
+  it('a future-dated task block shows its status and ticks for today without opening the editor', async () => {
+    dayTasks.setDayTaskCompleted.mockClear();
+    navigation.refresh.mockClear();
+    render(<PlannerWorkspace {...props({ blocks: [taskBlock('2026-08-29')], blockTaskStatus: taskStatus(), completedBlockTaskIds: [], occurrences: [occurrenceOf('task', 'tb', '2026-08-29', 'Write report')] })} />);
+    expect(screen.queryByText('Planned')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Mark Write report complete' }));
+    expect(dayTasks.setDayTaskCompleted).toHaveBeenCalledWith('a', TODAY, true);
+    await screen.findByRole('button', { name: 'Mark Write report incomplete' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(navigation.refresh).not.toHaveBeenCalled();
+  });
+
+  it('Enter on a block mark does not open the block editor or a new event', () => {
+    dayTasks.setDayTaskCompleted.mockClear();
+    render(<PlannerWorkspace {...props({ blocks: [taskBlock(TODAY)], blockTaskStatus: taskStatus(), completedBlockTaskIds: [], occurrences: [occurrenceOf('task', 'tb', TODAY, 'Write report')] })} />);
+    const markButton = screen.getByRole('button', { name: 'Mark Write report complete' });
+    fireEvent.keyDown(markButton, { key: 'Enter' });
+    fireEvent.keyDown(markButton, { key: ' ' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('shows a done task as done and updates the mark and late badge when fresh data arrives', () => {
+    const occurrences = [occurrenceOf('task', 'tb', '2026-08-24', 'Write report')];
+    const { rerender } = render(<PlannerWorkspace {...props({ blocks: [taskBlock('2026-08-24')], blockTaskStatus: taskStatus(), completedBlockTaskIds: [], occurrences })} />);
+    const card = () => screen.getByRole('button', { name: /^Write report, 2026-08-24 at/ });
+    expect(card()).toHaveTextContent('Late 2d');
+    rerender(<PlannerWorkspace {...props({ blocks: [taskBlock('2026-08-24')], blockTaskStatus: taskStatus({ completed_at: '2026-08-26T10:00:00Z', done: true }), completedBlockTaskIds: ['a'], occurrences })} />);
+    expect(card()).not.toHaveTextContent(/Late \d+d/);
+    expect(screen.getByRole('button', { name: 'Mark Write report incomplete' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  const trackStatus = (id: string, name: string) => ({ id, name, task_date: TODAY, type: 'track' as const, target_value: 5, target_unit: 'pages', current_value: 1,
+    completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, state_date: null, done: false });
+
+  it('clicks, presses and keys inside a block popover reach neither the block nor the timeline', () => {
+    render(<PlannerWorkspace {...props({ blocks: [taskBlock(TODAY)], blockTaskStatus: { a: trackStatus('a', 'Write report') }, completedBlockTaskIds: [], occurrences: [occurrenceOf('task', 'tb', TODAY, 'Write report')] })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Log Write report' }));
+    const popover = screen.getByRole('dialog', { name: 'Log Write report' });
+    const input = screen.getByRole('textbox', { name: 'Write report value' });
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Increase Write report value' }));
+    fireEvent.pointerUp(screen.getByRole('button', { name: 'Increase Write report value' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Write report value' }));
+    fireEvent.pointerDown(popover);
+    fireEvent.click(popover);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(input, { key: ' ' });
+    // Only the popover is open: no block editor, no new-event form.
+    expect(screen.getAllByRole('dialog')).toEqual([popover]);
+    expect(input).toHaveValue('2');
+  });
+
+  it('pressing another block or mark closes an open popover', () => {
+    const second = { ...taskBlock(TODAY), id: 'tb2', task_id: 'b', start_time: '11:00' };
+    const occurrences = [occurrenceOf('task', 'tb', TODAY, 'Write report'), { ...occurrenceOf('task', 'tb2', TODAY, 'Read chapter'), startTime: '11:00' }];
+    render(<PlannerWorkspace {...props({ blocks: [taskBlock(TODAY), second], blockTaskStatus: { a: trackStatus('a', 'Write report'), b: trackStatus('b', 'Read chapter') }, completedBlockTaskIds: [], occurrences })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Log Write report' }));
+    expect(screen.getByRole('dialog', { name: 'Log Write report' })).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByRole('button', { name: /^Read chapter, 2026-08-26 at/ }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Pressing the other block's mark closes this popover and opens only that one.
+    fireEvent.click(screen.getByRole('button', { name: 'Log Write report' }));
+    const otherMark = screen.getByRole('button', { name: 'Log Read chapter' });
+    fireEvent.pointerDown(otherMark);
+    fireEvent.click(otherMark);
+    expect(screen.getAllByRole('dialog').map((dialog) => dialog.getAttribute('aria-label'))).toEqual(['Log Read chapter']);
+  });
+
+  it('renders no mark on a task block without a loaded status', () => {
+    render(<PlannerWorkspace {...props({ blocks: [taskBlock(TODAY)], completedBlockTaskIds: [], occurrences: [occurrenceOf('task', 'tb', TODAY, 'Write report')] })} />);
+    expect(screen.queryByRole('button', { name: /Mark Write report/ })).toBeNull();
+  });
+});

@@ -13,6 +13,7 @@ interface Call { table: string; ops: string[]; range: [number, number] | null }
 let tableRows: Record<string, Row[]> = {};
 let calls: Call[] = [];
 let failTable: string | null = null;
+const privacy = vi.hoisted(() => ({ unlocked: true }));
 
 const rowsFor = (table: string) => tableRows[table] ?? [];
 
@@ -42,7 +43,7 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
-vi.mock('@/lib/privacy', () => ({ isPrivacyUnlocked: async () => true }));
+vi.mock('@/lib/privacy', () => ({ isPrivacyUnlocked: async () => privacy.unlocked }));
 
 // Today is Wed 2026-08-26 (UTC). Weeks below are Monday-based.
 const TODAY = '2026-08-26';
@@ -82,6 +83,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-08-26T12:00:00.000Z'));
   calls = [];
   failTable = null;
+  privacy.unlocked = true;
   tableRows = { profiles: [{ timezone: 'UTC' }] };
 });
 afterEach(() => vi.useRealTimers());
@@ -269,5 +271,203 @@ describe('loadPlannerWeek result shape', () => {
   it('echoes the week window, timezone and privacy notice', async () => {
     const result = await loadPlannerWeek(WEEK_START, TODAY);
     expect(result).toMatchObject({ startDateKey: WEEK_START, endDateKey: WEEK_END, selectedDateKey: TODAY, timeZone: 'UTC', privateLogNotice: false });
+  });
+});
+
+describe('loadPlannerWeek habit completions for planned habits', () => {
+  const completion = (over: Row = {}) => ({
+    id: 'c1', habit_id: 'h1', completed_date: '2026-08-25', completed: true, value: null, input_text: null, input_image_url: null,
+    completed_time: null, tracker_response: null, created_at: '2026-08-25T09:00:00.000Z', ...over,
+  });
+  const weekReads = () => callsTo('habit_completions').filter((call) => !call.range);
+
+  it('reads the week range once and keys rows by habit and date', async () => {
+    tableRows.habits = [habit()];
+    tableRows.planner_blocks = [block()];
+    tableRows.habit_completions = [completion(), completion({ id: 'c2', completed_date: TODAY, completed: false })];
+    const result = await loadPlannerWeek(WEEK_START, TODAY);
+    expect(weekReads()).toHaveLength(1);
+    expect(weekReads()[0].ops).toEqual(expect.arrayContaining([
+      'eq:habits.user_id,user-1', `gte:completed_date,${WEEK_START}`, `lte:completed_date,${WEEK_END}`,
+    ]));
+    expect(Object.keys(result.habitCompletions ?? {}).sort()).toEqual([`h1:2026-08-25`, `h1:${TODAY}`]);
+    expect(result.habitCompletions?.['h1:2026-08-25']).toMatchObject({ id: 'c1', habit_id: 'h1', completed_date: '2026-08-25', done: true });
+    expect(result.habitCompletions?.[`h1:${TODAY}`]).toMatchObject({ id: 'c2', done: false });
+    expect(result.habitCompletions?.['h1:2026-08-25']).not.toHaveProperty('habits');
+  });
+
+  it('marks a count habit done only once the logged value reaches the target, and keeps the value', async () => {
+    tableRows.habits = [habit({ type: 'count', target_value: 8 })];
+    tableRows.planner_blocks = [block()];
+    tableRows.habit_completions = [
+      completion({ id: 'partial', completed_date: '2026-08-24', value: 3 }),
+      completion({ id: 'full', completed_date: '2026-08-25', value: 8 }),
+    ];
+    const result = await loadPlannerWeek(WEEK_START, TODAY);
+    expect(result.habitCompletions?.['h1:2026-08-24']).toMatchObject({ value: 3, done: false });
+    expect(result.habitCompletions?.['h1:2026-08-25']).toMatchObject({ value: 8, done: true });
+  });
+
+  it('drops rows outside the week and rows of habits without blocks this week', async () => {
+    tableRows.habits = [habit(), habit({ id: 'h2', name: 'Read' })];
+    tableRows.planner_blocks = [block()];
+    tableRows.habit_completions = [
+      completion({ id: 'before', completed_date: '2026-08-23' }),
+      completion({ id: 'after', completed_date: '2026-08-31' }),
+      completion({ id: 'unplanned', habit_id: 'h2' }),
+      completion({ id: 'hidden', habit_id: 'private-habit' }),
+    ];
+    const result = await loadPlannerWeek(WEEK_START, TODAY);
+    expect(result.habitCompletions).toEqual({});
+  });
+
+  it('filters private habits in the database when privacy is locked', async () => {
+    privacy.unlocked = false;
+    tableRows.habits = [habit()];
+    tableRows.planner_blocks = [block()];
+    await loadPlannerWeek(WEEK_START, TODAY);
+    expect(weekReads()[0].ops).toEqual(expect.arrayContaining(['select:*, habits!inner(user_id, is_private)', 'eq:habits.is_private,false']));
+  });
+
+  it('does not filter private habits when privacy is unlocked', async () => {
+    tableRows.habits = [habit()];
+    tableRows.planner_blocks = [block()];
+    await loadPlannerWeek(WEEK_START, TODAY);
+    expect(weekReads()[0].ops).not.toContain('eq:habits.is_private,false');
+  });
+
+  it('leaves habit completions absent when the read fails', async () => {
+    tableRows.habits = [habit()];
+    tableRows.planner_blocks = [block()];
+    failTable = 'habit_completions';
+    const result = await loadPlannerWeek(WEEK_START, TODAY);
+    expect(result.habitCompletions).toBeUndefined();
+  });
+});
+
+describe('loadPlannerWeek block task status as of today', () => {
+  const taskBlock = (over: Row = {}) => block({ id: 'tb', source_type: 'task', task_id: 't1', habit_id: null, ...over });
+  const done = (date: string) => ({ state_date: date, completed_at: `${date}T09:00:00.000Z`, submitted_at: `${date}T09:00:00.000Z` });
+
+  it('carries a completion on an earlier date forward to today', async () => {
+    tableRows.day_tasks = [task()];
+    tableRows.planner_blocks = [taskBlock()];
+    tableRows.day_task_states = [taskState(1, done('2026-08-21'))];
+    const result = await loadPlannerWeek(WEEK_START, WEEK_START);
+    expect(result.blockTaskStatus?.t1).toMatchObject({ id: 't1', name: 'Write', type: 'yes_no', state_date: '2026-08-21', done: true });
+    expect(result.completedBlockTaskIds).toEqual(['t1']);
+  });
+
+  it('is not done when today has an undone state after a done one', async () => {
+    tableRows.day_tasks = [task()];
+    tableRows.planner_blocks = [taskBlock()];
+    tableRows.day_task_states = [taskState(1, done('2026-08-21')), taskState(2, { state_date: TODAY })];
+    const result = await loadPlannerWeek(WEEK_START, WEEK_START);
+    expect(result.blockTaskStatus?.t1).toMatchObject({ state_date: TODAY, done: false });
+    expect(result.completedBlockTaskIds).toEqual([]);
+  });
+
+  it('shows a future-dated task completed today as done', async () => {
+    // A tick ahead of the task's date moves the task to today; its block stays on the planned day.
+    tableRows.day_tasks = [task({ task_date: TODAY })];
+    tableRows.planner_blocks = [taskBlock({ start_date: '2026-08-29' })];
+    tableRows.day_task_states = [taskState(1, done(TODAY))];
+    const result = await loadPlannerWeek(WEEK_START, '2026-08-29');
+    expect(result.blockTaskStatus?.t1).toMatchObject({ task_date: TODAY, done: true });
+    expect(result.completedBlockTaskIds).toEqual(['t1']);
+  });
+
+  it('stays done when the old task date arrives after an early tick moved the task', async () => {
+    // Ticked on Wed 08-26 for Sat 08-29: task_date moved to 08-26 and the blank 08-29 state was removed.
+    vi.setSystemTime(new Date('2026-08-29T12:00:00.000Z'));
+    tableRows.day_tasks = [task({ task_date: '2026-08-26', created_at: '2026-08-24T00:00:00.000Z' })];
+    tableRows.planner_blocks = [taskBlock({ start_date: '2026-08-29' })];
+    tableRows.day_task_states = [taskState(1, done('2026-08-26'))];
+    const result = await loadPlannerWeek(WEEK_START, '2026-08-29');
+    expect(result.blockTaskStatus?.t1).toMatchObject({ task_date: '2026-08-26', state_date: '2026-08-26', done: true });
+    expect(result.completedBlockTaskIds).toEqual(['t1']);
+  });
+
+  it('exposes track and time values, and only for block tasks', async () => {
+    tableRows.day_tasks = [
+      task({ id: 'track', type: 'track', target_value: 5, target_unit: 'pages' }),
+      task({ id: 'clock', type: 'time' }),
+      task({ id: 'loose' }),
+    ];
+    tableRows.planner_blocks = [taskBlock({ id: 'b-track', task_id: 'track' }), taskBlock({ id: 'b-clock', task_id: 'clock' })];
+    tableRows.day_task_states = [
+      taskState(1, { task_id: 'track', state_date: '2026-08-25', current_value: 3 }),
+      taskState(2, { task_id: 'clock', state_date: TODAY, completed_time: '07:30' }),
+    ];
+    const result = await loadPlannerWeek(WEEK_START, TODAY);
+    expect(Object.keys(result.blockTaskStatus ?? {}).sort()).toEqual(['clock', 'track']);
+    expect(result.blockTaskStatus?.track).toMatchObject({ type: 'track', target_value: 5, target_unit: 'pages', current_value: 3, done: false });
+    expect(result.blockTaskStatus?.clock).toMatchObject({ type: 'time', completed_time: '07:30', done: true });
+    expect(result.completedBlockTaskIds).toEqual(['clock']);
+  });
+
+  it('keeps completedBlockTaskIds equal to the done entries of the status map', async () => {
+    tableRows.day_tasks = [task(), task({ id: 't2', name: 'Call' }), task({ id: 't3', name: 'Ship' })];
+    tableRows.planner_blocks = [taskBlock(), taskBlock({ id: 'tb2', task_id: 't2' }), taskBlock({ id: 'tb3', task_id: 't3' })];
+    tableRows.day_task_states = [taskState(1, done('2026-08-22')), taskState(2, { task_id: 't3', ...done('2026-08-25') })];
+    const result = await loadPlannerWeek(WEEK_START, TODAY);
+    const doneIds = Object.values(result.blockTaskStatus ?? {}).filter((status) => status.done).map((status) => status.id);
+    expect([...(result.completedBlockTaskIds ?? [])].sort()).toEqual(doneIds.sort());
+    expect(doneIds.sort()).toEqual(['t1', 't3']);
+  });
+
+  it('uses today in a past week: a state dated today marks the block task done', async () => {
+    tableRows.day_tasks = [task({ task_date: '2026-08-18' })];
+    tableRows.planner_blocks = [taskBlock({ start_date: '2026-08-18' })];
+    tableRows.day_task_states = [taskState(1, done(TODAY))];
+    const result = await loadPlannerWeek('2026-08-17', '2026-08-18');
+    expect(result.blockTaskStatus?.t1).toMatchObject({ state_date: TODAY, done: true });
+    expect(result.completedBlockTaskIds).toEqual(['t1']);
+  });
+
+  it('carries early partial track progress to the task\'s own date, which it keeps', async () => {
+    // Logged 2 of 5 on Wed 08-26 for Sat 08-29: not complete, so no move; the blank 08-29 state was removed.
+    vi.setSystemTime(new Date('2026-08-29T12:00:00.000Z'));
+    tableRows.day_tasks = [task({ task_date: '2026-08-29', type: 'track', target_value: 5, target_unit: 'pages', created_at: '2026-08-24T00:00:00.000Z' })];
+    tableRows.planner_blocks = [taskBlock({ start_date: '2026-08-29' })];
+    tableRows.day_task_states = [taskState(1, { state_date: '2026-08-26', current_value: 2, submitted_at: '2026-08-26T09:00:00.000Z' })];
+    const result = await loadPlannerWeek(WEEK_START, '2026-08-29');
+    expect(result.blockTaskStatus?.t1).toMatchObject({ task_date: '2026-08-29', state_date: '2026-08-26', current_value: 2, done: false });
+    expect(result.completedBlockTaskIds).toEqual([]);
+  });
+
+  // Saves no longer leave a blank later state behind an early tick (save_day_task_state removes it), but a later
+  // state can still exist, e.g. rows written before that change, so status as of today must not read past today.
+  it('uses today in a future week: a state dated today counts and a later undone state is ignored', async () => {
+    tableRows.day_tasks = [task({ task_date: '2026-09-01' })];
+    tableRows.planner_blocks = [taskBlock({ start_date: '2026-09-01' })];
+    tableRows.day_task_states = [taskState(1, done(TODAY)), taskState(2, { state_date: '2026-09-01' })];
+    const result = await loadPlannerWeek('2026-08-31', '2026-09-02');
+    // The states read runs through the selected day, so the fake serves the post-today state too.
+    expect(pagedCalls('day_task_states')[0].ops).toContain('lte:state_date,2026-09-02');
+    expect(result.blockTaskStatus?.t1).toMatchObject({ state_date: TODAY, done: true });
+    expect(result.completedBlockTaskIds).toEqual(['t1']);
+  });
+});
+
+describe('loadPlannerWeek day_tasks read', () => {
+  it('pages with a unique order key so tasks past 1000 rows reach the block status', async () => {
+    tableRows.day_tasks = [
+      ...Array.from({ length: 1000 }, (_, index) => task({ id: `old${index}`, task_date: '2026-01-01' })),
+      task({ id: 'new', name: 'Plan launch', task_date: '2026-08-28' }),
+    ];
+    tableRows.planner_blocks = [block({ id: 'tb', source_type: 'task', task_id: 'new', habit_id: null, start_date: '2026-08-28' })];
+    tableRows.day_task_states = [taskState(1, { task_id: 'new', state_date: TODAY, completed_at: `${TODAY}T09:00:00.000Z`, submitted_at: `${TODAY}T09:00:00.000Z` })];
+    const result = await loadPlannerWeek(WEEK_START, TODAY);
+    const reads = callsTo('day_tasks');
+    expect(reads.map((call) => call.range)).toEqual([[0, 999], [1000, 1999]]);
+    expect(reads[0].ops).toEqual(['select:*', 'eq:user_id,user-1', 'order:task_date', 'order:created_at', 'order:id']);
+    expect(result.blockTaskStatus?.new).toMatchObject({ name: 'Plan launch', done: true });
+    expect(result.completedBlockTaskIds).toEqual(['new']);
+  });
+
+  it('surfaces a day_tasks read error', async () => {
+    failTable = 'day_tasks';
+    await expect(loadPlannerWeek(WEEK_START, TODAY)).rejects.toThrow(/day_tasks failed/);
   });
 });

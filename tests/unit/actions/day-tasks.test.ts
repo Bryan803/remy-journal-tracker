@@ -11,7 +11,8 @@ import {
 } from '@/actions/day-tasks';
 
 const from = vi.fn();
-vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getClaims: async () => ({ data: { claims: { sub: 'user-1' } }, error: null }) }, from }) }));
+const rpc = vi.fn();
+vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getClaims: async () => ({ data: { claims: { sub: 'user-1' } }, error: null }) }, from, rpc }) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
 type Result = { data: unknown; error: unknown };
@@ -44,13 +45,14 @@ function mockTables(type: keyof typeof rows, fail = false) {
 
 beforeEach(() => {
   from.mockReset();
+  rpc.mockReset();
   vi.mocked(revalidatePath).mockClear();
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-16T12:00:00Z'));
 });
 afterEach(() => vi.useRealTimers());
 
-describe('day-task actions revalidate the Tasks page', () => {
+describe('day-task actions revalidate Home, the planner and the Tasks page', () => {
   const cases: Array<[string, keyof typeof rows, () => Promise<{ error: unknown }>]> = [
     ['createDayTask', 'yes_no', () => createDayTask({ name: 'Task', taskDate: today, type: 'yes_no' })],
     ['updateDayTask', 'yes_no', () => updateDayTask('day-1', { name: 'Task', taskDate: '2026-11-18' })],
@@ -60,11 +62,11 @@ describe('day-task actions revalidate the Tasks page', () => {
     ['updateDayTaskNote', 'yes_no', () => updateDayTaskNote('day-1', today, 'note')],
   ];
 
-  it.each(cases)('%s revalidates /tasks on success', async (_name, type, run) => {
+  it.each(cases)('%s revalidates Home, /planner and /tasks on success', async (_name, type, run) => {
     mockTables(type);
     const result = await run();
     expect(result.error).toBeFalsy();
-    expect(revalidatePath).toHaveBeenCalledWith('/tasks');
+    expect(vi.mocked(revalidatePath).mock.calls.map(([path]) => path).sort()).toEqual(['/', '/planner', '/tasks']);
   });
 
   it.each(cases)('%s does not revalidate on failure', async (_name, type, run) => {
@@ -74,12 +76,11 @@ describe('day-task actions revalidate the Tasks page', () => {
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
-  it('deleteDayTask revalidates Home and Tasks', async () => {
+  it('deleteDayTask revalidates Home, /planner and /tasks', async () => {
     mockTables('yes_no');
     const result = await deleteDayTask('day-1');
     expect(result.error).toBeFalsy();
-    expect(revalidatePath).toHaveBeenCalledWith('/');
-    expect(revalidatePath).toHaveBeenCalledWith('/tasks');
+    expect(vi.mocked(revalidatePath).mock.calls.map(([path]) => path).sort()).toEqual(['/', '/planner', '/tasks']);
   });
 
   it('deleteDayTask does not revalidate on failure', async () => {
@@ -160,5 +161,154 @@ describe('updateDayTask rename sync to the linked list task', () => {
     expect(result.data).toMatchObject({ name: 'Write the report' });
     expect(result.error?.message).toBe('Renamed on this day, but not in your Tasks list. Try again.');
     expect(revalidatePath).toHaveBeenCalledWith('/tasks');
+  });
+});
+
+describe('progress on a day task dated after the write date goes through save_day_task_state', () => {
+  type Call = { table: string; method: string; args: unknown[] };
+  const future = '2026-11-21';
+  const past = '2026-11-14';
+  const now = '2026-11-16T12:00:00.000Z';
+
+  /** day_tasks reads return `task`; there is no prior state; profiles return `timezone`; every call is recorded. */
+  function mockTask(task: Record<string, unknown>, timezone = 'UTC') {
+    const calls: Call[] = [];
+    from.mockImplementation((table: string) => {
+      const result: Result = table === 'profiles'
+        ? { data: { timezone }, error: null }
+        : table === 'day_tasks' ? { data: task, error: null } : { data: table === 'day_task_states' ? stateRow : null, error: null };
+      const chain: unknown = new Proxy({}, {
+        get(_target, prop) {
+          if (prop === 'then') return (resolve: (v: Result) => unknown, reject: (e: unknown) => unknown) => Promise.resolve(result).then(resolve, reject);
+          if (prop === 'maybeSingle' && table !== 'profiles') return () => Promise.resolve({ data: null, error: null });
+          return (...args: unknown[]) => { calls.push({ table, method: String(prop), args }); return chain; };
+        },
+      });
+      return chain;
+    });
+    return calls;
+  }
+  /** The RPC answers with the task (moved to the write date when `moved`) and the saved state row. */
+  function rpcSaves(task: Record<string, unknown>, moved: boolean, state: Record<string, unknown> = {}) {
+    rpc.mockImplementation(async (_name: string, args: Record<string, unknown>) => ({
+      data: {
+        task: moved ? { ...task, task_date: args.p_state_date } : task,
+        state: { ...stateRow, state_date: args.p_state_date, current_value: args.p_current_value, completed_time: args.p_completed_time, submitted_at: args.p_submitted_at, completed_at: args.p_completed_at, updated_at: now, ...state },
+      },
+      error: null,
+    }));
+  }
+  const stateUpserts = (calls: Call[]) => calls.filter((call) => call.table === 'day_task_states' && call.method === 'upsert');
+  const rpcArgs = (over: Record<string, unknown>) => ({
+    p_task_id: 'day-1', p_state_date: today, p_today: today, p_current_value: null, p_completed_time: null, p_submitted_at: now, p_completed_at: null, ...over,
+  });
+
+  it('a yes/no tick today on a future task sends today and returns the moved task done', async () => {
+    const task = { ...rows.yes_no, task_date: future };
+    const calls = mockTask(task);
+    rpcSaves(task, true);
+    const result = await setDayTaskCompleted('day-1', today, true);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith('save_day_task_state', rpcArgs({ p_completed_at: now }));
+    expect(stateUpserts(calls)).toEqual([]);
+    expect(result.error).toBeNull();
+    expect(result.data).toMatchObject({ id: 'day-1', task_date: today, state_date: today, completed_at: now });
+    expect(vi.mocked(revalidatePath).mock.calls.map(([path]) => path).sort()).toEqual(['/', '/planner', '/tasks']);
+  });
+
+  it('a time entered today on a future task sends today and returns the moved task done', async () => {
+    const task = { ...rows.time, task_date: future };
+    mockTask(task);
+    rpcSaves(task, true, { completed_time: '08:30:00' });
+    const result = await completeDayTaskAtTime('day-1', today, '08:30');
+    expect(rpc).toHaveBeenCalledWith('save_day_task_state', rpcArgs({ p_completed_time: '08:30', p_completed_at: now }));
+    expect(result.data).toMatchObject({ task_date: today, completed_time: '08:30:00' });
+  });
+
+  it('a completing track value today sends the value with its completion moment', async () => {
+    const task = { ...rows.track, task_date: future };
+    mockTask(task);
+    rpcSaves(task, true);
+    const result = await updateDayTaskProgress('day-1', today, 3);
+    expect(rpc).toHaveBeenCalledWith('save_day_task_state', rpcArgs({ p_current_value: 3, p_completed_at: now }));
+    expect(result.data).toMatchObject({ task_date: today, current_value: 3 });
+  });
+
+  it('partial track progress on a future task goes through the RPC and keeps the task on its date', async () => {
+    const task = { ...rows.track, task_date: future };
+    const calls = mockTask(task);
+    rpcSaves(task, false);
+    const result = await updateDayTaskProgress('day-1', today, 2);
+    expect(rpc).toHaveBeenCalledWith('save_day_task_state', rpcArgs({ p_current_value: 2 }));
+    expect(stateUpserts(calls)).toEqual([]);
+    expect(result.data).toMatchObject({ task_date: future, current_value: 2, state_date: today });
+  });
+
+  it('a completing write for a past day sends that day and the real today, and the task keeps its date', async () => {
+    const task = { ...rows.yes_no, task_date: future };
+    mockTask(task);
+    rpcSaves(task, false);
+    const result = await setDayTaskCompleted('day-1', past, true);
+    expect(rpc).toHaveBeenCalledWith('save_day_task_state', rpcArgs({ p_state_date: past, p_completed_at: now }));
+    expect(result.data).toMatchObject({ task_date: future, state_date: past, completed_at: now });
+  });
+
+  it('takes today from the profile time zone, not UTC', async () => {
+    // 12:00 UTC on 11-16 is already 11-17 in Kiritimati (UTC+14), so 11-16 is a past day there.
+    const task = { ...rows.yes_no, task_date: future };
+    mockTask(task, 'Pacific/Kiritimati');
+    rpcSaves(task, false);
+    await setDayTaskCompleted('day-1', today, true);
+    expect(rpc).toHaveBeenCalledWith('save_day_task_state', rpcArgs({ p_today: '2026-11-17', p_completed_at: now }));
+  });
+
+  it('an untick of a future-dated task goes through the RPC, which leaves it on its date', async () => {
+    const task = { ...rows.yes_no, task_date: future };
+    mockTask(task);
+    rpcSaves(task, false);
+    const result = await setDayTaskCompleted('day-1', today, false);
+    expect(rpc).toHaveBeenCalledWith('save_day_task_state', rpcArgs({}));
+    expect(result.data).toMatchObject({ task_date: future, completed_at: null });
+  });
+
+  it.each([
+    ['dated the write date', today],
+    ['carried over from an earlier date', '2026-11-10'],
+  ])('a task %s keeps the plain upsert and never calls the RPC', async (_label, taskDate) => {
+    const calls = mockTask({ ...rows.yes_no, task_date: taskDate });
+    const result = await setDayTaskCompleted('day-1', today, true);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(stateUpserts(calls)).toHaveLength(1);
+    expect(stateUpserts(calls)[0].args[0]).toMatchObject({ task_id: 'day-1', state_date: today, completed_at: now });
+    expect(result.error).toBeNull();
+  });
+
+  it('a same-day track or time write keeps the plain upsert', async () => {
+    mockTask(rows.track);
+    await updateDayTaskProgress('day-1', today, 3);
+    mockTask(rows.time);
+    await completeDayTaskAtTime('day-1', today, '07:00');
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('rejects a future write date before calling the RPC', async () => {
+    mockTask({ ...rows.yes_no, task_date: future });
+    const result = await setDayTaskCompleted('day-1', '2026-11-17', true);
+    expect(result.error).toEqual(new Error('Future dates are planning-only.'));
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['setDayTaskCompleted', 'yes_no', () => setDayTaskCompleted('day-1', today, true)],
+    ['updateDayTaskProgress', 'track', () => updateDayTaskProgress('day-1', today, 2)],
+    ['completeDayTaskAtTime', 'time', () => completeDayTaskAtTime('day-1', today, '08:30')],
+  ] as const)('%s returns the RPC error, no data, and does not revalidate', async (_name, type, run) => {
+    mockTask({ ...rows[type], task_date: future });
+    const error = { message: 'Task not found' };
+    rpc.mockResolvedValue({ data: null, error });
+    const result = await run();
+    expect(result.data).toBeNull();
+    expect(result.error).toBe(error);
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });

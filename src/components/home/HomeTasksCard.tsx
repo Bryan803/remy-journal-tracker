@@ -9,13 +9,15 @@ import { TaskRow } from '@/components/tasks/TaskRow';
 import { Card, useToast } from '@/components/ui';
 import { getListTaskStatus, splitListTasks, type ListTask } from '@/lib/tasks/list';
 import { useAnnouncer } from '@/lib/ui/announcer';
-import { focusedRow, moveFocusOffRow } from '@/lib/ui/focus';
 import type { Task } from '@/types/database';
 
 const SHOWN = 5;
 const LIST = 'divide-y divide-[color-mix(in_srgb,var(--border)_70%,transparent)]';
 
 const asListTask = (task: Task): ListTask => ({ ...task, items: [], dayTask: null });
+
+/** A row ticked or unticked here: the task as it was when first ticked, and the state the card shows for it. */
+interface Mark { snapshot: ListTask; done: boolean }
 
 interface HomeTasksCardProps {
   tasks: ListTask[];
@@ -30,22 +32,26 @@ interface HomeTasksCardProps {
 
 /**
  * HomeTasksCard — the top of the Tasks list on Home: an add box and the first open tasks, tickable in place.
- * Adds and ticks are optimistic (same approach as TasksView): a new task shows at the top straight away and
- * a ticked one leaves at once; a failed tick puts the row back with a toast, a failed add gives the text back.
+ * Adds and ticks are optimistic: a new task shows at the top straight away, and a ticked one stays in its slot,
+ * styled done, until Home remounts (tap it again to untick). A failed tick puts the row back with a toast, a
+ * failed add gives the text back.
  */
 export function HomeTasksCard({ tasks, dayTaskIds, todayKey, timeZone, breakDays, loadError = false }: HomeTasksCardProps) {
   const headingId = useId();
   const router = useRouter();
   const { addToast } = useToast();
-  // Focus lands here when the last row is ticked away.
-  const headingRef = useRef<HTMLHeadingElement>(null);
   const [announcement, announce] = useAnnouncer();
 
   const [adding, setAdding] = useState<ListTask[]>([]);
-  // Ids ticked here: hidden at once, and kept hidden (the server now has them done) unless the tick failed.
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
-  // Ticked ids the server has confirmed done: forgotten once a refresh no longer lists them as open.
-  const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(new Set());
+  // Rows ticked in this mount, by id: they keep their slot whatever fresh server data says, until Home remounts.
+  const [marks, setMarks] = useState<ReadonlyMap<string, Mark>>(new Map());
+  const setMarkDone = (task: ListTask, done: boolean) => setMarks((current) => (
+    new Map(current).set(task.id, { snapshot: current.get(task.id)?.snapshot ?? task, done })
+  ));
+  // Per row with a save on its way: the done state the latest tap asked for.
+  const tickWanted = useRef(new Map<string, boolean>());
+  // Per marked row: the done state the server last confirmed.
+  const serverDone = useRef(new Map<string, boolean>());
 
   // `saved` follows the server: actions revalidate Home, and a fresh `tasks` prop replaces it.
   const [saved, setSaved] = useState(tasks);
@@ -53,39 +59,47 @@ export function HomeTasksCard({ tasks, dayTaskIds, todayKey, timeZone, breakDays
   if (tasks !== seenTasks) {
     setSeenTasks(tasks);
     setSaved(tasks);
-    if (confirmed.size) {
-      // A confirmed tick the fresh list still shows open came from a stale read: keep hiding it. In-flight ticks
-      // are never confirmed yet, so they stay hidden until the server answers.
-      const stillOpen = new Set(splitListTasks(tasks, todayKey, timeZone).open.map((task) => task.id));
-      const drop = [...confirmed].filter((id) => !stillOpen.has(id));
-      if (drop.length) {
-        setTicked((current) => new Set([...current].filter((id) => !drop.includes(id))));
-        setConfirmed(new Set([...confirmed].filter((id) => !drop.includes(id))));
-      }
-    }
   }
   const tempSeq = useRef(0);
   // Ids whose origin is known; a refresh can deliver a just-added row before its add answers (see below).
   const [knownIds, setKnownIds] = useState<ReadonlySet<string>>(() => new Set(tasks.map((task) => task.id)));
   const markKnown = (ids: string[]) => setKnownIds((current) => new Set([...current, ...ids]));
+  // Rows added in this mount (temporary and confirmed ids): they always show, on top of the cap.
+  const [addedIds, setAddedIds] = useState<ReadonlySet<string>>(new Set());
+  const markAdded = (ids: string[]) => setAddedIds((current) => new Set([...current, ...ids]));
 
   const breakSet = useMemo(() => new Set(breakDays ?? []), [breakDays]);
   const pendingIds = useMemo(() => new Set(adding.map((task) => task.id)), [adding]);
   const shown = useMemo(() => {
     // A saved row the card did not know stands in for one temporary row of the same name.
+    const waiting = new Map<string, number>();
+    for (const task of adding) waiting.set(task.name, (waiting.get(task.name) ?? 0) + 1);
+    const claimed = new Set<string>();
     const unclaimed = new Map<string, number>();
-    if (adding.length) for (const task of saved) if (!knownIds.has(task.id)) unclaimed.set(task.name, (unclaimed.get(task.name) ?? 0) + 1);
+    for (const task of saved) {
+      if (knownIds.has(task.id) || !(waiting.get(task.name) ?? 0)) continue;
+      waiting.set(task.name, waiting.get(task.name)! - 1);
+      claimed.add(task.id);
+      unclaimed.set(task.name, (unclaimed.get(task.name) ?? 0) + 1);
+    }
     const shownAdding = adding.filter((task) => {
       const count = unclaimed.get(task.name) ?? 0;
       if (count > 0) unclaimed.set(task.name, count - 1);
       return count === 0;
     });
+    const isAdded = (task: ListTask) => addedIds.has(task.id) || claimed.has(task.id);
     const onDayList = new Set(dayTaskIds);
     const { open } = splitListTasks([...shownAdding, ...saved], todayKey, timeZone);
-    return open
-      .filter((task) => !ticked.has(task.id) && !(task.dayTask && onDayList.has(task.dayTask.id)))
-      .slice(0, SHOWN);
-  }, [adding, saved, knownIds, ticked, dayTaskIds, todayKey, timeZone]);
+    const unmarked = open.filter((task) => !marks.has(task.id) && !(task.dayTask && onDayList.has(task.dayTask.id)));
+    // A marked row uses fresh data while the server still lists it, else its snapshot; sorting by rank keeps its slot.
+    const byId = new Map(saved.map((task) => [task.id, task]));
+    const marked = [...marks.values()].map(({ snapshot }) => byId.get(snapshot.id) ?? snapshot);
+    // Marked and added rows are never cut. Marked rows that were already here take their slots first, so ticking
+    // never pulls a new row in or drops one out; added rows sit on top of the cap, so adding never drops one either.
+    const slots = SHOWN - marked.filter((task) => !isAdded(task)).length;
+    const existing = unmarked.filter((task) => !isAdded(task)).slice(0, Math.max(0, slots));
+    return [...unmarked.filter(isAdded), ...existing, ...marked].sort((a, b) => a.rank - b.rank);
+  }, [adding, saved, knownIds, addedIds, marks, dayTaskIds, todayKey, timeZone]);
 
   const add = async (names: string[]): Promise<{ error: Error | null }> => {
     const top = Math.min(0, ...saved.map((task) => task.rank), ...adding.map((task) => task.rank));
@@ -96,6 +110,7 @@ export function HomeTasksCard({ tasks, dayTaskIds, todayKey, timeZone, breakDays
     }));
     setAdding((current) => [...temps, ...current]);
     markKnown(saved.map((task) => task.id));
+    markAdded(temps.map((task) => task.id));
 
     let created: Task[] | null = null;
     let failure: Error | null = null;
@@ -115,29 +130,42 @@ export function HomeTasksCard({ tasks, dayTaskIds, todayKey, timeZone, breakDays
         return [...rows.filter((task) => !known.has(task.id)).map(asListTask), ...current];
       });
       markKnown(rows.map((task) => task.id));
+      markAdded(rows.map((task) => task.id));
       announce(names.length === 1 ? `Added “${names[0]}”` : `Added ${names.length} tasks`);
     }
     return { error: failure };
   };
 
-  const tick = async (task: ListTask) => {
-    if (ticked.has(task.id)) return;
-    // The row leaves at once: keep keyboard focus in the list.
-    moveFocusOffRow(focusedRow(task.id), () => headingRef.current);
-    announce(`Moved to Done: ${task.name}`);
-    setTicked((current) => new Set(current).add(task.id));
-    let ok: boolean;
-    try { ok = !(await setTaskCompleted(task.id, true)).error; } catch { ok = false; }
-    if (ok) { setConfirmed((current) => new Set(current).add(task.id)); return; }
-    setTicked((current) => { const next = new Set(current); next.delete(task.id); return next; });
-    addToast(`Couldn’t update “${task.name}”. Try again.`, 'error');
+  const toggle = async (task: ListTask, done: boolean) => {
+    setMarkDone(task, done);
+    announce(done ? `Completed: ${task.name}` : `Marked not done: ${task.name}`);
+    // Taps on one row go to the server one at a time: a tap made while an earlier one is on its way
+    // only updates what the row should end up as, and is sent (if still needed) once that is answered.
+    const running = tickWanted.current.has(task.id);
+    tickWanted.current.set(task.id, done);
+    if (running) return;
+
+    let confirmed = serverDone.current.get(task.id) ?? getListTaskStatus(task, todayKey, timeZone).done;
+    let ok = true;
+    while (ok && tickWanted.current.get(task.id) !== confirmed) {
+      const target = tickWanted.current.get(task.id)!;
+      try { ok = !(await setTaskCompleted(task.id, target)).error; } catch { ok = false; }
+      if (ok) confirmed = target;
+    }
+    serverDone.current.set(task.id, confirmed);
+    // A failure drops any tap still waiting: the row goes back to what the server has.
+    tickWanted.current.delete(task.id);
+    if (!ok) {
+      setMarkDone(task, confirmed);
+      addToast(`Couldn’t update “${task.name}”. Try again.`, 'error');
+    }
   };
 
   return (
     <Card padding="lg">
       <section aria-labelledby={headingId}>
         <div className="mb-3 flex items-center justify-between gap-3 px-1">
-          <h2 ref={headingRef} id={headingId} tabIndex={-1} className="text-lg font-semibold text-[var(--card-foreground)] focus-visible:outline-none">Tasks</h2>
+          <h2 id={headingId} className="text-lg font-semibold text-[var(--card-foreground)]">Tasks</h2>
           <Link href="/tasks" className="interaction-target inline-flex min-h-11 items-center rounded-lg px-1 text-sm font-semibold text-[var(--primary-text)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">
             All tasks
           </Link>
@@ -145,19 +173,23 @@ export function HomeTasksCard({ tasks, dayTaskIds, todayKey, timeZone, breakDays
         <QuickAdd onAdd={add} placeholder="Add a task…" />
         {shown.length > 0 ? (
           <ul aria-label="Open tasks" className={`mt-2 ${LIST}`}>
-            {shown.map((task) => (
-              <TaskRow
-                key={task.id}
-                task={task}
-                status={getListTaskStatus(task, todayKey, timeZone)}
-                todayKey={todayKey}
-                breakDays={breakSet}
-                pending={pendingIds.has(task.id)}
-                compact
-                onToggle={(done) => { if (done) void tick(task); }}
-                onOpen={() => router.push(`/tasks?task=${encodeURIComponent(task.id)}`)}
-              />
-            ))}
+            {shown.map((task) => {
+              const mark = marks.get(task.id);
+              const status = getListTaskStatus(task, todayKey, timeZone);
+              return (
+                <TaskRow
+                  key={task.id}
+                  task={task}
+                  status={mark ? { ...status, done: mark.done } : status}
+                  todayKey={todayKey}
+                  breakDays={breakSet}
+                  pending={pendingIds.has(task.id)}
+                  compact
+                  onToggle={(done) => { void toggle(task, done); }}
+                  onOpen={() => router.push(`/tasks?task=${encodeURIComponent(task.id)}`)}
+                />
+              );
+            })}
           </ul>
         ) : loadError ? (
           <p className="mt-3 px-1 text-sm text-[var(--muted-foreground)]">Couldn’t load your tasks. Refresh to try again.</p>

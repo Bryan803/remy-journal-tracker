@@ -22,8 +22,8 @@ interface PlannerScheduleProps {
   onOpen: (occurrence: PlannerOccurrence) => void;
   onDropItem?: (dateKey: string, startTime: string) => void;
   onReschedule?: (item: PlannerOccurrence, newStartTime: string) => void;
-  /** Optional per-occurrence completion control rendered inside habit blocks (Task 22). */
-  renderHabitControl?: (item: PlannerOccurrence) => ReactNode;
+  /** Optional per-occurrence completion control rendered inside habit and task blocks. */
+  renderBlockControl?: (item: PlannerOccurrence) => ReactNode;
   /** Whole days an occurrence is late (0 = not late); shown as a LateBadge on its card. */
   lateDaysFor?: (item: PlannerOccurrence) => number;
 }
@@ -42,7 +42,7 @@ function HourLabels({ horizontal = false }: { horizontal?: boolean }) {
   return <>{Array.from({ length: 24 }, (_, hour) => <span key={hour} className={horizontal ? 'planner-hour-horizontal' : 'planner-hour-label'} style={horizontal ? { left: `${hour * HOUR_HEIGHT}px` } : { top: `${hour * HOUR_HEIGHT}px` }}>{String(hour).padStart(2, '0')}:00</span>)}</>;
 }
 
-function OccurrenceCard({ item, dateKey, orientation, onOpen, onReschedule, renderHabitControl, lateDaysFor }: { item: PlannerOccurrence; dateKey: string; orientation: 'vertical' | 'horizontal'; onOpen: (item: PlannerOccurrence) => void; onReschedule?: (item: PlannerOccurrence, newStartTime: string) => void; renderHabitControl?: (item: PlannerOccurrence) => ReactNode; lateDaysFor?: (item: PlannerOccurrence) => number }) {
+function OccurrenceCard({ item, dateKey, orientation, onOpen, onReschedule, renderBlockControl, lateDaysFor }: { item: PlannerOccurrence; dateKey: string; orientation: 'vertical' | 'horizontal'; onOpen: (item: PlannerOccurrence) => void; onReschedule?: (item: PlannerOccurrence, newStartTime: string) => void; renderBlockControl?: (item: PlannerOccurrence) => ReactNode; lateDaysFor?: (item: PlannerOccurrence) => number }) {
   const segment = segmentForDate(item, dateKey);
   const [dragMinutes, setDragMinutes] = useState<number | null>(null);
   const dragState = useRef<{ pointerId: number; startClient: number; moved: boolean } | null>(null);
@@ -60,7 +60,7 @@ function OccurrenceCard({ item, dateKey, orientation, onOpen, onReschedule, rend
   const metaText = `${dateKey === item.dateKey ? item.startTime : 'Continued'}${item.providerLabel ? ` · ${item.provider === 'microsoft' ? 'Outlook' : 'Google'}` : ''}${item.hasConflict ? ' · Conflict' : ''}`;
   const cancelDrag = () => { dragState.current = null; setDragMinutes(null); };
   const clampStart = (minutes: number) => Math.max(0, Math.min(1440 - 15, Math.round(minutes / 15) * 15));
-  const habitControl = item.kind === 'habit' && dateKey === item.dateKey ? renderHabitControl?.(item) : null;
+  const blockControl = (item.kind === 'habit' || item.kind === 'task') && dateKey === item.dateKey ? renderBlockControl?.(item) : null;
   const lateDays = dateKey === item.dateKey ? Math.floor(lateDaysFor?.(item) ?? 0) : 0;
   return <div
     role="button"
@@ -106,7 +106,8 @@ function OccurrenceCard({ item, dateKey, orientation, onOpen, onReschedule, rend
     <span className="planner-occurrence-title">{item.title}</span>
     {lateDays > 0 && <span className="block max-w-full"><LateBadge days={lateDays} className="px-1.5 py-0 text-[0.6rem] leading-4" /></span>}
     {showMeta && <span className="planner-occurrence-meta">{dragMinutes !== null ? timeFromMinutes(dragMinutes) : metaText}</span>}
-    {habitControl && <span className="planner-occurrence-control" onPointerDown={(event) => event.stopPropagation()}>{habitControl}</span>}
+    {/* Pointer and Enter/Space on the control (or inside its popover) stay out of the card and the timeline under it. */}
+    {blockControl && <span className="planner-occurrence-control" onPointerDown={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}>{blockControl}</span>}
   </div>;
 }
 
@@ -142,7 +143,7 @@ function InteractiveTimeGrid({ dateKey, children, orientation, onCreate, onDropI
   >{children}</div>;
 }
 
-export function PlannerSchedule({ dates, selectedDate, todayKey, orientation, occurrences, onSelectDate, onCreate, onOpen, onDropItem, onReschedule, renderHabitControl, lateDaysFor }: PlannerScheduleProps) {
+export function PlannerSchedule({ dates, selectedDate, todayKey, orientation, occurrences, onSelectDate, onCreate, onOpen, onDropItem, onReschedule, renderBlockControl, lateDaysFor }: PlannerScheduleProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => new Date());
   const timed = useMemo(() => occurrences.filter((item) => !item.isAllDay), [occurrences]);
@@ -202,7 +203,7 @@ export function PlannerSchedule({ dates, selectedDate, todayKey, orientation, oc
         <div className="planner-time-gutter"><HourLabels /></div>
         {dates.map((dateKey) => <div key={dateKey} className={`planner-date-column ${dateKey === selectedDate ? 'is-selected' : ''}`} data-date={dateKey}>
           <InteractiveTimeGrid dateKey={dateKey} orientation="vertical" onCreate={onCreate} onDropItem={onDropItem}>
-            {timed.map((item) => <OccurrenceCard key={`${item.occurrenceKey}:${dateKey}`} item={item} dateKey={dateKey} orientation="vertical" onOpen={onOpen} onReschedule={onReschedule} renderHabitControl={renderHabitControl} lateDaysFor={lateDaysFor} />)}
+            {timed.map((item) => <OccurrenceCard key={`${item.occurrenceKey}:${dateKey}`} item={item} dateKey={dateKey} orientation="vertical" onOpen={onOpen} onReschedule={onReschedule} renderBlockControl={renderBlockControl} lateDaysFor={lateDaysFor} />)}
             {dateKey === todayKey && <div className="planner-now-line" style={{ top: `${nowMinutes / 60 * HOUR_HEIGHT}px` }}><span>Now</span></div>}
           </InteractiveTimeGrid>
         </div>)}
@@ -211,7 +212,7 @@ export function PlannerSchedule({ dates, selectedDate, todayKey, orientation, oc
         {dates.map((dateKey) => <div key={dateKey} className={`planner-horizontal-day ${dateKey === selectedDate ? 'is-selected' : ''}`}>
           <button type="button" className="planner-horizontal-label" onClick={() => onSelectDate(dateKey)}>{formatCalendarDateKey(dateKey, { weekday: 'short', day: '2-digit' })}</button>
           <InteractiveTimeGrid dateKey={dateKey} orientation="horizontal" onCreate={onCreate} onDropItem={onDropItem}>
-            {timed.map((item) => <OccurrenceCard key={`${item.occurrenceKey}:${dateKey}`} item={item} dateKey={dateKey} orientation="horizontal" onOpen={onOpen} onReschedule={onReschedule} renderHabitControl={renderHabitControl} lateDaysFor={lateDaysFor} />)}
+            {timed.map((item) => <OccurrenceCard key={`${item.occurrenceKey}:${dateKey}`} item={item} dateKey={dateKey} orientation="horizontal" onOpen={onOpen} onReschedule={onReschedule} renderBlockControl={renderBlockControl} lateDaysFor={lateDaysFor} />)}
             {dateKey === todayKey && <div className="planner-now-line-horizontal" style={{ left: `${nowMinutes / 60 * HOUR_HEIGHT}px` }}><span>Now</span></div>}
           </InteractiveTimeGrid>
         </div>)}
