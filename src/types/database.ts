@@ -555,6 +555,18 @@ export interface Database {
       reorder_list_tasks: { Args: { p_ordered_ids: string[] }; Returns: undefined }
       replace_task_history: { Args: { p_rows: Json }; Returns: number }
       restore_task_history: { Args: { p_id: string }; Returns: undefined }
+      save_day_task_state: {
+        Args: {
+          p_completed_at: string | null
+          p_completed_time: string | null
+          p_current_value: number | null
+          p_state_date: string
+          p_submitted_at: string | null
+          p_task_id: string
+          p_today: string
+        }
+        Returns: Json
+      }
       schedule_list_task: {
         Args: {
           p_target_unit?: string

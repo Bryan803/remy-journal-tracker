@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TasksView } from '@/components/tasks';
+import { DONE_PAUSE_MS } from '@/components/tasks/TasksView';
 import { ToastProvider } from '@/components/ui';
 import { createTask, reorderTasks, setTaskCompleted } from '@/actions/tasks';
 import type { ListTask } from '@/lib/tasks/list';
@@ -17,6 +18,8 @@ const ui = (tasks: ListTask[]) => <ToastProvider><TasksView tasks={tasks} todayK
 const openNames = () => within(screen.getByRole('list', { name: 'Open tasks' })).getAllByRole('listitem').map((li) => li.querySelector('[data-task-name]')?.textContent);
 const handle = (name: string) => screen.getByRole('button', { name: `Reorder ${name}` });
 const handles = () => screen.queryAllByRole('button', { name: /^Reorder / });
+/** Lets a ticked row's pause run out, so it moves to Done. */
+const pause = () => act(async () => { vi.advanceTimersByTime(DONE_PAUSE_MS); });
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((r) => { resolve = r; }); return { promise, resolve }; }
 const ok = (ids: string[]) => ({ data: ids, error: null }) as never;
 const failed = { data: null, error: { message: 'Task order is out of date' } } as never;
@@ -30,8 +33,9 @@ async function moveDown(name: string) {
 }
 
 describe('TasksView reordering', () => {
-  beforeEach(() => { vi.clearAllMocks(); mockRowLayout(); });
-  afterEach(() => vi.restoreAllMocks());
+  // Fake timers drive the pause before a ticked row moves; they still follow real time, so waitFor works.
+  beforeEach(() => { vi.clearAllMocks(); mockRowLayout(); vi.useFakeTimers({ shouldAdvanceTime: true }); });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
   it('each open row has a handle button labelled "Reorder <task name>"', () => {
     render(ui(THREE()));
@@ -127,6 +131,10 @@ describe('TasksView reordering', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Mark Gamma complete' }));
       await act(async () => {});
       await act(async () => { first.resolve(ok(['b', 'a', 'c'])); });
+      await act(async () => {});
+      // The tick is answered, but the row is still pausing in the list: the queued move waits for it.
+      expect(reorderTasks).toHaveBeenCalledTimes(1);
+      await pause();
       await waitFor(() => expect(reorderTasks).toHaveBeenCalledTimes(2));
       expect(reorderTasks).toHaveBeenLastCalledWith(['b', 'a']);
       await act(async () => {});
@@ -146,6 +154,7 @@ describe('TasksView reordering', () => {
       await act(async () => {});
       expect(reorderTasks).toHaveBeenCalledTimes(1);
       await act(async () => { ticking.resolve({ data: { id: 'c', completed: true }, error: null } as never); });
+      await pause();
       await waitFor(() => expect(reorderTasks).toHaveBeenCalledTimes(2));
       expect(reorderTasks).toHaveBeenLastCalledWith(['b', 'a']);
     });
@@ -191,5 +200,21 @@ describe('TasksView reordering', () => {
     expect(handle('Alpha')).toHaveAttribute('aria-disabled', 'true');
     await moveDown('Alpha');
     expect(reorderTasks).not.toHaveBeenCalled();
+  });
+
+  it('while a ticked row is pausing before it moves to Done the handles cannot start a move', async () => {
+    vi.mocked(setTaskCompleted).mockResolvedValue({ data: { id: 'c', completed: true }, error: null } as never);
+    vi.mocked(reorderTasks).mockResolvedValue(ok([]));
+    render(ui(THREE()));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark Gamma complete' }));
+    await act(async () => {});
+    expect(setTaskCompleted).toHaveBeenCalledWith('c', true);
+    expect(handle('Alpha')).toHaveAttribute('aria-disabled', 'true');
+    await moveDown('Alpha');
+    expect(reorderTasks).not.toHaveBeenCalled();
+    await pause();
+    expect(handle('Alpha')).not.toHaveAttribute('aria-disabled', 'true');
+    await moveDown('Alpha');
+    expect(reorderTasks).toHaveBeenCalledWith(['b', 'a']);
   });
 });

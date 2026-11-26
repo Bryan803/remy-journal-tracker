@@ -1,9 +1,11 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TodayHabitList } from '@/components/habits/TodayHabitList';
 import type { Habit, HabitCompletion } from '@/types/database';
 
-vi.mock('@/components/habits/YesNoHabit', () => ({ YesNoHabit: ({ habit }: { habit: Habit }) => <div>{habit.name}</div> }));
+vi.mock('@/components/habits/YesNoHabit', () => ({
+  YesNoHabit: ({ habit, completion, dateKey, onUpdate }: { habit: Habit; completion: HabitCompletion | null; dateKey: string; onUpdate: (completion: HabitCompletion) => void }) => <div>{habit.name}<button type="button" aria-label={`Toggle ${habit.name}`} onClick={() => onUpdate({ id: `c-${habit.id}`, habit_id: habit.id, completed_date: dateKey, completed: !completion?.completed, value: null, input_text: null, input_image_url: null, created_at: '' })} /></div>,
+}));
 vi.mock('@/components/habits/TrackerHabit', () => ({ TrackerHabit: ({ habit }: { habit: Habit }) => <div>{habit.name}</div> }));
 vi.mock('@/components/habits/CountHabit', () => ({ CountHabit: ({ habit }: { habit: Habit }) => <div>{habit.name}</div> }));
 vi.mock('@/components/habits/TimedHabit', () => ({ TimedHabit: ({ habit }: { habit: Habit }) => <div>{habit.name}</div> }));
@@ -120,5 +122,79 @@ describe('TodayHabitList break days', () => {
     render(<TodayHabitList habits={[weekly]} completions={[]} dateKey={TODAY} todayKey={TODAY} timeZone="UTC" userId="user" breakDays={week} />);
     expect(screen.getByText('On break this week')).toBeInTheDocument();
     expect(screen.queryByText(/0 \/ 0/)).toBeNull();
+  });
+});
+
+describe('TodayHabitList row order while a group is open', () => {
+  beforeEach(() => window.localStorage.clear());
+  afterEach(() => { window.localStorage.clear(); vi.useRealTimers(); });
+  const DAY = '2026-08-03';
+  const a = habit({ id: 'a', name: 'Alpha' });
+  const b = habit({ id: 'b', name: 'Bravo' });
+  const c = habit({ id: 'c', name: 'Charlie' });
+  const done = (id: string) => completion({ id: `c-${id}`, habit_id: id, completed: true, completed_date: DAY });
+  const order = () => [...document.querySelectorAll('[data-habit-row]')].map((row) => row.getAttribute('data-habit-row'));
+  const groupToggle = () => screen.getByRole('button', { name: /Uncategorized/ });
+  const renderList = (habits: Habit[], completions: HabitCompletion[] = []) => <TodayHabitList habits={habits} completions={completions} dateKey={DAY} timeZone="UTC" userId="user" />;
+
+  it('keeps the row in place when a habit is ticked in an open group', () => {
+    render(renderList([a, b, c]));
+    expect(order()).toEqual(['a', 'b', 'c']);
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Alpha' }));
+    expect(screen.getByText('1 of 3 today')).toBeInTheDocument();
+    expect(order()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('keeps the row in place when a habit is unticked in an open group', () => {
+    render(renderList([a, b, c], [done('a')]));
+    expect(order()).toEqual(['b', 'c', 'a']);
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Alpha' }));
+    expect(screen.getByText('0 of 3 today')).toBeInTheDocument();
+    expect(order()).toEqual(['b', 'c', 'a']);
+  });
+
+  it('re-sorts completed habits to the end when the group is collapsed and reopened', () => {
+    render(renderList([a, b, c]));
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Alpha' }));
+    expect(order()).toEqual(['a', 'b', 'c']);
+    fireEvent.click(groupToggle());
+    expect(order()).toEqual([]);
+    fireEvent.click(groupToggle());
+    expect(order()).toEqual(['b', 'c', 'a']);
+  });
+
+  it('does not re-sort when new props arrive without a remount', () => {
+    const { rerender } = render(renderList([a, b, c]));
+    rerender(renderList([a, b, c], [done('a')]));
+    expect(order()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('appends a habit that appears while open and drops a removed one', () => {
+    const { rerender } = render(renderList([a, b], [done('a')]));
+    expect(order()).toEqual(['b', 'a']);
+    const d = habit({ id: 'd', name: 'Delta' });
+    rerender(renderList([a, b, d], [done('a')]));
+    expect(order()).toEqual(['b', 'a', 'd']);
+    rerender(renderList([a, d], [done('a')]));
+    expect(order()).toEqual(['a', 'd']);
+  });
+
+  it('captures the order when a group is restored open from storage', () => {
+    vi.useFakeTimers();
+    window.localStorage.setItem('remy_home_group_uncategorized', 'open');
+    // Nine habits across three groups make a dense day, so groups start collapsed until storage is read.
+    const category = (id: string) => ({ category_id: id, categories: { id, user_id: 'user', name: id, color: '#4f8a68', created_at: '' } }) as Partial<Habit>;
+    const many = [
+      ...Array.from({ length: 9 }, (_, index) => habit({ id: `h${index}`, name: `Habit ${index}` })),
+      habit({ id: 'x', name: 'Other X', ...category('Xcat') }),
+      habit({ id: 'y', name: 'Other Y', ...category('Ycat') }),
+    ];
+    render(renderList(many, [done('h0')]));
+    expect(order()).toEqual([]);
+    act(() => { vi.runAllTimers(); });
+    const restored = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7', 'h8', 'h0'];
+    expect(order()).toEqual(restored);
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Habit 1' }));
+    expect(order()).toEqual(restored);
   });
 });

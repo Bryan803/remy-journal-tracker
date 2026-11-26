@@ -28,11 +28,9 @@ import { addCalendarDays, formatCalendarDateKey } from '@/lib/calendar-date';
 import { breakAwareDaysLate } from '@/lib/breaks';
 import { REMINDER_CHOICES } from '@/lib/planner/reminder-choices';
 import { planBlockSave, type BlockEditScope } from '@/lib/planner/block-editor';
-import { recordCompletion } from '@/lib/habits/completions';
+import { plannerHabitCompletionKey } from '@/lib/planner/block-status';
 import { Button, Modal, ModalFooter, ConfirmModal } from '@/components/ui';
 import { DateChips } from '@/components/ui/DateChips';
-import { StatusMark } from '@/components/ui/StatusMark';
-import { NumberStepper } from '@/components/ui/NumberStepper';
 import { FloatingLayer } from '@/components/ui/FloatingLayer';
 import { MoreIcon } from '@/components/layout/navIcons';
 import type {
@@ -46,7 +44,7 @@ import type {
   PlannerReminderCue,
   PlannerWeekData,
 } from '@/types/planner';
-import type { Habit } from '@/types/database';
+import { HabitBlockControl, TaskBlockControl } from './BlockControls';
 import { PlannerSchedule } from './PlannerSchedule';
 import { ReminderCueStrip } from './ReminderCueStrip';
 
@@ -131,17 +129,27 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
   );
   // The mobile day strip always offers the whole loaded week for quick day switching, even in day view.
   const weekDates = useMemo(() => Array.from({ length: 7 }, (_, index) => addCalendarDays(initialData.startDateKey, index)), [initialData.startDateKey]);
-  // Map a habit-block occurrence (sourceId = block id) to its habit, for completing it from the timeline (Task 22).
-  const habitForBlock = useMemo(() => {
-    const habitsById = new Map(initialData.blockHabits.map((habit) => [habit.id, habit]));
-    const blockToHabit = new Map(initialData.blocks.filter((block) => block.habit_id).map((block) => [block.id, block.habit_id as string]));
-    return (occurrence: PlannerOccurrence) => {
-      const habitId = blockToHabit.get(occurrence.sourceId);
-      return habitId ? habitsById.get(habitId) : undefined;
+  // Timeline marks for habit and task blocks (occurrence sourceId = block id), seeded from the loaded state.
+  // Habit blocks use the completion for the occurrence's own date; task blocks the day task's status as of today.
+  const renderBlockControl = useMemo(() => {
+    const { blockHabits, blocks, habitCompletions, blockTaskStatus, timeZone } = initialData;
+    const habitsById = new Map(blockHabits.map((habit) => [habit.id, habit]));
+    const blockById = new Map(blocks.map((block) => [block.id, block]));
+    return function blockControlFor(occurrence: PlannerOccurrence) {
+      const block = blockById.get(occurrence.sourceId);
+      if (occurrence.kind === 'task') {
+        const status = block?.task_id ? blockTaskStatus?.[block.task_id] : undefined;
+        return status ? <TaskBlockControl key={occurrence.occurrenceKey} task={status} timeZone={timeZone} /> : null;
+      }
+      const habit = block?.habit_id ? habitsById.get(block.habit_id) : undefined;
+      // A failed completions read leaves the state unknown: no mark, so a log can't overwrite a real value.
+      if (!habit || !habitCompletions) return null;
+      const completion = habitCompletions[plannerHabitCompletionKey(habit.id, occurrence.dateKey)];
+      return <HabitBlockControl key={occurrence.occurrenceKey} habit={habit} dateKey={occurrence.dateKey} todayKey={todayKey} completion={completion} onDone={() => router.refresh()} />;
     };
-  }, [initialData.blockHabits, initialData.blocks]);
+  }, [initialData, todayKey, router]);
 
-  // Late badges come from loaded data only (never HabitBlockControl's local state). Task block: its one
+  // Late badges come from loaded data only (never the block controls' local state). Task block: its one
   // occurrence, while the task is not complete as of today. Habit block: occurrences before today inside the
   // block's own undone run, showing the habit's push nudge day count.
   const lateDaysFor = useMemo(() => {
@@ -265,7 +273,7 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
       </aside>
       <div className={`min-w-0 ${pending ? 'opacity-65' : ''}`} aria-busy={pending}>
         {!selectedDayHasTimed && <p className="mb-2 text-sm text-[var(--muted-foreground)]">Nothing planned — tap a time to add something</p>}
-        <PlannerSchedule dates={dates} selectedDate={selectedDate} todayKey={todayKey} orientation={orientation} occurrences={initialData.occurrences} onSelectDate={navigate} onCreate={(dateKey, startTime, duration) => setEventEditor({ dateKey, startTime, duration })} onOpen={openOccurrence} onDropItem={handleTimelineDrop} onReschedule={handleReschedule} lateDaysFor={lateDaysFor} renderHabitControl={(occurrence) => { const habit = habitForBlock(occurrence); return habit ? <HabitBlockControl key={occurrence.occurrenceKey} habit={habit} dateKey={occurrence.dateKey} todayKey={todayKey} onDone={() => router.refresh()} /> : null; }} />
+        <PlannerSchedule dates={dates} selectedDate={selectedDate} todayKey={todayKey} orientation={orientation} occurrences={initialData.occurrences} onSelectDate={navigate} onCreate={(dateKey, startTime, duration) => setEventEditor({ dateKey, startTime, duration })} onOpen={openOccurrence} onDropItem={handleTimelineDrop} onReschedule={handleReschedule} lateDaysFor={lateDaysFor} renderBlockControl={renderBlockControl} />
         <p className="sr-only">Click or drag an empty time slot to create an event, or drag a task or habit from the tray onto the timeline to schedule it. All actions are also available through the keyboard-friendly event form.</p>
       </div>
     </div>
@@ -283,54 +291,6 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
     <Modal isOpen={toolPanel === 'log'} onClose={() => setToolPanel(null)} title="Daily log" size="lg"><DailyLogPanel key={`${selectedDate}:${initialData.dayLog?.updated_at ?? 'new'}`} data={initialData} onChanged={() => router.refresh()} /></Modal>
   </div>;
 }
-function HabitBlockControl({ habit, dateKey, todayKey, onDone }: { habit: Habit; dateKey: string; todayKey: string; onDone: () => void }) {
-  const [pending, startTransition] = useTransition();
-  const [done, setDone] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [popoverOpen, setPopoverOpen] = useState(false);
-  const [value, setValue] = useState(habit.target_value ?? 1);
-  const anchorRef = useRef<HTMLButtonElement>(null);
-  // Future days are read-only for results (mirrors assertResultDateEditable on the server).
-  const isFuture = dateKey > todayKey;
-  const numericTracker = habit.type === 'tracker' && habit.tracker_mode === 'number';
-  const usesStepper = habit.type === 'count' || numericTracker;
-
-  const record = (payload: { completed?: boolean; value?: number; trackerValue?: number }) => startTransition(async () => {
-    setError(null);
-    const result = await recordCompletion({ habitId: habit.id, dateKey, completed: payload.completed ?? true, value: payload.value, trackerValue: payload.trackerValue });
-    if (result.error) { setError(result.error.message); return; }
-    setDone(true);
-    setPopoverOpen(false);
-    onDone();
-  });
-
-  if (isFuture) return <span className="planner-occurrence-future" title="Future days are read-only">Planned</span>;
-
-  if (usesStepper) {
-    return <>
-      <button ref={anchorRef} type="button" disabled={pending} aria-label={`Log ${habit.name}`} aria-expanded={popoverOpen} onClick={(event) => { event.stopPropagation(); setPopoverOpen((open) => !open); }} className="planner-occurrence-log">
-        <StatusMark done={done} size={20} />
-      </button>
-      <FloatingLayer anchorRef={anchorRef} open={popoverOpen} onDismiss={() => setPopoverOpen(false)} align="start" className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-lg">
-        <div onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
-          <NumberStepper value={value} step={habit.increment_step ?? 1} label={`${habit.name}${habit.target_value ? ` / ${habit.target_value}` : ''}${habit.target_unit ? ` ${habit.target_unit}` : ''}`} ariaLabel={`${habit.name} value`} onCommit={setValue} />
-          <div className="mt-2 flex justify-end"><Button type="button" isLoading={pending} onClick={() => record(numericTracker ? { trackerValue: value } : { completed: true, value })}>Log</Button></div>
-          {error && <p role="alert" className="mt-1 text-xs text-[var(--danger)]">{error}</p>}
-        </div>
-      </FloatingLayer>
-    </>;
-  }
-
-  // yes/no, timed, and other simple habits complete with a single StatusMark tap.
-  return <>
-    <button type="button" disabled={pending} aria-pressed={done} aria-label={`Mark ${habit.name} ${done ? 'incomplete' : 'complete'}`} onClick={(event) => { event.stopPropagation(); record({ completed: !done }); }} className="planner-occurrence-log">
-      <StatusMark done={done} size={20} />
-    </button>
-    {error && <span role="alert" className="sr-only">{error}</span>}
-  </>;
-}
-
-
 type DragItem = { sourceType: 'task' | 'habit'; sourceId: string; title: string; weeklyQuota?: number };
 
 function UtilityRail({ data, selectedDate, onDateChange, onManageCalendars, onSchedule, onDragItem, onOpenLog }: { data: PlannerWeekData; selectedDate: string; onDateChange: (date: string) => void; onManageCalendars: () => void; onSchedule: (type: 'task' | 'habit', id: string, title: string, weeklyQuota?: number) => void; onDragItem?: (item: DragItem) => void; onOpenLog: () => void }) {

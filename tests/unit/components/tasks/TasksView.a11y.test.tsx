@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TasksView } from '@/components/tasks';
+import { DONE_PAUSE_MS } from '@/components/tasks/TasksView';
 import { ToastProvider } from '@/components/ui';
 import { createTask, createTasks, reorderTasks, setTaskCompleted } from '@/actions/tasks';
 import type { ListTask } from '@/lib/tasks/list';
@@ -22,45 +23,64 @@ const tick = (name: string) => screen.getByRole('button', { name: `Mark ${name} 
 const untick = (name: string) => screen.getByRole('button', { name: `Mark ${name} incomplete` });
 const box = () => screen.getByRole('textbox', { name: 'Add a task' });
 const rowButton = (name: string) => within(screen.getByRole('list', { name: 'Open tasks' })).getByRole('button', { name: new RegExp(`^${name}`) });
+/** Lets a ticked row's pause run out, so it moves to Done. */
+const pause = () => act(async () => { vi.advanceTimersByTime(DONE_PAUSE_MS); });
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((r) => { resolve = r; }); return { promise, resolve }; }
 
 describe('TasksView accessibility', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(setTaskCompleted).mockResolvedValue({ error: null } as never);
+    // Fake timers drive the pause before a ticked row moves; they still follow real time, so waitFor works.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
   });
+  afterEach(() => vi.useRealTimers());
 
   describe('focus when a focused row leaves the list', () => {
-    it('ticking a focused row moves focus to the next row’s tick', async () => {
+    it('ticking a focused row keeps focus on it through the pause, then moves it to the next row’s tick', async () => {
       view(THREE());
       tick('Alpha').focus();
       fireEvent.click(tick('Alpha'));
-      expect(tick('Beta')).toHaveFocus();
       await act(async () => {});
+      expect(untick('Alpha')).toHaveFocus();
+      await act(async () => { vi.advanceTimersByTime(DONE_PAUSE_MS - 200); });
+      expect(untick('Alpha')).toHaveFocus();
+      await act(async () => { vi.advanceTimersByTime(200); });
+      expect(tick('Beta')).toHaveFocus();
+    });
+
+    it('un-ticking during the pause keeps focus on the row', async () => {
+      view(THREE());
+      tick('Alpha').focus();
+      fireEvent.click(tick('Alpha'));
+      fireEvent.click(untick('Alpha'));
+      expect(tick('Alpha')).toHaveFocus();
+      await pause();
+      expect(tick('Alpha')).toHaveFocus();
     });
 
     it('ticking the focused last row moves focus to the previous row’s tick', async () => {
       view(THREE());
       tick('Gamma').focus();
       fireEvent.click(tick('Gamma'));
+      await pause();
       expect(tick('Beta')).toHaveFocus();
-      await act(async () => {});
     });
 
     it('ticking the only open row moves focus to the page heading', async () => {
       view([task('a', 'Alpha', 1)]);
       tick('Alpha').focus();
       fireEvent.click(tick('Alpha'));
+      await pause();
       expect(screen.getByRole('heading', { level: 1, name: 'Tasks' })).toHaveFocus();
-      await act(async () => {});
     });
 
     it('does not move focus when focus was elsewhere', async () => {
       view(THREE());
       box().focus();
       fireEvent.click(tick('Alpha'));
+      await pause();
       expect(box()).toHaveFocus();
-      await act(async () => {});
     });
 
     it('un-ticking a focused row in Done moves focus to the next done row', async () => {
@@ -121,7 +141,7 @@ describe('TasksView accessibility', () => {
       view(THREE());
       fireEvent.click(tick('Alpha'));
       expect(live()).toHaveTextContent('Moved to Done: Alpha');
-      await act(async () => {});
+      await pause();
       fireEvent.click(screen.getByRole('button', { name: 'Done · 1' }));
       fireEvent.click(untick('Alpha'));
       expect(live()).toHaveTextContent('Moved back to Tasks: Alpha');
@@ -207,6 +227,10 @@ describe('TasksView accessibility', () => {
       fireEvent.click(moveDown());
       expect(reorderTasks).not.toHaveBeenCalled();
       await act(async () => { ticking.resolve({ error: null }); });
+      // Still locked until the ticked row has left the list.
+      expect(moveDown()).toHaveAttribute('aria-disabled', 'true');
+      await pause();
+      expect(moveDown()).not.toHaveAttribute('aria-disabled', 'true');
     });
 
     it('is not offered while a tag filter is active', () => {

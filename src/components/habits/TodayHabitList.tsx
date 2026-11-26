@@ -115,11 +115,10 @@ export function TodayHabitList({ habits, completions, dateKey, todayKey, timeZon
       const weeklyTarget = weeklyProgress.reduce((sum, item) => sum + item.target, 0);
       const incomplete = daily.filter((habit) => !isHabitCompletionComplete(habit, completionMap.get(habit.id)));
       const completed = daily.filter((habit) => isHabitCompletionComplete(habit, completionMap.get(habit.id)));
+      const dailyById = new Map(daily.map((habit) => [habit.id, habit]));
       const dailyCount = onBreak ? 'Paused today' : `${dailyComplete} of ${daily.length} today`;
       const count = `${daily.length ? dailyCount : ''}${daily.length && weeklyTarget ? ' · ' : ''}${weeklyTarget ? `${weeklyDone} of ${weeklyTarget} this week` : ''}`;
-      return <HabitGroup key={key} id={group.id} name={group.name} color={group.color} count={count} defaultOpen={defaultOpen}>
-        {incomplete.map(renderHabit)}
-        {completed.map(renderHabit)}
+      return <HabitGroup key={key} id={group.id} name={group.name} color={group.color} count={count} defaultOpen={defaultOpen} dailyOrder={[...incomplete, ...completed].map((habit) => habit.id)} renderDaily={(id) => renderHabit(dailyById.get(id)!)}>
         {weekly.length > 0 && <><div className="flex items-center gap-2 pt-2"><span className="h-px flex-1 bg-[var(--border)]" /><span className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Weekly quota</span><span className="h-px flex-1 bg-[var(--border)]" /></div>{weekly.map((habit) => {
           const progress = getWeeklyQuotaProgress(habit, localCompletions, dateKey, timeZone, breakSet)!;
           return <div key={`weekly:${habit.id}`}><p className="mb-1 px-1 text-xs font-medium text-[var(--muted-foreground)] tabular-nums">{progress.isBreakWeek ? 'On break this week' : `${progress.completed} / ${progress.target} this week`}</p>{renderHabit(habit)}</div>;
@@ -133,10 +132,19 @@ export function TodayHabitList({ habits, completions, dateKey, todayKey, timeZon
  * HabitGroup — one category band inside the habits card. Flattened: no bordered card around the
  * rows, only a top rule and a collapsible header. Open/closed state is remembered per category id
  * in localStorage; absent a stored value it falls back to `defaultOpen` (a light day stays open).
+ *
+ * Daily rows keep the order captured when the group opened, so ticking a habit does not make its
+ * row jump. Habits that appear later are appended and removed ones dropped; collapsing and
+ * reopening re-applies the incomplete-first `dailyOrder`.
  */
-function HabitGroup({ id, name, color, count, defaultOpen, children }: { id: string; name: string; color: string; count: string; defaultOpen: boolean; children: ReactNode }) {
+function HabitGroup({ id, name, color, count, defaultOpen, dailyOrder, renderDaily, children }: { id: string; name: string; color: string; count: string; defaultOpen: boolean; dailyOrder: string[]; renderDaily: (id: string) => ReactNode; children: ReactNode }) {
   const storageKey = `remy_home_group_${id}`;
   const [open, setOpen] = useState(defaultOpen);
+  const [capturedOrder, setCapturedOrder] = useState<string[] | null>(null);
+
+  // Adjust the captured order during render: capture on open, follow added/removed habits while open.
+  const shownOrder = open ? mergeOrder(capturedOrder ?? dailyOrder, dailyOrder) : null;
+  if (!sameOrder(shownOrder, capturedOrder)) setCapturedOrder(shownOrder);
 
   // Read the remembered open/closed state after mount (deferred to avoid a hydration mismatch and a
   // synchronous setState in the effect body). Absent a stored value, the light-day default stands.
@@ -167,8 +175,20 @@ function HabitGroup({ id, name, color, count, defaultOpen, children }: { id: str
       {count && <span className="shrink-0 text-xs text-[var(--muted-foreground)] tabular-nums">{count}</span>}
       <svg aria-hidden="true" className={`h-4 w-4 shrink-0 text-[var(--muted-foreground)] transition-transform ${open ? '' : 'rotate-180'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M6 15l6-6 6 6" /></svg>
     </button>
-    {open && <div id={panelId} className="space-y-1 pb-2">{children}</div>}
+    {open && <div id={panelId} className="space-y-1 pb-2">{shownOrder?.map(renderDaily)}{children}</div>}
   </div>;
+}
+
+function mergeOrder(captured: string[], live: string[]) {
+  const liveIds = new Set(live);
+  const kept = captured.filter((id) => liveIds.has(id));
+  const keptIds = new Set(kept);
+  return [...kept, ...live.filter((id) => !keptIds.has(id))];
+}
+
+function sameOrder(a: string[] | null, b: string[] | null) {
+  if (a === null || b === null) return a === b;
+  return a.length === b.length && a.every((id, index) => id === b[index]);
 }
 
 function PlannedHabit({ habit }: { habit: HabitWithCategory }) {

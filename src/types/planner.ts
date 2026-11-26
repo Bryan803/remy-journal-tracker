@@ -1,4 +1,4 @@
-import type { DayTask, Habit, Note } from '@/types/database';
+import type { DayTask, Habit, HabitCompletion, Note } from '@/types/database';
 
 export type PlannerColorToken =
   | 'sage'
@@ -251,6 +251,15 @@ export interface PlannerOccurrence {
   laneCount?: number;
 }
 
+/** A planned habit's habit_completions row for one date, with `done` from isHabitCompletionComplete (same rule as Home). */
+export type PlannerHabitCompletion = HabitCompletion & { done: boolean };
+
+/** A task block's day task with its state applied as of today (latest day_task_states rule), plus `done` (isDayTaskComplete). */
+export type PlannerBlockTaskStatus = Pick<
+  DayTask,
+  'id' | 'name' | 'task_date' | 'type' | 'target_value' | 'target_unit' | 'current_value' | 'completed_time' | 'submitted_at' | 'completed_at' | 'source_task_id'
+> & { state_date: string | null; done: boolean };
+
 export interface PlannerWeekData {
   startDateKey: string;
   endDateKey: string;
@@ -282,6 +291,13 @@ export interface PlannerWeekData {
   habitBlockLateness?: Record<string, { runStart: string; lateSince: string }>;
   /** Task-block task ids complete as of today (latest day_task_states rule), for late badges. Absent when not loaded. */
   completedBlockTaskIds?: string[];
+  /**
+   * Completions of habits with blocks this week, dated inside the week, keyed by plannerHabitCompletionKey(habitId, dateKey)
+   * (`${habitId}:${dateKey}`). A missing key means nothing is logged for that date. Absent when the read failed.
+   */
+  habitCompletions?: Record<string, PlannerHabitCompletion>;
+  /** Task-block day tasks by day-task id (block.task_id), state as of today whatever the block's date. Absent when not loaded. */
+  blockTaskStatus?: Record<string, PlannerBlockTaskStatus>;
   /** Break day keys from the lateness lookback through the week's end (late badges skip them). */
   breakDays?: string[];
 }

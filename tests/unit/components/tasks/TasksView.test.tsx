@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TasksView } from '@/components/tasks';
+import { DONE_PAUSE_MS } from '@/components/tasks/TasksView';
 import { ToastProvider } from '@/components/ui';
 import { createTask, createTasks, deleteTask, importTasks, setTaskCompleted, updateTask } from '@/actions/tasks';
 import type { ListTask } from '@/lib/tasks/list';
@@ -21,10 +22,14 @@ const openNames = () => within(openList()).getAllByRole('listitem').map((li) => 
 const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'More task actions' }));
 const box = () => screen.getByRole('textbox', { name: 'Add a task' });
 const add = (value: string) => { fireEvent.change(box(), { target: { value } }); fireEvent.keyDown(box(), { key: 'Enter' }); };
+/** Lets a ticked row's pause run out, so it moves to Done. */
+const pause = () => act(async () => { vi.advanceTimersByTime(DONE_PAUSE_MS); });
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((r) => { resolve = r; }); return { promise, resolve }; }
 
 describe('TasksView', () => {
-  beforeEach(() => vi.clearAllMocks());
+  // Fake timers drive the pause before a ticked row moves; they still follow real time, so waitFor works.
+  beforeEach(() => { vi.clearAllMocks(); vi.useFakeTimers({ shouldAdvanceTime: true }); });
+  afterEach(() => vi.useRealTimers());
 
   it('shows the page title and the empty state when there are no tasks', () => {
     view([]);
@@ -70,23 +75,31 @@ describe('TasksView', () => {
     expect(box()).toHaveValue('Call the bank');
   });
 
-  it('ticking a task moves it to Done and calls setTaskCompleted(id, true)', async () => {
+  it('ticking a task shows it done in place, then moves it to Done after the pause, and calls setTaskCompleted(id, true)', async () => {
     vi.mocked(setTaskCompleted).mockResolvedValue({ data: { id: 'a', completed: true }, error: null } as never);
     view([task('a', 'Alpha', 1), task('b', 'Beta', 2)]);
     fireEvent.click(screen.getByRole('button', { name: 'Mark Alpha complete' }));
-    expect(openNames()).toEqual(['Beta']);
-    expect(screen.getByRole('button', { name: 'Done · 1' })).toBeVisible();
+    expect(openNames()).toEqual(['Alpha', 'Beta']);
+    expect(within(openList()).getByRole('button', { name: 'Mark Alpha incomplete' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Done/ })).not.toBeInTheDocument();
     await waitFor(() => expect(setTaskCompleted).toHaveBeenCalledWith('a', true));
     await act(async () => {});
+    // The server answered before the pause ran out: the row still waits.
+    expect(openNames()).toEqual(['Alpha', 'Beta']);
+    await pause();
     expect(openNames()).toEqual(['Beta']);
+    expect(screen.getByRole('button', { name: 'Done · 1' })).toBeVisible();
   });
 
   it('a failed tick rolls the row back and shows a toast', async () => {
     vi.mocked(setTaskCompleted).mockResolvedValue({ data: null, error: { message: 'offline' } } as never);
     view([task('a', 'Alpha', 1), task('b', 'Beta', 2)]);
     fireEvent.click(screen.getByRole('button', { name: 'Mark Alpha complete' }));
-    expect(openNames()).toEqual(['Beta']);
+    expect(openNames()).toEqual(['Alpha', 'Beta']);
     expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t update “Alpha”. Try again.');
+    expect(openNames()).toEqual(['Alpha', 'Beta']);
+    expect(screen.getByRole('button', { name: 'Mark Alpha complete' })).toBeInTheDocument();
+    await pause();
     expect(openNames()).toEqual(['Alpha', 'Beta']);
     expect(screen.queryByRole('button', { name: /^Done/ })).not.toBeInTheDocument();
   });
@@ -94,10 +107,8 @@ describe('TasksView', () => {
   describe('quick taps on one row', () => {
     type Answer = { data: { id: string; completed: boolean } | null; error: { message: string } | null };
     const okAnswer = (completed: boolean): Answer => ({ data: { id: 'a', completed }, error: null });
-    const untick = () => {
-      if (screen.getByRole('button', { name: /^Done · / }).getAttribute('aria-expanded') === 'false') fireEvent.click(screen.getByRole('button', { name: /^Done · / }));
-      fireEvent.click(within(screen.getByRole('list', { name: 'Done tasks' })).getByRole('button', { name: 'Mark Alpha incomplete' }));
-    };
+    // Quick taps land while the ticked row is still pausing in the open list.
+    const untick = () => fireEvent.click(within(openList()).getByRole('button', { name: 'Mark Alpha incomplete' }));
 
     it('tick then un-tick: the un-tick is only sent once the tick is answered, and the row ends open', async () => {
       const calls: { args: [string, boolean]; answer: ReturnType<typeof deferred<Answer>> }[] = [];
@@ -124,10 +135,11 @@ describe('TasksView', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Mark Alpha complete' }));
       untick();
       fireEvent.click(screen.getByRole('button', { name: 'Mark Alpha complete' }));
-      expect(openNames()).toEqual(['Beta']);
+      expect(openNames()).toEqual(['Alpha', 'Beta']);
       await act(async () => { first.resolve(okAnswer(true)); });
       await act(async () => {});
       expect(setTaskCompleted).toHaveBeenCalledTimes(1);
+      await pause();
       expect(openNames()).toEqual(['Beta']);
       expect(screen.getByRole('button', { name: 'Done · 1' })).toBeVisible();
     });
@@ -154,9 +166,11 @@ describe('TasksView', () => {
     const { rerender } = view([task('a', 'Alpha', 1), task('b', 'Beta', 2)]);
     add('Call the bank');
     fireEvent.click(screen.getByRole('button', { name: 'Mark Beta complete' }));
-    expect(openNames()).toEqual(['Call the bank', 'Alpha']);
+    expect(openNames()).toEqual(['Call the bank', 'Alpha', 'Beta']);
     // The refresh already has the new row (the insert landed first) but not the tick.
     rerender(<ToastProvider><TasksView tasks={[task('new', 'Call the bank', 0), task('a', 'Alpha', 1), task('b', 'Beta', 2)]} todayKey={TODAY} timeZone="UTC" /></ToastProvider>);
+    expect(openNames()).toEqual(['Call the bank', 'Alpha', 'Beta']);
+    await pause();
     expect(openNames()).toEqual(['Call the bank', 'Alpha']);
     await act(async () => { ticking.resolve({ data: { id: 'b', completed: true }, error: null }); });
     expect(openNames()).toEqual(['Call the bank', 'Alpha']);
@@ -187,8 +201,95 @@ describe('TasksView', () => {
     view([task('a', 'Alpha', 1, { dayTask: dayTask('a', { task_date: '2026-11-20' }) })]);
     fireEvent.click(screen.getByRole('button', { name: 'Mark Alpha complete' }));
     await waitFor(() => expect(setTaskCompleted).toHaveBeenCalledWith('a', true));
+    await pause();
     expect(screen.getByRole('button', { name: 'Done · 1' })).toBeVisible();
     expect(screen.queryByRole('list', { name: 'Open tasks' })).not.toBeInTheDocument();
+  });
+
+  describe('the pause before a ticked row moves to Done', () => {
+    const ticked = (name: string) => within(openList()).getByRole('button', { name: `Mark ${name} incomplete` });
+    beforeEach(() => vi.mocked(setTaskCompleted).mockResolvedValue({ data: { id: 'x', completed: true }, error: null } as never));
+
+    it('quick ticks on two rows each wait their own pause', async () => {
+      view([task('a', 'Alpha', 1), task('b', 'Beta', 2), task('c', 'Gamma', 3)]);
+      fireEvent.click(screen.getByRole('button', { name: 'Mark Alpha complete' }));
+      await act(async () => { vi.advanceTimersByTime(DONE_PAUSE_MS / 2); });
+      fireEvent.click(screen.getByRole('button', { name: 'Mark Beta complete' }));
+      expect(openNames()).toEqual(['Alpha', 'Beta', 'Gamma']);
+      expect(ticked('Alpha')).toBeInTheDocument();
+      expect(ticked('Beta')).toBeInTheDocument();
+      await act(async () => { vi.advanceTimersByTime(DONE_PAUSE_MS / 2); });
+      expect(openNames()).toEqual(['Beta', 'Gamma']);
+      expect(screen.getByRole('button', { name: 'Done · 1' })).toBeVisible();
+      await act(async () => { vi.advanceTimersByTime(DONE_PAUSE_MS / 2); });
+      expect(openNames()).toEqual(['Gamma']);
+      expect(screen.getByRole('button', { name: 'Done · 2' })).toBeVisible();
+    });
+
+    it('un-ticking during the pause cancels the move', async () => {
+      vi.mocked(setTaskCompleted).mockImplementation((async (id: string, value: boolean) => ({ data: { id, completed: value }, error: null })) as never);
+      view([task('a', 'Alpha', 1), task('b', 'Beta', 2)]);
+      fireEvent.click(screen.getByRole('button', { name: 'Mark Alpha complete' }));
+      await act(async () => { vi.advanceTimersByTime(DONE_PAUSE_MS / 2); });
+      fireEvent.click(ticked('Alpha'));
+      expect(screen.getByTestId('tasks-status')).toHaveTextContent('Kept in Tasks: Alpha');
+      await pause();
+      await pause();
+      expect(openNames()).toEqual(['Alpha', 'Beta']);
+      expect(screen.getByRole('button', { name: 'Mark Alpha complete' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Done/ })).not.toBeInTheDocument();
+      expect(vi.mocked(setTaskCompleted).mock.calls).toEqual([['a', true], ['a', false]]);
+    });
+
+    it('ticking again after an un-tick starts a fresh pause', async () => {
+      view([task('a', 'Alpha', 1), task('b', 'Beta', 2)]);
+      fireEvent.click(screen.getByRole('button', { name: 'Mark Alpha complete' }));
+      await act(async () => { vi.advanceTimersByTime(DONE_PAUSE_MS * 0.8); });
+      fireEvent.click(ticked('Alpha'));
+      fireEvent.click(screen.getByRole('button', { name: 'Mark Alpha complete' }));
+      await act(async () => { vi.advanceTimersByTime(DONE_PAUSE_MS * 0.8); });
+      expect(openNames()).toEqual(['Alpha', 'Beta']);
+      await act(async () => { vi.advanceTimersByTime(DONE_PAUSE_MS * 0.2); });
+      expect(openNames()).toEqual(['Beta']);
+    });
+
+    it('a refresh that already has the row done does not move it before the pause ends', async () => {
+      const { rerender } = view([task('a', 'Alpha', 1), task('b', 'Beta', 2)]);
+      fireEvent.click(screen.getByRole('button', { name: 'Mark Alpha complete' }));
+      await act(async () => {});
+      rerender(<ToastProvider><TasksView tasks={[task('a', 'Alpha', 1, { completed_at: '2026-11-17T09:00:00Z' }), task('b', 'Beta', 2)]} todayKey={TODAY} timeZone="UTC" /></ToastProvider>);
+      expect(openNames()).toEqual(['Alpha', 'Beta']);
+      expect(ticked('Alpha')).toBeInTheDocument();
+      await pause();
+      expect(openNames()).toEqual(['Beta']);
+      expect(screen.getByRole('button', { name: 'Done · 1' })).toBeVisible();
+    });
+
+    it('a failure during the pause puts the row back as not done and ends the pause', async () => {
+      const answer = deferred<{ data: null; error: { message: string } }>();
+      vi.mocked(setTaskCompleted).mockReturnValue(answer.promise as never);
+      view([task('a', 'Alpha', 1), task('b', 'Beta', 2)]);
+      fireEvent.click(screen.getByRole('button', { name: 'Mark Alpha complete' }));
+      await act(async () => { vi.advanceTimersByTime(DONE_PAUSE_MS / 2); });
+      await act(async () => { answer.resolve({ data: null, error: { message: 'offline' } }); });
+      expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t update “Alpha”. Try again.');
+      expect(screen.getByRole('button', { name: 'Mark Alpha complete' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Reorder Alpha' })).not.toHaveAttribute('aria-disabled', 'true');
+      await pause();
+      expect(openNames()).toEqual(['Alpha', 'Beta']);
+    });
+
+    it('unmounting during the pause leaves no timer behind', async () => {
+      const errors = vi.spyOn(console, 'error');
+      const { unmount } = view([task('a', 'Alpha', 1), task('b', 'Beta', 2)]);
+      fireEvent.click(screen.getByRole('button', { name: 'Mark Alpha complete' }));
+      await act(async () => {});
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+      await pause();
+      expect(errors).not.toHaveBeenCalled();
+      errors.mockRestore();
+    });
   });
 
   it('Done is collapsed by default; expanding lists done tasks and un-ticking calls setTaskCompleted(id, false)', async () => {
@@ -402,6 +503,7 @@ describe('TasksView', () => {
       view(tagged());
       fireEvent.click(chip('#work'));
       fireEvent.click(screen.getByRole('button', { name: 'Mark Alpha complete' }));
+      await pause();
       await waitFor(() => expect(openNames()).toEqual(['Beta', 'Gamma']));
       expect(screen.queryByRole('button', { name: '#work' })).not.toBeInTheDocument();
       expect(chip('All')).toHaveAttribute('aria-pressed', 'true');
