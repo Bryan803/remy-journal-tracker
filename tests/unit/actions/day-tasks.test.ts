@@ -66,7 +66,7 @@ describe('day-task actions revalidate Home, the planner and the Tasks page', () 
     mockTables(type);
     const result = await run();
     expect(result.error).toBeFalsy();
-    expect(vi.mocked(revalidatePath).mock.calls.map(([path]) => path).sort()).toEqual(['/', '/planner', '/tasks']);
+    expect(vi.mocked(revalidatePath).mock.calls.map(([path]) => path).sort()).toEqual(['/', '/day/[date]', '/planner', '/stats', '/tasks', '/tasks/history']);
   });
 
   it.each(cases)('%s does not revalidate on failure', async (_name, type, run) => {
@@ -80,7 +80,7 @@ describe('day-task actions revalidate Home, the planner and the Tasks page', () 
     mockTables('yes_no');
     const result = await deleteDayTask('day-1');
     expect(result.error).toBeFalsy();
-    expect(vi.mocked(revalidatePath).mock.calls.map(([path]) => path).sort()).toEqual(['/', '/planner', '/tasks']);
+    expect(vi.mocked(revalidatePath).mock.calls.map(([path]) => path).sort()).toEqual(['/', '/day/[date]', '/planner', '/stats', '/tasks', '/tasks/history']);
   });
 
   it('deleteDayTask does not revalidate on failure', async () => {
@@ -213,7 +213,7 @@ describe('progress on a day task dated after the write date goes through save_da
     expect(stateUpserts(calls)).toEqual([]);
     expect(result.error).toBeNull();
     expect(result.data).toMatchObject({ id: 'day-1', task_date: today, state_date: today, completed_at: now });
-    expect(vi.mocked(revalidatePath).mock.calls.map(([path]) => path).sort()).toEqual(['/', '/planner', '/tasks']);
+    expect(vi.mocked(revalidatePath).mock.calls.map(([path]) => path).sort()).toEqual(['/', '/day/[date]', '/planner', '/stats', '/tasks', '/tasks/history']);
   });
 
   it('a time entered today on a future task sends today and returns the moved task done', async () => {

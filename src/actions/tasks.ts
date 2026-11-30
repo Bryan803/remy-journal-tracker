@@ -1,6 +1,6 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidateViews } from '@/lib/revalidate-views';
 import { createClient } from '@/lib/supabase/server';
 import { assertDateKey } from '@/lib/calendar-date';
 import { cleanName, cleanNote, MAX_BATCH_TASKS, normalizeTags, TASK_PRIORITIES, type TaskPriority } from '@/lib/tasks/fields';
@@ -38,9 +38,7 @@ function validateTaskFields(input: Partial<TaskInput>, partial: boolean) {
 }
 
 function refreshTasks() {
-  revalidatePath('/');
-  revalidatePath('/tasks');
-  revalidatePath('/tasks/history');
+  revalidateViews('tasks');
 }
 
 async function lowestRank(supabase: unknown, userId: string) {

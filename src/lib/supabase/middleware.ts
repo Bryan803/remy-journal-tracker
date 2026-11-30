@@ -1,3 +1,4 @@
+import { timeServerStage, timingFetch } from '@/lib/server-timing'
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import type { Database } from '@/types/database'
@@ -9,6 +10,7 @@ export async function updateSession(request: NextRequest) {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      ...(process.env.REMY_SERVER_TIMING === '1' ? { global: { fetch: timingFetch } } : {}),
       cookies: {
         getAll() {
           return request.cookies.getAll()
@@ -26,7 +28,7 @@ export async function updateSession(request: NextRequest) {
     }
   )
 
-  const { data: claimsData } = await supabase.auth.getClaims()
+  const { data: claimsData } = await timeServerStage('auth:getClaims', () => supabase.auth.getClaims())
 
   const pathname = request.nextUrl.pathname
   const isPublicRoute =

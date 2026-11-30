@@ -17,7 +17,7 @@ const TZ = 'UTC';
 const habit = (id: string, overrides: Partial<Habit> = {}): Habit => ({
   id, user_id: 'user', category_id: null, name: `Habit ${id}`, description: null, type: 'yes_no',
   target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {},
-  is_active: true, created_at: '2026-08-01T12:00:00Z', updated_at: '', ...overrides,
+  is_active: true, carry_over: false, created_at: '2026-08-01T12:00:00Z', updated_at: '', ...overrides,
 });
 const block = (id: string, habitId: string, overrides: Partial<PlannerBlock> = {}): PlannerBlock => ({
   id, user_id: 'user', source_type: 'habit', task_id: null, habit_id: habitId, start_date: '2026-08-01',
@@ -30,7 +30,7 @@ const exception = (blockId: string, originalDate: string, overrides: Partial<Pla
 });
 const done = (habitId: string, date: string): HabitCompletion => ({
   id: `${habitId}:${date}`, habit_id: habitId, completed_date: date, completed: true, value: null,
-  input_text: null, input_image_url: null, created_at: '',
+  input_text: null, input_image_url: null, completed_late: false, created_at: '',
 });
 const doneRange = (habitId: string, start: string, end: string) => {
   const rows: HabitCompletion[] = [];

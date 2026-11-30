@@ -3,7 +3,7 @@ import { isHabitDueOnDate } from '@/lib/habits/scheduling';
 import { clockTimeToMinutes } from '@/lib/habits/time';
 import { calculateDailyProgressFromIndex, createDailyProgressIndex, getDayTaskCompletionDate } from '@/lib/daily-progress';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
-import { addCalendarDays, assertDateKey, dateKeyFromTimestamp } from '@/lib/calendar-date';
+import { addCalendarDays, assertDateKey, dateKeyFromDate, dateKeyFromTimestamp } from '@/lib/calendar-date';
 import { getWeeklyQuotaProgress, startOfMondayWeek } from '@/lib/habits/schedule-rules';
 
 export interface HabitStats {
@@ -183,94 +183,118 @@ export function circularMedianMinutes(samples: readonly number[]): number | null
   return median % 1440;
 }
 
+/** Done on its own day: complete by the product done rule and not recorded late through carry-over. Streaks use
+ * this; completion rates and other stats still count late entries as completed (isHabitCompletionComplete). */
+export function isOnTimeDone(habit: Habit, completion?: HabitCompletion | null): boolean {
+  return isHabitCompletionComplete(habit, completion) && completion?.completed_late !== true;
+}
+
+export interface OnTimeStreak {
+  count: number;
+  unit: 'day' | 'week';
+  /** The run reached windowStartKey with older history unread: show it as `count+`. */
+  capped: boolean;
+}
+
+/**
+ * The current streak as of asOfDateKey, counted in on-time done scheduled days (or met weeks for times_per_week).
+ * Break days (and all-break weeks) are skipped and never break it. When asOfDateKey is today (todayKey, default the
+ * current date in timeZone), today still undone (or this week not yet met) does not break it: the count runs up to
+ * the last on-time done one. For a past as-of date, a miss on that day (or an unmet week) breaks it as usual.
+ * Only completions dated on or after windowStartKey are read; times_per_week reads whole Monday weeks from the first
+ * one starting on/after it.
+ */
+export function currentOnTimeStreak(
+  habit: Habit,
+  completions: readonly HabitCompletion[],
+  asOfDateKey: string,
+  timeZone: string,
+  breakSet: ReadonlySet<string> | undefined,
+  windowStartKey: string,
+  todayKey: string = dateKeyFromDate(new Date(), timeZone),
+): OnTimeStreak {
+  assertDateKey(asOfDateKey);
+  assertDateKey(windowStartKey);
+  assertDateKey(todayKey);
+  const asOfIsToday = asOfDateKey === todayKey;
+  const createdDate = habit.created_at ? dateKeyFromTimestamp(habit.created_at, timeZone) : asOfDateKey;
+  const onTime = completions.filter((completion) => completion.habit_id === habit.id && isOnTimeDone(habit, completion));
+  let count = 0;
+  let broken = false;
+  if (habit.schedule_type === 'times_per_week') {
+    const windowWeek = startOfMondayWeek(windowStartKey) === windowStartKey ? windowStartKey : addCalendarDays(startOfMondayWeek(windowStartKey), 7);
+    const createdWeek = startOfMondayWeek(createdDate);
+    const firstWeek = windowWeek > createdWeek ? windowWeek : createdWeek;
+    // Judge the as-of week by what was done up to that day, not later in the same week.
+    const onTimeByAsOf = onTime.filter((completion) => completion.completed_date <= asOfDateKey);
+    for (let week = startOfMondayWeek(asOfDateKey); week >= firstWeek; week = addCalendarDays(week, -7)) {
+      const progress = getWeeklyQuotaProgress(habit, onTimeByAsOf, week, timeZone, breakSet)!;
+      if (progress.isBreakWeek) continue;
+      if (progress.isMet) { count += 1; continue; }
+      // This week, still open and not met yet, neither counts nor breaks.
+      if (asOfIsToday && progress.weekEnd > asOfDateKey) continue;
+      broken = true;
+      break;
+    }
+    return { count, unit: 'week', capped: !broken && count > 0 && windowWeek > createdWeek };
+  }
+  const doneDates = new Set(onTime.map((completion) => completion.completed_date));
+  const from = windowStartKey > createdDate ? windowStartKey : createdDate;
+  for (let date = asOfDateKey; date >= from; date = addCalendarDays(date, -1)) {
+    if (!isHabitDueOnDate(habit, date, timeZone, breakSet)) continue;
+    if (doneDates.has(date)) { count += 1; continue; }
+    if (asOfIsToday && date === asOfDateKey) continue;
+    broken = true;
+    break;
+  }
+  return { count, unit: 'day', capped: !broken && count > 0 && createdDate < windowStartKey };
+}
+
+/** Current (currentOnTimeStreak over 365 days, or every week since creation) and longest on-time streaks.
+ * todayKey defaults to the current date in timeZone (see currentOnTimeStreak). */
 export function calculateStreak(
   habit: Habit,
   completions: HabitCompletion[],
   endDateKey: string,
   timeZone: string,
-  breakDays?: ReadonlySet<string>
+  breakDays?: ReadonlySet<string>,
+  todayKey: string = dateKeyFromDate(new Date(), timeZone),
 ): { current: number; longest: number } {
   assertDateKey(endDateKey);
+  const createdDate = habit.created_at ? dateKeyFromTimestamp(habit.created_at, timeZone) : endDateKey;
+  const onTime = completions.filter((completion) => completion.habit_id === habit.id && isOnTimeDone(habit, completion));
   if (habit.schedule_type === 'times_per_week') {
-    const createdDate = habit.created_at ? dateKeyFromTimestamp(habit.created_at, timeZone) : endDateKey;
     const firstWeek = startOfMondayWeek(createdDate);
     const lastWeek = startOfMondayWeek(endDateKey);
-    const successful = new Set<string>();
-    // All-break weeks are skipped: they neither extend nor break the streak.
-    const skipped = new Set<string>();
-    for (let week = firstWeek; week <= lastWeek; week = addCalendarDays(week, 7)) {
-      const progress = getWeeklyQuotaProgress(habit, completions, week, timeZone, breakDays);
-      if (progress?.isBreakWeek) skipped.add(week);
-      else if (progress?.isMet) successful.add(week);
-    }
-    let current = 0;
-    let cursor = lastWeek;
-    const currentWeekIsOpen = addCalendarDays(lastWeek, 6) > endDateKey && !successful.has(lastWeek);
-    if (currentWeekIsOpen) cursor = addCalendarDays(cursor, -7);
-    while (cursor >= firstWeek && (successful.has(cursor) || skipped.has(cursor))) {
-      if (successful.has(cursor)) current += 1;
-      cursor = addCalendarDays(cursor, -7);
-    }
+    const current = currentOnTimeStreak(habit, completions, endDateKey, timeZone, breakDays, firstWeek, todayKey).count;
     let longest = 0; let run = 0;
     for (let week = firstWeek; week <= lastWeek; week = addCalendarDays(week, 7)) {
-      if (skipped.has(week)) continue;
-      if (successful.has(week)) { run += 1; longest = Math.max(longest, run); } else if (addCalendarDays(week, 6) <= endDateKey) run = 0;
+      const progress = getWeeklyQuotaProgress(habit, onTime, week, timeZone, breakDays);
+      // All-break weeks are skipped: they neither extend nor break the streak.
+      if (progress?.isBreakWeek) continue;
+      if (progress?.isMet) { run += 1; longest = Math.max(longest, run); } else if (addCalendarDays(week, 6) <= endDateKey) run = 0;
     }
-    return { current, longest };
+    return { current, longest: Math.max(longest, current) };
   }
-  const completedDates = new Set(
-    completions
-      .filter((c) => isHabitCompletionComplete(habit, c))
-      .map((c) => c.completed_date)
-  );
-
-  let currentStreak = 0;
+  const current = currentOnTimeStreak(habit, completions, endDateKey, timeZone, breakDays, addCalendarDays(endDateKey, -365), todayKey).count;
+  const onTimeDates = onTime.map((completion) => completion.completed_date).sort();
+  const completedDates = new Set(onTimeDates);
   let longestStreak = 0;
   let tempStreak = 0;
-  let checkDate = endDateKey;
-
-  for (let checked = 0; checked <= 365; checked++) {
-    const isScheduled = isHabitDueOnDate(habit, checkDate, timeZone, breakDays);
-
-    if (isScheduled) {
+  if (onTimeDates.length > 0) {
+    const lastDate = onTimeDates[onTimeDates.length - 1];
+    for (let checkDate = onTimeDates[0]; checkDate <= lastDate; checkDate = addCalendarDays(checkDate, 1)) {
+      if (!isHabitDueOnDate(habit, checkDate, timeZone, breakDays)) continue;
       if (completedDates.has(checkDate)) {
-        currentStreak++;
+        tempStreak++;
+        longestStreak = Math.max(longestStreak, tempStreak);
       } else {
-        break;
+        tempStreak = 0;
       }
-    }
-    checkDate = addCalendarDays(checkDate, -1);
-  }
-
-  const sortedCompletions = [...completions]
-    .filter((c) => isHabitCompletionComplete(habit, c))
-    .sort((a, b) => a.completed_date.localeCompare(b.completed_date));
-
-  if (sortedCompletions.length > 0) {
-    const lastDate = sortedCompletions[sortedCompletions.length - 1].completed_date;
-    checkDate = sortedCompletions[0].completed_date;
-    tempStreak = 0;
-
-    while (checkDate <= lastDate) {
-      const isScheduled = isHabitDueOnDate(habit, checkDate, timeZone, breakDays);
-
-      if (isScheduled) {
-        if (completedDates.has(checkDate)) {
-          tempStreak++;
-          longestStreak = Math.max(longestStreak, tempStreak);
-        } else {
-          tempStreak = 0;
-        }
-      }
-
-      checkDate = addCalendarDays(checkDate, 1);
     }
   }
 
-  return {
-    current: currentStreak,
-    longest: Math.max(longestStreak, currentStreak),
-  };
+  return { current, longest: Math.max(longestStreak, current) };
 }
 
 export function calculateHabitStats(

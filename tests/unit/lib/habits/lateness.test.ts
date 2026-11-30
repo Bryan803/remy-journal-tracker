@@ -8,11 +8,11 @@ const TODAY = '2026-08-26';
 const habit = (overrides: Partial<Habit> = {}): Habit => ({
   id: 'h', user_id: 'user', category_id: null, name: 'Read', description: null, type: 'yes_no',
   target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {},
-  is_active: true, created_at: '2026-08-01T12:00:00Z', updated_at: '', ...overrides,
+  is_active: true, carry_over: false, created_at: '2026-08-01T12:00:00Z', updated_at: '', ...overrides,
 });
 const done = (date: string, overrides: Partial<HabitCompletion> = {}): HabitCompletion => ({
   id: `c-${date}`, habit_id: 'h', completed_date: date, completed: true, value: null,
-  input_text: null, input_image_url: null, created_at: '', ...overrides,
+  input_text: null, input_image_url: null, completed_late: false, created_at: '', ...overrides,
 });
 const firstDay = (item: Habit) => item.created_at.slice(0, 10);
 const late = (item: Habit, completions: HabitCompletion[], firstDayKey = firstDay(item)) =>
@@ -155,5 +155,14 @@ describe('habitDaysLate with break days', () => {
     // 1×/week: week 17–23 missed (Sun 23 is the miss); Mon 24 is a break day with an entry; today Wed 26.
     const weekly = habit({ schedule_type: 'times_per_week', schedule_config: { times: 1 } });
     expect(habitDaysLate(weekly, [done('2026-08-10'), done('2026-08-24')], TODAY, 'UTC', '2026-08-01', span(24, 24))).toBe(0);
+  });
+});
+
+describe('habitDaysLate with carry-over', () => {
+  it('a done-late entry on the missed day counts as done, so the badge clears', () => {
+    // Mondays only; Monday 2026-08-24 missed, today is Wednesday.
+    const specific = habit({ schedule_type: 'specific_days', schedule_config: { days: [1] }, carry_over: true });
+    expect(late(specific, [done('2026-08-17')])).toBe(2);
+    expect(late(specific, [done('2026-08-17'), done('2026-08-24', { completed_late: true })])).toBe(0);
   });
 });

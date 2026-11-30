@@ -37,6 +37,15 @@ describe('HomeDashboard', () => {
     expect(screen.getByText('— Author, Book')).toBeVisible();
   });
 
+  it('keeps the first quote when re-rendered with a different quote prop', () => {
+    const props = { userId: 'user', habits: [], initialCompletions: [], initialCalendarRange: range, hasJournalEntry: false, reminders: [], dayTasks: [], dateKey: '2026-08-18', todayKey: '2026-08-18', timeZone: 'Asia/Jakarta' };
+    const { rerender } = render(<HomeDashboard {...props} quote={{ excerpt: 'First quote.', author: 'A', source: 'B' }} />);
+    rerender(<HomeDashboard {...props} quote={{ excerpt: 'Second quote.', author: 'C', source: 'D' }} />);
+    const hero = document.getElementById('home-hero-title')!;
+    expect(hero.textContent).toContain('First quote.');
+    expect(hero.textContent).not.toContain('Second quote.');
+  });
+
   it('clamps a long quote hero and exposes it on request', () => {
     render(<HomeDashboard userId="user" habits={[]} initialCompletions={[]} initialCalendarRange={range} hasJournalEntry={false} reminders={[]} dayTasks={[]} dateKey="2026-08-18" todayKey="2026-08-18" timeZone="Asia/Jakarta" quote={{ excerpt: 'A long thought '.repeat(30), author: 'Author', source: 'Book' }} />);
     const toggle = screen.getByRole('button', { name: 'Show more' });

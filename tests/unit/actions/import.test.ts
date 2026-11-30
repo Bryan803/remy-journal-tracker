@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { importHabits } from '@/actions/import';
 
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+
 const validHabitsJSON = JSON.stringify([
   {
     name: 'Morning Exercise',

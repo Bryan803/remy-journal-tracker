@@ -1,7 +1,8 @@
+import { getCurrentUserClaims } from '@/lib/auth/current';
+import { createClient } from '@/lib/supabase/server';
 import { redirect, notFound } from 'next/navigation';
 import Link from 'next/link';
 import { isMatch } from 'date-fns';
-import { createClient } from '@/lib/supabase/server';
 import type { JournalEntry } from '@/types/database';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 import { buttonClass } from '@/components/ui';
@@ -23,8 +24,7 @@ export default async function JournalEntryPage({ params }: PageProps) {
     notFound();
   }
 
-  const supabase = await createClient();
-  const { data: claims } = await supabase.auth.getClaims();
+  const [supabase, { data: claims }] = await Promise.all([createClient(), getCurrentUserClaims()]);
   const userId = claims?.claims.sub;
 
   if (!userId) {

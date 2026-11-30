@@ -2,9 +2,15 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TodayHabitList } from '@/components/habits/TodayHabitList';
 import type { Habit, HabitCompletion } from '@/types/database';
+import { useHabitCompletion } from '@/components/habits/useHabitCompletionStore';
+
+vi.mock('@/lib/habits/completions', () => ({ recordCompletion: vi.fn(() => new Promise(() => {})) }));
 
 vi.mock('@/components/habits/YesNoHabit', () => ({
-  YesNoHabit: ({ habit, completion, dateKey, onUpdate }: { habit: Habit; completion: HabitCompletion | null; dateKey: string; onUpdate: (completion: HabitCompletion) => void }) => <div>{habit.name}<button type="button" aria-label={`Toggle ${habit.name}`} onClick={() => onUpdate({ id: `c-${habit.id}`, habit_id: habit.id, completed_date: dateKey, completed: !completion?.completed, value: null, input_text: null, input_image_url: null, created_at: '' })} /></div>,
+  YesNoHabit: ({ habit, completion, dateKey }: { habit: Habit; completion: HabitCompletion | null; dateKey: string }) => {
+    const { save } = useHabitCompletion(habit, completion, dateKey);
+    return <div>{habit.name}<button type="button" aria-label={`Toggle ${habit.name}`} onClick={() => save({ completed: !completion?.completed })} /></div>;
+  },
 }));
 vi.mock('@/components/habits/TrackerHabit', () => ({ TrackerHabit: ({ habit }: { habit: Habit }) => <div>{habit.name}</div> }));
 vi.mock('@/components/habits/CountHabit', () => ({ CountHabit: ({ habit }: { habit: Habit }) => <div>{habit.name}</div> }));
@@ -12,8 +18,8 @@ vi.mock('@/components/habits/TimedHabit', () => ({ TimedHabit: ({ habit }: { hab
 vi.mock('@/components/habits/TimeHabit', () => ({ TimeHabit: ({ habit }: { habit: Habit }) => <div>{habit.name}</div> }));
 vi.mock('@/components/habits/InputHabit', () => ({ InputHabit: ({ habit }: { habit: Habit }) => <div>{habit.name}</div> }));
 
-const habit = (overrides: Partial<Habit>): Habit => ({ id: overrides.id ?? 'habit', user_id: 'user', category_id: null, name: 'Habit', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, created_at: '2026-08-01T00:00:00Z', updated_at: '', ...overrides });
-const completion = (overrides: Partial<HabitCompletion>): HabitCompletion => ({ id: 'completion', habit_id: 'habit', completed_date: '2026-08-03', completed: false, value: null, input_text: null, input_image_url: null, created_at: '', ...overrides });
+const habit = (overrides: Partial<Habit>): Habit => ({ id: overrides.id ?? 'habit', user_id: 'user', category_id: null, name: 'Habit', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, carry_over: false, created_at: '2026-08-01T00:00:00Z', updated_at: '', ...overrides });
+const completion = (overrides: Partial<HabitCompletion>): HabitCompletion => ({ id: 'completion', habit_id: 'habit', completed_date: '2026-08-03', completed: false, value: null, input_text: null, input_image_url: null, completed_late: false, created_at: '', ...overrides });
 
 describe('TodayHabitList shared completion semantics', () => {
   beforeEach(() => window.localStorage.clear());
@@ -196,5 +202,66 @@ describe('TodayHabitList row order while a group is open', () => {
     expect(order()).toEqual(restored);
     fireEvent.click(screen.getByRole('button', { name: 'Toggle Habit 1' }));
     expect(order()).toEqual(restored);
+  });
+});
+
+describe('TodayHabitList hides met weekly quotas on Home', () => {
+  beforeEach(() => window.localStorage.clear());
+  afterEach(() => window.localStorage.clear());
+  const DAY = '2026-08-26';
+  const cat = (id: string, name: string) => ({ category_id: id, categories: { id, user_id: 'user', name, color: '#4f8a68', created_at: '' } }) as Partial<Habit>;
+  const metSwim = habit({ id: 'swim', name: 'Swim', schedule_type: 'times_per_week', schedule_config: { times: 2 }, ...cat('health', 'Health') });
+  const openRun = habit({ id: 'run', name: 'Run', schedule_type: 'times_per_week', schedule_config: { times: 3 }, ...cat('health', 'Health') });
+  const walk = habit({ id: 'walk', name: 'Walk', ...cat('health', 'Health') });
+  const metYoga = habit({ id: 'yoga', name: 'Yoga', schedule_type: 'times_per_week', schedule_config: { times: 1 }, ...cat('mind', 'Mind') });
+  const done = (habitId: string, date: string) => completion({ id: `${habitId}-${date}`, habit_id: habitId, completed: true, completed_date: date });
+  const completions = [done('swim', '2026-08-24'), done('swim', '2026-08-25'), done('run', '2026-08-24'), done('yoga', '2026-08-25')];
+
+  it('drops a met habit from the rows and the group count, and skips a category with only hidden habits', () => {
+    render(<TodayHabitList habits={[metSwim, openRun, walk, metYoga]} completions={completions} dateKey={DAY} todayKey={DAY} timeZone="UTC" userId="user" hideMetWeeklyQuotas />);
+    expect(screen.queryByText('Swim')).toBeNull();
+    expect(screen.getByText('Run')).toBeInTheDocument();
+    expect(screen.getByText('0 of 1 today · 1 of 3 this week')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Mind/ })).toBeNull();
+    expect(screen.queryByText('Yoga')).toBeNull();
+  });
+
+  it('hides the Weekly quota divider when no weekly rows are left', () => {
+    render(<TodayHabitList habits={[metSwim, walk]} completions={completions} dateKey={DAY} todayKey={DAY} timeZone="UTC" userId="user" hideMetWeeklyQuotas />);
+    expect(screen.getByText('Walk')).toBeInTheDocument();
+    expect(screen.queryByText('Weekly quota')).toBeNull();
+    expect(screen.getByText('0 of 1 today')).toBeInTheDocument();
+  });
+
+  it('keeps a habit visible and done on the day its quota is reached', () => {
+    render(<TodayHabitList habits={[metSwim]} completions={completions} dateKey="2026-08-25" todayKey="2026-08-25" timeZone="UTC" userId="user" hideMetWeeklyQuotas />);
+    expect(screen.getByText('Swim')).toBeInTheDocument();
+    expect(screen.getByText('2 / 2 this week')).toBeInTheDocument();
+  });
+
+  it('ticking the quota on the viewed day does not hide the row live', () => {
+    render(<TodayHabitList habits={[metSwim]} completions={[done('swim', '2026-08-24')]} dateKey="2026-08-25" todayKey="2026-08-25" timeZone="UTC" userId="user" hideMetWeeklyQuotas />);
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Swim' }));
+    expect(screen.getByText('2 / 2 this week')).toBeInTheDocument();
+    expect(screen.getByText('Swim')).toBeInTheDocument();
+  });
+
+  it('says weekly goals are met when the only weekly habit is hidden and nothing else is due', () => {
+    render(<TodayHabitList habits={[metSwim]} completions={completions} dateKey={DAY} todayKey={DAY} timeZone="UTC" userId="user" hideMetWeeklyQuotas />);
+    expect(screen.getByText('Weekly goals already met.')).toBeInTheDocument();
+    expect(screen.getByText("Nice work. They'll be back next week.")).toBeInTheDocument();
+    expect(screen.queryByText('No habits scheduled for this day.')).toBeNull();
+  });
+
+  it('shows every habit without the flag (Day view)', () => {
+    render(<TodayHabitList habits={[metSwim, metYoga]} completions={completions} dateKey={DAY} todayKey={DAY} timeZone="UTC" userId="user" />);
+    expect(screen.getByText('Swim')).toBeInTheDocument();
+    expect(screen.getByText('Yoga')).toBeInTheDocument();
+  });
+
+  it('keeps an allow-over-target habit visible', () => {
+    render(<TodayHabitList habits={[{ ...metSwim, allow_over_target: true }]} completions={completions} dateKey={DAY} todayKey={DAY} timeZone="UTC" userId="user" hideMetWeeklyQuotas />);
+    expect(screen.getByText('Swim')).toBeInTheDocument();
+    expect(screen.getByText('2 / 2 this week')).toBeInTheDocument();
   });
 });

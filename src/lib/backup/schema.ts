@@ -1,4 +1,6 @@
 import { LineCounter, parseDocument, stringify } from 'yaml';
+import { scheduleSupportsCarryOver } from '@/lib/habits/carry-over';
+import type { ScheduleType } from '@/types/database';
 
 // Table order is also import order: parents before children.
 export const backupTables = {
@@ -21,8 +23,8 @@ const common = 'id user_id created_at updated_at';
 const columns: Record<string, string> = {
   profiles: 'id display_name avatar_url timezone calendar_failure_threshold created_at updated_at',
   categories: 'id user_id name color created_at',
-  habits: `${common} category_id name description type target_value target_unit increment_step target_time tracker_positive_label tracker_negative_label tracker_mode schedule_type schedule_config is_active is_private`,
-  habit_completions: 'id habit_id completed_date completed value input_text input_image_url created_at submitted_at completed_at completed_time tracker_response note',
+  habits: `${common} category_id name description type target_value target_unit increment_step target_time tracker_positive_label tracker_negative_label tracker_mode schedule_type schedule_config is_active is_private allow_over_target carry_over`,
+  habit_completions: 'id habit_id completed_date completed value input_text input_image_url created_at submitted_at completed_at completed_time tracker_response note completed_late',
   day_tasks: `${common} name task_date type target_value target_unit current_value completed_time submitted_at completed_at source_task_id`,
   day_task_assignment_events: 'id user_id task_id assigned_date effective_at created_at',
   day_task_states: `${common} task_id state_date current_value completed_time submitted_at completed_at note`,
@@ -57,7 +59,23 @@ export const references: Record<string, Record<string, string>> = {
   planner_block_exceptions: { block_id: 'planner_blocks' }, planner_log_weekday_defaults: { template_id: 'planner_log_templates' },
   planner_day_logs: { template_id: 'planner_log_templates' },
 };
+/** Columns added after backups first shipped: optional in a file, written as these defaults when absent or null. */
+export const importDefaults: Record<string, Record<string, unknown>> = {
+  habits: { carry_over: false },
+  habit_completions: { completed_late: false },
+};
+/** Optional columns old exports never had: dropped when absent or null, so a Replace keeps the live value. */
+const keepWhenMissing: Record<string, string[]> = { habits: ['allow_over_target'] };
+export function withImportDefaults(table: string, row: BackupRow): BackupRow {
+  const copy = { ...row };
+  for (const [field, value] of Object.entries(importDefaults[table] ?? {})) if (copy[field] == null) copy[field] = value;
+  for (const field of keepWhenMissing[table] ?? []) if (copy[field] == null) delete copy[field];
+  // Same rule as saving a habit: carry-over only applies to specific_days and every_x_days.
+  if (table === 'habits' && !scheduleSupportsCarryOver(copy.schedule_type as ScheduleType)) copy.carry_over = false;
+  return copy;
+}
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+const booleans = new Set('completed tracker_response allow_over_target carry_over completed_late'.split(' '));
 const numeric = new Set('target_value increment_step value current_value effort rank position duration_minutes all_day_duration_days weekday file_size_bytes calendar_failure_threshold'.split(' '));
 const json = new Set('tags schedule_config snapshot recurrence override_data reminder_offsets quota_weekdays fields template_snapshot values'.split(' '));
 const enums: Record<string, Record<string, string[]>> = {
@@ -108,7 +126,7 @@ export function validateBackup(value: unknown, fail: (path: (string | number)[],
           if (!tableColumns(table).includes(field)) fail(where, 'Unknown field');
           if (item === null) continue;
           if (field === 'id' || field.endsWith('_id')) { if (typeof item !== 'string' || !uuid.test(item)) fail(where, 'Expected UUID'); }
-          else if (field.startsWith('is_') || ['completed', 'tracker_response'].includes(field)) { if (typeof item !== 'boolean') fail(where, 'Expected boolean'); }
+          else if (field.startsWith('is_') || booleans.has(field)) { if (typeof item !== 'boolean') fail(where, 'Expected boolean'); }
           else if (numeric.has(field)) { if (typeof item !== 'number' || !Number.isFinite(item)) fail(where, 'Expected finite number'); }
           else if (json.has(field)) { if (!safeJson(item) || (['tags', 'reminder_offsets', 'quota_weekdays', 'fields', 'template_snapshot'].includes(field) ? !Array.isArray(item) : !object(item))) fail(where, 'Expected valid JSON data'); }
           else if (typeof item !== 'string' || item.length > 300000) fail(where, 'Expected text (maximum 300000 characters)');

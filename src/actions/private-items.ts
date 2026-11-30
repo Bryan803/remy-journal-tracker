@@ -1,6 +1,6 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidateApp, revalidateViews } from '@/lib/revalidate-views';
 import { createClient } from '@/lib/supabase/server';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 
@@ -37,8 +37,8 @@ export async function makePrivateItemPublic(
     .eq('is_private', true);
 
   if (!error) {
-    revalidatePath('/private');
-    revalidatePath(kind === 'habit' ? '/habits' : kind === 'journal' ? '/journal' : '/notes');
+    // A public item now shows on every screen that lists its kind.
+    revalidateApp();
   }
 
   return { error };
@@ -62,8 +62,9 @@ export async function deletePrivateItem(kind: PrivateItemKind, id: string) {
     .eq('user_id', user.id)
     .eq('is_private', true);
 
+  // Unlocked private items also show on their usual screens.
   if (!error) {
-    revalidatePath('/private');
+    revalidateApp();
   }
 
   return { error };
@@ -92,7 +93,7 @@ export async function setPrivateReminderCompleted(
     .eq('type', 'reminder');
 
   if (!error) {
-    revalidatePath('/private');
+    revalidateViews('notes');
   }
 
   return { error };

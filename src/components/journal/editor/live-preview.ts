@@ -48,7 +48,7 @@ class TablePreview extends WidgetType {
 
 function decorations(state: EditorState): DecorationSet {
   const ranges: Range<Decoration>[] = [];
-  // ponytail: whole-document preview; use incremental/viewport ranges if large journals lag.
+  // Note: whole-document preview; use incremental/viewport ranges if large journals lag.
   for (const range of previewRanges(state.doc.toString(), state.selection.main.head)) {
     if (range.kind === 'style') ranges.push(Decoration.mark({ class: range.className }).range(range.from, range.to));
     else if (range.kind === 'task') ranges.push(Decoration.replace({ widget: new TaskCheckbox(range.from, Boolean(range.checked)) }).range(range.from, range.to));

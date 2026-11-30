@@ -1,8 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
 import type { Habit, HabitCompletion, Category } from '@/types/database';
-import { recordCompletion } from '@/lib/habits/completions';
+import { useHabitCompletion } from './useHabitCompletionStore';
 import { StatusMark } from '@/components/ui/StatusMark';
 import { HabitEntryNote } from '@/components/entry-notes/HabitEntryNote';
 
@@ -13,65 +12,21 @@ interface YesNoHabitProps {
   onUpdate?: (completion?: HabitCompletion) => void;
   /** Flat row (Home / day list): no bordered card; done rows get a soft wash. */
   flat?: boolean;
+  /** Carried row: saves for `dateKey` (the missed day) through the late path. */
+  late?: boolean;
 }
 
 export function YesNoHabit({
   habit,
-  completion,
+  completion: suppliedCompletion,
   dateKey,
   onUpdate,
   flat = false,
+  late = false,
 }: YesNoHabitProps) {
-  const [isPending, setIsPending] = useState(false);
-  const [saveError, setSaveError] = useState(false);
-  const [optimisticCompleted, setOptimisticCompleted] = useState(
-    completion?.completed ?? false
-  );
-  const confirmed = useRef(completion?.completed ?? false);
-  const desired = useRef(completion?.completed ?? false);
-  const failed = useRef<boolean | null>(null);
-  const saving = useRef(false);
-  const isCompleted = optimisticCompleted;
-
-  useEffect(() => {
-    if (saving.current) return;
-    const next = completion?.completed ?? false;
-    confirmed.current = next;
-    desired.current = next;
-    setOptimisticCompleted(next);
-  }, [completion]);
-
-  const flush = async () => {
-    if (saving.current) return;
-    saving.current = true;
-    setIsPending(true);
-    while (desired.current !== confirmed.current) {
-      const completedToSave = desired.current;
-      const result = await recordCompletion({ habitId: habit.id, dateKey, completed: completedToSave });
-      if (result.error || !result.data) {
-        failed.current = completedToSave;
-        desired.current = confirmed.current;
-        setOptimisticCompleted(confirmed.current);
-        setSaveError(true);
-        console.error('Failed to toggle habit:', result.error);
-        break;
-      }
-      confirmed.current = completedToSave;
-      failed.current = null;
-      onUpdate?.(result.data as HabitCompletion);
-    }
-    saving.current = false;
-    setIsPending(false);
-  };
-
-  const setCompleted = (next: boolean) => {
-    desired.current = next;
-    setOptimisticCompleted(next);
-    setSaveError(false);
-    void flush();
-  };
-
-  const handleToggle = () => setCompleted(!desired.current);
+  const { completion, isPending, saveError, save, retry, updateNote } = useHabitCompletion(habit, suppliedCompletion, dateKey, onUpdate, late);
+  const isCompleted = completion?.completed ?? false;
+  const handleToggle = () => save((current) => ({ completed: !current?.completed }));
 
   return (
     <div
@@ -106,8 +61,8 @@ export function YesNoHabit({
         </span>
         {isPending && <span className="sr-only">Saving</span>}
       </button>
-      {saveError && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">Could not save. <button type="button" className="interaction-target min-h-11 font-semibold underline" onClick={() => failed.current !== null && setCompleted(failed.current)}>Retry</button></p>}
-      <div className="mt-2"><HabitEntryNote habitId={habit.id} habitName={habit.name} dateKey={dateKey} completion={completion} onUpdate={onUpdate} /></div>
+      {saveError && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">Could not save. <button type="button" className="interaction-target min-h-11 font-semibold underline" onClick={retry}>Retry</button></p>}
+      <div className="mt-2"><HabitEntryNote habitId={habit.id} habitName={habit.name} dateKey={dateKey} completion={completion} onUpdate={updateNote} /></div>
     </div>
   );
 }

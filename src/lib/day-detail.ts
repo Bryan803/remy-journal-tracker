@@ -1,9 +1,11 @@
+import { getCurrentProfile } from '@/lib/auth/current';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { addCalendarDays, assertDateKey, dateKeyFromDate, localDayIntervalUtc } from '@/lib/calendar-date';
 import { breakLookbackStart, loadUserBreaks } from '@/lib/breaks/server';
 import { calculateDailyProgress, getCarryoverDayTasksAsOf, getTaskAssignmentDateAsOf } from '@/lib/daily-progress';
 import { getHabitsDueOnDate } from '@/lib/habits/schedule-rules';
+import { loadHabitLatenessHistory } from '@/lib/habits/lateness-history';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 import { applyDayTaskStatesAsOf } from '@/lib/day-tasks/state';
 import type { Category, DayTask, DayTaskAssignmentEvent, DayTaskState, Habit, HabitCompletion, JournalEntry, Note, Profile } from '@/types/database';
@@ -20,6 +22,11 @@ export interface DayDetailData {
   timeZone: string;
   habits: DayDetailHabit[];
   completions: HabitCompletion[];
+  /**
+   * Completions from habitLatenessHistoryStart(todayKey) through todayKey for the listed habits (streak chips, and
+   * Late badges when the date is today). Undefined when the read failed: no chips or badges rather than guesses.
+   */
+  lateHistory?: HabitCompletion[];
   assignedTasks: DayTask[];
   carryoverTasks: DayTask[];
   reminders: Note[];
@@ -46,7 +53,7 @@ export async function loadDayDetail(dateKey: string): Promise<DayDetailData> {
   const userId = claims?.claims.sub;
   if (!userId) redirect('/login');
 
-  const { data: profileData } = await supabase.from('profiles').select('timezone').eq('id', userId).maybeSingle();
+  const { data: profileData } = await getCurrentProfile();
   const timeZone = (profileData as Pick<Profile, 'timezone'> | null)?.timezone ?? 'UTC';
   const todayKey = dateKeyFromDate(new Date(), timeZone);
   const { start, end } = localDayIntervalUtc(dateKey, timeZone);
@@ -54,7 +61,7 @@ export async function loadDayDetail(dateKey: string): Promise<DayDetailData> {
 
   const earliest = dateKey < todayKey ? dateKey : todayKey;
   const weekEnd = addCalendarDays(dateKey, 6);
-  const [habitsResult, completionsResult, allTasksResult, taskStatesResult, assignmentEventsResult, remindersResult, overdueResult, journalResult, unlocked, breaks] = await Promise.all([
+  const [habitsResult, completionsResult, allTasksResult, taskStatesResult, assignmentEventsResult, remindersResult, overdueResult, journalResult, unlocked, breaks, lateHistoryRows] = await Promise.all([
     supabase.from('habits').select('*, categories (*)').eq('user_id', userId).eq('is_active', true).eq('is_private', false).order('name'),
     supabase.from('habit_completions').select('*, habits!inner(user_id)').eq('habits.user_id', userId).eq('completed_date', dateKey),
     supabase.from('day_tasks').select('*').eq('user_id', userId).order('task_date').order('created_at'),
@@ -64,11 +71,16 @@ export async function loadDayDetail(dateKey: string): Promise<DayDetailData> {
     dateKey === todayKey ? activeReminders().lt('reminder_at', start).order('reminder_at') : Promise.resolve({ data: [] }),
     supabase.from('journal_entries').select('*').eq('user_id', userId).eq('entry_date', dateKey).maybeSingle(),
     isPrivacyUnlocked(),
+    // Also covers the lateness history window below (it starts after breakLookbackStart(earliest)).
     loadUserBreaks(supabase, userId, breakLookbackStart(earliest), weekEnd > todayKey ? weekEnd : todayKey),
+    loadHabitLatenessHistory(supabase, userId, todayKey),
   ]);
 
   const habits = (habitsResult.data ?? []) as DayDetailHabit[];
   const completions = (completionsResult.data ?? []) as HabitCompletion[];
+  // Same privacy filter as Home: only completions of the habits this view lists.
+  const visibleHabitIds = new Set(habits.map((habit) => habit.id));
+  const lateHistory = lateHistoryRows?.filter((completion) => visibleHabitIds.has(completion.habit_id));
   const assignmentEvents = (assignmentEventsResult.data ?? []) as DayTaskAssignmentEvent[];
   const resolvedTasks = ((allTasksResult.data ?? []) as DayTask[]).flatMap((task) => {
     const assignmentDate = getTaskAssignmentDateAsOf(task, assignmentEvents, dateKey, timeZone);
@@ -84,7 +96,7 @@ export async function loadDayDetail(dateKey: string): Promise<DayDetailData> {
   const progress = calculateDailyProgress({ dateKey, timeZone, habits, completions, dayTasks: assignedTasks, breakDays: breaks.days });
 
   return {
-    userId, dateKey, todayKey, timeZone, habits: applicableHabits, completions, assignedTasks, carryoverTasks,
+    userId, dateKey, todayKey, timeZone, habits: applicableHabits, completions, lateHistory, assignedTasks, carryoverTasks,
     reminders: (remindersResult.data ?? []) as Note[], overdueReminders: (overdueResult.data ?? []) as Note[],
     journalEntry: visibleJournalEntry, journalLocked: Boolean(journalEntry?.is_private && !unlocked), progress,
     breakDays: [...breaks.days].sort(), breakRecord: coveringBreak(breaks.breaks, dateKey),

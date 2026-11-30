@@ -15,10 +15,10 @@ function deferred<T>() { let resolve!: (value: T) => void; const promise = new P
 const habit = (overrides: Partial<Habit> = {}): Habit => ({
   id: 'h1', user_id: 'user', category_id: null, name: 'Read', description: null, type: 'yes_no',
   target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {},
-  is_active: true, created_at: '2026-08-01T00:00:00Z', updated_at: '', ...overrides,
+  is_active: true, carry_over: false, created_at: '2026-08-01T00:00:00Z', updated_at: '', ...overrides,
 });
 const completion = (overrides: Partial<PlannerHabitCompletion> = {}): PlannerHabitCompletion => ({
-  id: 'c1', habit_id: 'h1', completed_date: TODAY, completed: true, value: null, input_text: null, input_image_url: null,
+  id: 'c1', habit_id: 'h1', completed_date: TODAY, completed: true, value: null, input_text: null, input_image_url: null, completed_late: false,
   created_at: '', done: true, ...overrides,
 });
 const status = (overrides: Partial<PlannerBlockTaskStatus> = {}): PlannerBlockTaskStatus => ({

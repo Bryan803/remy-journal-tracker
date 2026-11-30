@@ -1,6 +1,7 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
+import { revalidateApp } from '@/lib/revalidate-views';
 import { DEFAULT_CATEGORIES } from '@/lib/categories';
 import { CATEGORY_NAME_MAX } from '@/lib/text-limits';
 
@@ -35,6 +36,7 @@ export async function createCategory(params: CreateCategoryParams) {
     .select()
     .single();
 
+  if (!error) revalidateApp();
   return { data, error };
 }
 
@@ -71,6 +73,7 @@ export async function updateCategory(
     .select()
     .single();
 
+  if (!error) revalidateApp();
   return { data, error };
 }
 
@@ -97,6 +100,7 @@ export async function deleteCategory(id: string) {
     .eq('id', id)
     .eq('user_id', user.id);
 
+  if (!error) revalidateApp();
   return { error };
 }
 
@@ -201,5 +205,6 @@ export async function createDefaultCategories() {
     .from('categories')
     .insert(categoriesWithUserId);
 
+  if (!error) revalidateApp();
   return { error };
 }

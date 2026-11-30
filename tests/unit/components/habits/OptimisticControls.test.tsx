@@ -7,8 +7,8 @@ import type { Habit, HabitCompletion } from '@/types/database';
 
 vi.mock('@/lib/habits/completions', () => ({ recordCompletion: vi.fn() }));
 const save = vi.mocked(recordCompletion);
-const base: Habit = { id: 'habit', user_id: 'user', category_id: null, name: 'Habit', description: null, type: 'count', target_value: 20, target_unit: 'times', schedule_type: 'daily', schedule_config: {}, is_active: true, created_at: '2026-08-01T00:00:00Z', updated_at: '' };
-const saved = (value: number): HabitCompletion => ({ id: 'completion', habit_id: 'habit', completed_date: '2026-08-19', completed: false, value, input_text: null, input_image_url: null, tracker_response: null, created_at: '' });
+const base: Habit = { id: 'habit', user_id: 'user', category_id: null, name: 'Habit', description: null, type: 'count', target_value: 20, target_unit: 'times', schedule_type: 'daily', schedule_config: {}, is_active: true, carry_over: false, created_at: '2026-08-01T00:00:00Z', updated_at: '' };
+const saved = (value: number): HabitCompletion => ({ id: 'completion', habit_id: 'habit', completed_date: '2026-08-19', completed: false, value, input_text: null, input_image_url: null, completed_late: false, tracker_response: null, created_at: '' });
 
 describe('non-blocking optimistic controls', () => {
   it('coalesces ten rapid count taps to the exact newest value', async () => {
@@ -50,7 +50,7 @@ describe('non-blocking optimistic controls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Increase Habit count' }));
     await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ value: 7 })));
     // Decrementing by the step from a low value clamps at the floor of 0.
-    render(<CountHabit habit={{ ...base, increment_step: 3, id: 'low' }} completion={saved(1)} dateKey="2026-08-19" />);
+    render(<CountHabit habit={{ ...base, increment_step: 3, id: 'low' }} completion={{ ...saved(1), habit_id: 'low' }} dateKey="2026-08-19" />);
     fireEvent.click(within(screen.getByTestId('habit-count-low')).getByRole('button', { name: 'Decrease Habit count' }));
     await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ value: 0 })));
   });

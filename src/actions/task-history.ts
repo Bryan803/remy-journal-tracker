@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { revalidateViews } from '@/lib/revalidate-views';
 import { createClient } from '@/lib/supabase/server';
 import { latestDayTaskState } from '@/lib/day-tasks/state';
 import { parseTaskHistory } from '@/lib/tasks/history';
@@ -46,14 +47,16 @@ export async function restoreTaskHistory(id: string) {
   const { supabase, userId, error } = await client();
   if (error || !userId) return { error: new Error('Unauthorized') };
   const result = await (supabase as any).rpc('restore_task_history', { p_id: id });
-  if (!result.error) for (const path of ['/', '/tasks', '/tasks/history']) revalidatePath(path);
+  if (!result.error) revalidateViews('tasks');
   return { error: result.error };
 }
 
 export async function purgeTaskHistory() {
   const { supabase, userId, error } = await client();
   if (error || !userId) return { error: new Error('Unauthorized') };
-  return (supabase as any).rpc('purge_task_history');
+  const result = await (supabase as any).rpc('purge_task_history');
+  if (!result.error) revalidatePath('/tasks/history');
+  return result;
 }
 
 export async function importTaskHistory(text: string) {

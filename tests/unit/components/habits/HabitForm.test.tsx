@@ -178,4 +178,54 @@ describe('HabitForm', () => {
     expect(list).toContain('bottom-[calc(4rem+env(safe-area-inset-bottom))]');
     expect(list).not.toContain('bottom-0');
   });
+  describe('Keep showing until done', () => {
+    const label = 'Keep showing until done';
+    const pickSchedule = (name: string) => {
+      fireEvent.click(screen.getByRole('combobox', { name: 'Schedule' }));
+      fireEvent.click(screen.getByRole('option', { name }));
+    };
+    const editHabit = (overrides: Record<string, unknown>) => ({ id: 'habit-1', name: 'Run', description: null, type: 'yes_no' as const, target_value: null, target_unit: null, schedule_type: 'specific_days' as const, schedule_config: { days: [1] }, category_id: null, carry_over: true, ...overrides });
+
+    it('is offered only for specific days and every X days', () => {
+      render(<HabitForm categories={[]} />);
+      expect(screen.queryByRole('checkbox', { name: new RegExp(label) })).toBeNull();
+      pickSchedule('Specific days');
+      expect(screen.getByRole('checkbox', { name: new RegExp(label) })).not.toBeChecked();
+      expect(screen.getByText(/If you miss a scheduled day, it stays on Home until you tick it or the next scheduled day comes\. Ticking it late marks that day as done late\./)).toBeInTheDocument();
+      pickSchedule('Every X days');
+      expect(screen.getByRole('checkbox', { name: new RegExp(label) })).toBeInTheDocument();
+      pickSchedule('Times per week');
+      expect(screen.queryByRole('checkbox', { name: new RegExp(label) })).toBeNull();
+    });
+
+    it('creates a habit with it on', async () => {
+      vi.mocked(createHabit).mockResolvedValue({ data: { id: 'habit-1' }, error: null } as never);
+      render(<HabitForm categories={[]} />);
+      fireEvent.change(screen.getByPlaceholderText('e.g., Drink water'), { target: { value: 'Run' } });
+      pickSchedule('Every X days');
+      fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(label) }));
+      fireEvent.click(screen.getByRole('button', { name: 'Create Habit' }));
+      await waitFor(() => expect(createHabit).toHaveBeenCalledWith(expect.objectContaining({ schedule_type: 'every_x_days', carry_over: true })));
+    });
+
+    it('round-trips the stored value on edit and can turn it off', async () => {
+      vi.mocked(updateHabit).mockResolvedValue({ data: { id: 'habit-1' }, error: null } as never);
+      render(<HabitForm categories={[]} habit={editHabit({})} />);
+      const checkbox = screen.getByRole('checkbox', { name: new RegExp(label) });
+      expect(checkbox).toBeChecked();
+      fireEvent.click(screen.getByRole('button', { name: 'Update Habit' }));
+      await waitFor(() => expect(updateHabit).toHaveBeenLastCalledWith('habit-1', expect.objectContaining({ carry_over: true })));
+      fireEvent.click(checkbox);
+      fireEvent.click(screen.getByRole('button', { name: 'Update Habit' }));
+      await waitFor(() => expect(updateHabit).toHaveBeenLastCalledWith('habit-1', expect.objectContaining({ carry_over: false })));
+    });
+
+    it('sends false when another schedule is chosen', async () => {
+      vi.mocked(updateHabit).mockResolvedValue({ data: { id: 'habit-1' }, error: null } as never);
+      render(<HabitForm categories={[]} habit={editHabit({})} />);
+      pickSchedule('Every day');
+      fireEvent.click(screen.getByRole('button', { name: 'Update Habit' }));
+      await waitFor(() => expect(updateHabit).toHaveBeenCalledWith('habit-1', expect.objectContaining({ schedule_type: 'daily', carry_over: false })));
+    });
+  });
 });

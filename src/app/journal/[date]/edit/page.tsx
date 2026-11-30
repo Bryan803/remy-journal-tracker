@@ -1,3 +1,4 @@
+import { getCurrentUserClaims } from '@/lib/auth/current';
 import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
 import { isMatch } from 'date-fns';
@@ -21,7 +22,7 @@ export default async function JournalEditPage({ params }: PageProps) {
   }
 
   const supabase = await createClient();
-  const { data: claims } = await supabase.auth.getClaims();
+  const { data: claims } = await getCurrentUserClaims();
   const userId = claims?.claims.sub;
 
   if (!userId) {

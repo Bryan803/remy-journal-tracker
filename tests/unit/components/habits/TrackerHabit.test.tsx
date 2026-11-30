@@ -6,7 +6,7 @@ import type { Habit } from '@/types/database';
 
 vi.mock('@/lib/habits/completions', () => ({ recordCompletion: vi.fn() }));
 
-const habit: Habit = { id: 'number', user_id: 'user', category_id: null, name: 'Temperature', description: null, type: 'tracker', tracker_mode: 'number', target_value: null, target_unit: '°C', schedule_type: 'daily', schedule_config: {}, is_active: true, created_at: '', updated_at: '' };
+const habit: Habit = { id: 'number', user_id: 'user', category_id: null, name: 'Temperature', description: null, type: 'tracker', tracker_mode: 'number', target_value: null, target_unit: '°C', schedule_type: 'daily', schedule_config: {}, is_active: true, carry_over: false, created_at: '', updated_at: '' };
 
 describe('number tracker', () => {
   it('accepts zero and signed decimals and saves the selected date', async () => {

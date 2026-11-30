@@ -7,6 +7,8 @@ import {
   getHabitById,
 } from '@/actions/habits';
 
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+
 vi.mock('@/lib/supabase/server', () => ({
   createClient: () => ({
     from: () => ({

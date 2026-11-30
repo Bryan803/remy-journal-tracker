@@ -1,11 +1,12 @@
+import { getCurrentProfile, getCurrentUserClaims } from '@/lib/auth/current';
+import { withServerTimingPage } from '@/lib/server-timing';
 import { redirect } from 'next/navigation';
-import { Suspense } from 'react';
-import { loadPlannerWeek } from '@/actions/planner';
 import { PlannerWorkspace } from '@/components/planner/PlannerWorkspace';
 import { assertDateKey, dateKeyFromDate, startOfCalendarWeek } from '@/lib/calendar-date';
+import { loadPlannerWeekForUser } from '@/lib/planner/load-week';
 import { buildPlannerReminderCues } from '@/lib/planner/reminders';
+import { isPrivacyUnlocked } from '@/lib/privacy';
 import { createClient } from '@/lib/supabase/server';
-import type { Profile } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,23 +15,21 @@ function safeDateKey(value: string | undefined, fallback: string) {
   try { assertDateKey(value); return value; } catch { return fallback; }
 }
 
-export default async function PlannerPage({ searchParams }: { searchParams: Promise<{ date?: string; orientation?: string; view?: string }> }) {
-  const supabase = await createClient();
-  const { data: claims } = await supabase.auth.getClaims();
+async function PlannerPage({ searchParams }: { searchParams: Promise<{ date?: string; orientation?: string; view?: string }> }) {
+  // Claims, profile (which waits on the same cached claims), privacy cookie and params resolve together.
+  const [supabase, { data: claims }, { data: profileData }, includePrivate, params] = await Promise.all([
+    createClient(), getCurrentUserClaims(), getCurrentProfile(), isPrivacyUnlocked(), searchParams,
+  ]);
   const userId = claims?.claims.sub;
   if (!userId) redirect('/login');
-  const { data: profileData } = await supabase.from('profiles').select('timezone').eq('id', userId).maybeSingle();
-  const timeZone = (profileData as Pick<Profile, 'timezone'> | null)?.timezone ?? 'UTC';
+  const timeZone = profileData?.timezone ?? 'UTC';
   const todayKey = dateKeyFromDate(new Date(), timeZone);
-  const params = await searchParams;
   const selectedDate = safeDateKey(params.date, todayKey);
   const orientation = params.orientation === 'horizontal' ? 'horizontal' : 'vertical';
   const view = params.view === 'day' ? 'day' : 'week';
-  const data = await loadPlannerWeek(startOfCalendarWeek(selectedDate), selectedDate);
+  const data = await loadPlannerWeekForUser({ supabase, userId, timeZone, includePrivate }, startOfCalendarWeek(selectedDate), selectedDate);
   const reminderCues = buildPlannerReminderCues(data.occurrences, data.timeZone);
-  return <Suspense fallback={<PlannerLoading />}><PlannerWorkspace initialData={data} reminderCues={reminderCues} todayKey={todayKey} initialOrientation={orientation} initialView={view} /></Suspense>;
+  return <PlannerWorkspace initialData={data} reminderCues={reminderCues} todayKey={todayKey} initialOrientation={orientation} initialView={view} />;
 }
 
-function PlannerLoading() {
-  return <div className="space-y-4" aria-label="Loading planner"><div className="h-28 animate-pulse rounded-2xl bg-[var(--secondary)]" /><div className="h-[60vh] animate-pulse rounded-2xl bg-[var(--secondary)]" /></div>;
-}
+export default withServerTimingPage('page:/planner', PlannerPage);

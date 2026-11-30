@@ -1,10 +1,17 @@
 'use server';
 
+import { withServerTiming } from '@/lib/server-timing';
+
 import { createClient } from '@/lib/supabase/server';
-import type { HabitCompletion } from '@/types/database';
-import { assertDateKey, assertResultDateEditable, dateKeyFromDate } from '@/lib/calendar-date';
+import type { Habit, HabitCompletion } from '@/types/database';
+import { addCalendarDays, assertDateKey, assertResultDateEditable, dateKeyFromDate } from '@/lib/calendar-date';
 import { isHabitAvailableOnDate } from '@/lib/habits/schedule-rules';
+import { getCarryOverDateKey } from '@/lib/habits/carry-over';
+import { HABIT_LATENESS_LOOKBACK_DAYS } from '@/lib/habits/lateness';
+import { isHabitCompletionComplete } from '@/lib/habits/status';
+import { loadUserBreaks } from '@/lib/breaks/server';
 import { normalizeEntryNote } from '@/lib/entry-notes';
+import { revalidateViews } from '@/lib/revalidate-views';
 
 interface RecordCompletionParams {
   habitId: string;
@@ -16,11 +23,17 @@ interface RecordCompletionParams {
   completedTime?: string;
   trackerResponse?: boolean | null;
   trackerValue?: number;
+  /** Record for the habit's carried-over missed day (validated server-side); marks a complete entry completed_late. */
+  late?: boolean;
 }
 
 export async function recordCompletion(params: RecordCompletionParams) {
+  return withServerTiming('action:recordCompletion', () => saveCompletion(params));
+}
+
+async function saveCompletion(params: RecordCompletionParams) {
   const supabase = await createClient();
-  const { habitId, dateKey, completed, value, inputText, inputImageUrl, completedTime, trackerResponse, trackerValue } = params;
+  const { habitId, dateKey, completed, value, inputText, inputImageUrl, completedTime, trackerResponse, trackerValue, late } = params;
   assertDateKey(dateKey);
   const { data: claims, error: authError } = await supabase.auth.getClaims();
   const userId = claims?.claims.sub;
@@ -30,28 +43,65 @@ export async function recordCompletion(params: RecordCompletionParams) {
     supabase.from('profiles').select('timezone').eq('id', userId).maybeSingle(),
   ]);
   const profileTimeZone = (profile as { timezone?: string } | null)?.timezone ?? 'UTC';
-  try { assertResultDateEditable(dateKey, dateKeyFromDate(new Date(), profileTimeZone)); } catch (error) { return { data: null, error: error as Error }; }
+  const todayKey = dateKeyFromDate(new Date(), profileTimeZone);
+  try { assertResultDateEditable(dateKey, todayKey); } catch (error) { return { data: null, error: error as Error }; }
   if (!habit || !isHabitAvailableOnDate(habit, dateKey, profileTimeZone)) return { data: null, error: new Error('Habit is not applicable on this date') };
+  const loadBreaks = () => loadUserBreaks(supabase, userId, addCalendarDays(todayKey, -HABIT_LATENESS_LOOKBACK_DAYS), todayKey);
+  const loadExisting = (): Promise<{ data: HabitCompletion | null; error: unknown }> =>
+    (supabase as any).from('habit_completions').select('*').eq('habit_id', habitId).eq('completed_date', dateKey).maybeSingle();
+  if (late === true) {
+    // Same rule as Home's getCarriedMiss, minus its "not done yet" check so a late entry can be edited or unticked.
+    // Failed reads are rejected: the carried day might be a break day, or already done on time.
+    const [breaks, existing] = await Promise.all([loadBreaks(), loadExisting()]);
+    if (breaks.error || existing.error || getCarryOverDateKey(habit as Habit, todayKey, profileTimeZone, breaks.days) !== dateKey) {
+      return { data: null, error: new Error('This day is not a carried-over day for this habit') };
+    }
+    const current = existing.data as HabitCompletion | null;
+    if (current && current.completed_late !== true && isHabitCompletionComplete(habit as Habit, current)) {
+      return { data: null, error: new Error('This day was already done on time') };
+    }
+  }
   const numericTracker = habit.type === 'tracker' && habit.tracker_mode === 'number';
   if (habit.type === 'tracker' && !numericTracker && typeof trackerResponse !== 'boolean') return { data: null, error: new Error('Choice trackers require an explicit response') };
   if (numericTracker && (typeof trackerValue !== 'number' || !Number.isFinite(trackerValue))) return { data: null, error: new Error('Number trackers require a finite numeric value') };
   const submittedAt = new Date().toISOString();
+  const row = {
+    habit_id: habitId,
+    completed_date: dateKey,
+    completed: habit.type === 'tracker' ? true : completed,
+    value: numericTracker ? trackerValue : value ?? null,
+    input_text: inputText ?? null,
+    input_image_url: inputImageUrl ?? null,
+    completed_time: completedTime ?? null,
+    tracker_response: habit.type === 'tracker' && !numericTracker ? trackerResponse : null,
+    submitted_at: submittedAt,
+    completed_at: completed ? submittedAt : null,
+  };
+  // Every save rewrites the flag. An incomplete entry is never late; late entries only exist before today.
+  let completedLate = false;
+  if (dateKey < todayKey && isHabitCompletionComplete(habit as Habit, { ...row, id: '', created_at: '', completed_late: false } as HabitCompletion)) {
+    if (late === true) completedLate = true;
+    else {
+      // Normal save of a past day: editing a late entry keeps it late, and completing the current carried day from
+      // another view (Day view, planner) counts as late too. An entry already done on time stays on time. Breaks are
+      // read only when the date is the carried day ignoring breaks (breaks can only cancel it); on a failed break
+      // read the carried-day rule is skipped rather than failing the save.
+      const maybeCarried = habit.carry_over === true && getCarryOverDateKey(habit as Habit, todayKey, profileTimeZone) === dateKey;
+      const [existing, breaks] = await Promise.all([loadExisting(), maybeCarried ? loadBreaks() : null]);
+      // A failed read of the existing entry writes on time, as before carry-over.
+      const current = existing.data;
+      if (existing.error) completedLate = false;
+      else if (current?.completed_late === true) completedLate = true;
+      else if (!(current && isHabitCompletionComplete(habit as Habit, current))) {
+        completedLate = Boolean(breaks && !breaks.error && getCarryOverDateKey(habit as Habit, todayKey, profileTimeZone, breaks.days) === dateKey);
+      }
+    }
+  }
 
   const { data, error } = await (supabase as any)
     .from('habit_completions')
     .upsert(
-      {
-        habit_id: habitId,
-        completed_date: dateKey,
-        completed: habit.type === 'tracker' ? true : completed,
-        value: numericTracker ? trackerValue : value ?? null,
-        input_text: inputText ?? null,
-        input_image_url: inputImageUrl ?? null,
-        completed_time: completedTime ?? null,
-        tracker_response: habit.type === 'tracker' && !numericTracker ? trackerResponse : null,
-        submitted_at: submittedAt,
-        completed_at: completed ? submittedAt : null,
-      },
+      { ...row, completed_late: completedLate },
       {
         onConflict: 'habit_id,completed_date',
       }
@@ -59,6 +109,7 @@ export async function recordCompletion(params: RecordCompletionParams) {
     .select()
     .single();
 
+  if (!error) revalidateViews('habitResults');
   return { data, error };
 }
 
@@ -81,6 +132,7 @@ export async function updateHabitCompletionNote(habitId: string, dateKey: string
       { habit_id: habitId, completed_date: dateKey, note },
       { onConflict: 'habit_id,completed_date' },
     ).select().single();
+    if (!error) revalidateViews('habitResults');
     return { data: data as HabitCompletion | null, error };
   } catch (error) {
     return { data: null, error: error as Error };
@@ -97,6 +149,7 @@ export async function removeCompletion(habitId: string, date: Date) {
     .eq('habit_id', habitId)
     .eq('completed_date', completedDate);
 
+  if (!error) revalidateViews('habitResults');
   return { error };
 }
 

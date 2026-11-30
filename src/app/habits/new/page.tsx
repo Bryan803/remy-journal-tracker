@@ -1,11 +1,10 @@
+import { getCurrentUserClaims } from '@/lib/auth/current';
 import { redirect } from 'next/navigation';
-import { createClient } from '@/lib/supabase/server';
 import { getCategories } from '@/actions/categories';
 import { HabitForm } from '@/components/habits';
 
 export default async function NewHabitPage() {
-  const supabase = await createClient();
-  const { data: claims } = await supabase.auth.getClaims();
+  const { data: claims } = await getCurrentUserClaims();
 
   if (!claims?.claims.sub) {
     redirect('/login');

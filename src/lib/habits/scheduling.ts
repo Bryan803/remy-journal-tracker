@@ -6,6 +6,7 @@ export {
   isHabitAvailableOnDate,
   getHabitsDueOnDate,
   getWeeklyQuotaProgress,
+  isWeeklyQuotaHiddenOn,
   startOfMondayWeek,
 } from './schedule-rules';
 

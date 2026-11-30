@@ -39,7 +39,7 @@ const task = (id: string): DayTask => ({
 const habit = (id: string): Habit => ({
   id, user_id: 'user', category_id: null, name: `Habit ${id}`, description: null, type: 'yes_no',
   target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {},
-  is_active: true, created_at: '2026-08-01T00:00:00Z', updated_at: '',
+  is_active: true, carry_over: false, created_at: '2026-08-01T00:00:00Z', updated_at: '',
 });
 
 const data: PlannerWeekData = {
@@ -307,7 +307,7 @@ describe('PlannerWorkspace block marks', () => {
 
   it('seeds a habit block from the loaded completion for its date and unticks with completed: false', () => {
     completions.recordCompletion.mockClear();
-    const habitCompletions = { [`h1:${TODAY}`]: { id: 'c', habit_id: 'h1', completed_date: TODAY, completed: true, value: null, input_text: null, input_image_url: null, created_at: '', done: true } };
+    const habitCompletions = { [`h1:${TODAY}`]: { id: 'c', habit_id: 'h1', completed_date: TODAY, completed: true, value: null, input_text: null, input_image_url: null, completed_late: false, created_at: '', done: true } };
     render(<PlannerWorkspace {...props({ blocks: [habitBlock], blockHabits: [habit('h1')], habitCompletions, occurrences: [occurrenceOf('habit', 'hb', '2026-08-25', 'Habit h1'), occurrenceOf('habit', 'hb', TODAY, 'Habit h1')] })} />);
     // Only today's occurrence has a completion; yesterday's stays not done.
     expect(screen.getAllByRole('button', { name: 'Mark Habit h1 complete' })).toHaveLength(1);

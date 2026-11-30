@@ -1,6 +1,7 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
+import { revalidateViews } from '@/lib/revalidate-views';
 import type { JournalTemplate } from '@/types/database';
 
 export interface JournalTemplateInput {
@@ -53,6 +54,7 @@ export async function createJournalTemplate(input: JournalTemplateInput): Promis
     .insert({ user_id: userId, name: validated.name, description: validated.description, content: validated.content, is_favorite: Boolean(validated.isFavorite), is_default: Boolean(validated.isDefault) })
     .select()
     .single();
+  if (!error) revalidateViews('journalTemplates');
   return { data: data as JournalTemplate | null, error };
 }
 
@@ -69,6 +71,7 @@ export async function updateJournalTemplate(id: string, input: JournalTemplateIn
     .select()
     .maybeSingle();
   if (!error && !data) return { data: null, error: new Error('Template not found.') };
+  if (!error) revalidateViews('journalTemplates');
   return { data: data as JournalTemplate | null, error };
 }
 
@@ -76,5 +79,6 @@ export async function deleteJournalTemplate(id: string): Promise<ActionResult> {
   const { supabase, userId } = await authenticatedClient();
   if (!userId) return { error: new Error('Unauthorized') };
   const { error } = await (supabase as any).from('journal_templates').delete().eq('id', id).eq('user_id', userId);
+  if (!error) revalidateViews('journalTemplates');
   return { error };
 }

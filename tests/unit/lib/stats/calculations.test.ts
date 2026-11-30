@@ -37,6 +37,7 @@ const createMockHabit = (overrides: Partial<Habit> = {}): Habit => ({
   schedule_type: 'daily',
   schedule_config: {},
   is_active: true,
+  carry_over: false,
   created_at: '2024-01-01T00:00:00Z',
   updated_at: '2024-01-01T00:00:00Z',
   ...overrides,
@@ -52,6 +53,7 @@ const createMockCompletion = (
   value: null,
   input_text: null,
   input_image_url: null,
+  completed_late: false,
   created_at: '2024-01-15T00:00:00Z',
   ...overrides,
 });

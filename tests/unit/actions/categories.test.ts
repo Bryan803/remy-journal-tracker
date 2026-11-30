@@ -14,6 +14,8 @@ vi.mock('@/lib/supabase/server', () => ({
 
 import { createClient } from '@/lib/supabase/server';
 
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+
 function createMockSupabase() {
   const mock: any = {
     auth: {

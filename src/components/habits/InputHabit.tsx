@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useState, useRef, useTransition } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import type { Habit, HabitCompletion, Category } from '@/types/database';
-import { recordCompletion, updateHabitCompletionNote } from '@/lib/habits/completions';
+import { updateHabitCompletionNote } from '@/lib/habits/completions';
+import { useCompletionDraft, useHabitCompletion } from './useHabitCompletionStore';
+import { isHabitCompletionComplete } from '@/lib/habits/status';
 import {
   createSignedJournalImageUrl,
   uploadJournalImage,
@@ -20,62 +22,54 @@ interface InputHabitProps {
   onUpdate?: (completion?: HabitCompletion) => void;
   /** Flat row (Home / day list): no bordered card; done rows get a soft wash. */
   flat?: boolean;
+  /** Carried row: saves for `dateKey` (the missed day) through the late path. */
+  late?: boolean;
 }
 
 export function InputHabit({
   habit,
-  completion,
+  completion: suppliedCompletion,
   dateKey,
   userId,
   onUpdate,
   flat = false,
+  late = false,
 }: InputHabitProps) {
-  const [isPending, startTransition] = useTransition();
+  const { completion, isPending, saveError, save, retry, updateNote } = useHabitCompletion(habit, suppliedCompletion, dateKey, onUpdate, late);
   const [isExpanded, setIsExpanded] = useState(false);
+  const [closeAfterSave, setCloseAfterSave] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
-  const [inputText, setInputText] = useState(completion?.input_text ?? '');
-  const [imagePath, setImagePath] = useState(completion?.input_image_url ?? '');
+  const [inputText, setInputText] = useCompletionDraft(completion?.input_text ?? '', saveError);
+  const [imagePath, setImagePath] = useCompletionDraft(completion?.input_image_url ?? '', saveError);
   const [imageUrl, setImageUrl] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const isCompleted = !!(completion?.completed || inputText || imagePath);
+  const isCompleted = isHabitCompletionComplete(habit, completion);
+  if (closeAfterSave && !isPending) {
+    setCloseAfterSave(false);
+    if (!saveError) setIsExpanded(false);
+  }
 
   useEffect(() => {
-    if (!imagePath) return;
-
-    void createSignedJournalImageUrl(imagePath).then((image) => {
-      setImageUrl(image?.signedUrl ?? '');
+    let current = true;
+    const image = imagePath ? createSignedJournalImageUrl(imagePath) : Promise.resolve(null);
+    void image.then((result) => {
+      if (current) setImageUrl(result?.signedUrl ?? '');
     });
+    return () => { current = false; };
   }, [imagePath]);
 
   const handleSave = () => {
-    if (!inputText && !imageUrl) return;
-
-    startTransition(async () => {
-      try {
-        const result = await recordCompletion({
-          habitId: habit.id,
-          dateKey,
-          completed: true,
-          inputText: inputText || undefined,
-          inputImageUrl: imagePath || undefined,
-        });
-        if (result.error) {
-          throw result.error;
-        }
-        setIsExpanded(false);
-        onUpdate?.(result.data as HabitCompletion);
-      } catch (error) {
-        console.error('Failed to save input:', error);
-      }
-    });
+    if (!inputText && !imagePath) return;
+    setCloseAfterSave(true);
+    save({ completed: true, inputText: inputText || undefined, inputImageUrl: imagePath || undefined });
   };
 
   const handleSaveNote = async (note: string) => {
     const result = await updateHabitCompletionNote(habit.id, dateKey, note);
     if (result.error || !result.data) throw result.error ?? new Error('Could not save note.');
-    onUpdate?.(result.data as HabitCompletion);
+    updateNote(result.data as HabitCompletion);
     return (result.data as HabitCompletion).note ?? null;
   };
 
@@ -146,6 +140,8 @@ export function InputHabit({
           <PlusIcon className={`h-6 w-6 transition-transform ${isExpanded ? 'rotate-45' : ''}`} />
         </button>
       </div>
+
+      {saveError && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">Could not save. <button type="button" className="interaction-target min-h-11 font-semibold underline" onClick={() => { setCloseAfterSave(true); retry(); }}>Retry</button></p>}
 
       {/* Note toggle sits below the add button. */}
       <div className="mt-3 flex justify-center">

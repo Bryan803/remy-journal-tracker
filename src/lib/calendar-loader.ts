@@ -6,6 +6,7 @@ import {
 } from '@/lib/calendar-range';
 import { loadUserBreaks } from '@/lib/breaks/server';
 import { isPrivacyUnlocked } from '@/lib/privacy';
+import { loadProfileForUser } from '@/lib/auth/current';
 import type { createClient } from '@/lib/supabase/server';
 import type {
   DayTask,
@@ -13,7 +14,6 @@ import type {
   DayTaskState,
   Habit,
   HabitCompletion,
-  Profile,
 } from '@/types/database';
 
 type ServerSupabaseClient = Awaited<ReturnType<typeof createClient>>;
@@ -29,6 +29,7 @@ interface CalendarRangeRequest {
   startDateKey: string;
   endDateKey: string;
   profileOverride?: CalendarProfileOverride;
+  includePrivateOverride?: boolean;
 }
 
 /**
@@ -42,6 +43,7 @@ export async function loadCalendarRangeForUser({
   startDateKey,
   endDateKey,
   profileOverride,
+  includePrivateOverride,
 }: CalendarRangeRequest): Promise<CalendarRangeData> {
   assertDateKey(startDateKey);
   assertDateKey(endDateKey);
@@ -49,20 +51,14 @@ export async function loadCalendarRangeForUser({
     throw new Error('Calendar range start must not be after its end.');
   }
 
-  let profile: Pick<Profile, 'timezone' | 'calendar_failure_threshold'> | null = null;
-  if (!profileOverride) {
-    const { data: profileData } = await supabase
-      .from('profiles')
-      .select('timezone, calendar_failure_threshold')
-      .eq('id', userId)
-      .maybeSingle();
-    profile = profileData as Pick<Profile, 'timezone' | 'calendar_failure_threshold'> | null;
-  }
+  const [{ data: profile }, includePrivate] = await Promise.all([
+    profileOverride ? Promise.resolve({ data: null }) : loadProfileForUser(supabase, userId),
+    includePrivateOverride === undefined ? isPrivacyUnlocked() : Promise.resolve(includePrivateOverride),
+  ]);
 
   const timeZone = profileOverride?.timeZone ?? profile?.timezone ?? 'UTC';
   const failureThreshold =
     profileOverride?.failureThreshold ?? profile?.calendar_failure_threshold ?? 65;
-  const includePrivate = await isPrivacyUnlocked();
   const { start: remindersStart } = localDayIntervalUtc(startDateKey, timeZone);
   const { end: remindersEnd } = localDayIntervalUtc(endDateKey, timeZone);
 

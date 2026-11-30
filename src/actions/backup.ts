@@ -4,7 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 import { backupReader } from '@/lib/backup/server';
 import { backupSections, backupTables, stringifyBackup, type Backup, type BackupSection } from '@/lib/backup/schema';
-import { validateBackup, tableColumns, references, type BackupRow } from '@/lib/backup/schema';
+import { validateBackup, tableColumns, references, withImportDefaults, type BackupRow } from '@/lib/backup/schema';
 import { parseTaskHistory } from '@/lib/tasks/history';
 import { revalidatePath } from 'next/cache';
 
@@ -36,7 +36,7 @@ export async function importBackupChunk(input: { section: BackupSection; table: 
     if (error || !userId) throw new Error('Unauthorized');
     const unlocked = await isPrivacyUnlocked();
     const reader = backupReader(supabase, userId, unlocked);
-    // ponytail: bounded chunk + paginated ownership reads; move to a bulk RPC if very large restores become slow.
+    // Note: bounded chunk + paginated ownership reads; move to a bulk RPC if very large restores become slow.
     const owned = new Set((await reader.owned(input.table)).map((row) => row.id));
     const visible = new Set((await reader.visible(input.table)).map((row) => row.id));
     const parents = await Promise.all(Object.entries(references[input.table] ?? {}).map(async ([field, table]) => [field, new Set((await reader.visible(table)).map((row) => row.id))] as const));
@@ -66,7 +66,7 @@ export async function importBackupChunk(input: { section: BackupSection; table: 
         const path = url.startsWith('http') ? (() => { try { return decodeURIComponent(new URL(url).pathname.split('/journal-images/')[1] ?? ''); } catch { return ''; } })() : url;
         if (!path.startsWith(`${userId}/`) || path.split('/').some((part: string) => part === '..')) throw new Error('Image path must belong to your account');
       }
-      const copy = { ...row };
+      const copy = withImportDefaults(input.table, row);
       if (input.table === 'profiles') copy.id = userId;
       else if (tableColumns(input.table).includes('user_id')) copy.user_id = userId;
       return copy;

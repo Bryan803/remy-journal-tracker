@@ -24,6 +24,7 @@ const habit: Habit = {
   schedule_type: 'daily',
   schedule_config: {},
   is_active: true,
+  carry_over: false,
   created_at: '2026-08-05T00:00:00Z',
   updated_at: '2026-08-05T00:00:00Z',
 };
@@ -36,6 +37,7 @@ const completion: HabitCompletion = {
   value: 5,
   input_text: null,
   input_image_url: null,
+  completed_late: false,
   created_at: '2026-08-05T00:00:00Z',
 };
 

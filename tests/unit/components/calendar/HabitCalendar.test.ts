@@ -36,7 +36,7 @@ describe('calendar day status', () => {
 
 describe('calendar progress timezone contract', () => {
   it('uses the supplied profile timezone when evaluating a habit created near UTC midnight', () => {
-    const habit: Habit = { id: 'late', user_id: 'user', category_id: null, name: 'Late habit', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, created_at: '2026-08-02T18:00:00.000Z', updated_at: '' };
+    const habit: Habit = { id: 'late', user_id: 'user', category_id: null, name: 'Late habit', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, carry_over: false, created_at: '2026-08-02T18:00:00.000Z', updated_at: '' };
     expect(calculateCompletionPercentage([habit], [], '2026-08-02', 'Asia/Bangkok')).toBeNull();
     expect(calculateCompletionPercentage([habit], [], '2026-08-03', 'Asia/Bangkok')).toBe(0);
     expect(calculateCompletionPercentage([habit], [], '2026-08-02', 'America/Los_Angeles')).toBe(0);

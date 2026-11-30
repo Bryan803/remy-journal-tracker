@@ -9,6 +9,7 @@ import { addCalendarDays, formatCalendarDateKey } from '@/lib/calendar-date';
 import { getCalendarStatusLabel, getCalendarTone, type CalendarDayStatus } from '@/lib/calendar-tone';
 import { getCalendarDays, getCalendarVisibleRange, parseCalendarUrlState, stepCalendarDate, type CalendarView } from '@/lib/calendar-view';
 import { getWeeklyQuotaProgress } from '@/lib/habits/scheduling';
+import { isHabitCompletionComplete } from '@/lib/habits/status';
 import type { CalendarDaySignals, CalendarRangeData } from '@/lib/calendar-range';
 import type { HabitCompletion } from '@/types/database';
 import './calendar.css';
@@ -140,6 +141,17 @@ export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, r
   };
 
   const breakDays = useMemo(() => new Set(rangeData.breakDays ?? []), [rangeData.breakDays]);
+  // Days holding a done entry recorded late through a carry-over row: shown as a hollow done mark.
+  const doneLateDates = useMemo(() => {
+    const habitById = new Map(rangeData.habits.map((habit) => [habit.id, habit]));
+    const dates = new Set<string>();
+    for (const completion of completions) {
+      const habit = completion.completed_late ? habitById.get(completion.habit_id) : undefined;
+      if (habit && isHabitCompletionComplete(habit, completion)) dates.add(completion.completed_date);
+    }
+    return dates;
+  }, [completions, rangeData.habits]);
+  const showLateLegend = [...doneLateDates].some((dateKey) => dateKey >= visibleRange.startDateKey && dateKey <= visibleRange.endDateKey);
   const progressFor = (dateKey: string) => calculateDailyProgress({
     dateKey,
     timeZone: rangeData.timeZone,
@@ -203,26 +215,27 @@ export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, r
           {failedRange === visibleRangeKey ? <div className="text-center"><p>Calendar data could not be updated.</p><button type="button" onClick={() => setReloadAttempt((value) => value + 1)} className="interaction-target mt-3 min-h-11 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 font-semibold">Try again</button></div> : 'Loading calendar…'}
         </div>
       ) : view === 'month' ? (
-        <MonthGrid start={visibleRange.startDateKey} end={visibleRange.endDateKey} selectedDate={selectedDate} todayKey={todayKey} onSelect={(dateKey) => changeState(dateKey, 'month')} progressFor={progressFor} toneFor={toneFor} toneStyle={toneStyle} indicatorLabelsFor={indicatorLabelsFor} threshold={rangeData.failureThreshold} />
+        <MonthGrid start={visibleRange.startDateKey} end={visibleRange.endDateKey} selectedDate={selectedDate} todayKey={todayKey} onSelect={(dateKey) => changeState(dateKey, 'month')} progressFor={progressFor} toneFor={toneFor} toneStyle={toneStyle} indicatorLabelsFor={indicatorLabelsFor} threshold={rangeData.failureThreshold} doneLateDates={doneLateDates} />
       ) : view === 'week' ? (
         <div className="grid gap-2">
-          {days.map((dateKey) => <CalendarSummary key={dateKey} dateKey={dateKey} selectedDate={selectedDate} todayKey={todayKey} progress={progressFor(dateKey)} tone={toneFor(dateKey)} style={toneStyle(dateKey)} indicators={indicatorLabelsFor(dateKey)} weeklyLabel={weeklyLabelFor(dateKey)} threshold={rangeData.failureThreshold} href={`/day/${dateKey}`} />)}
+          {days.map((dateKey) => <CalendarSummary key={dateKey} dateKey={dateKey} selectedDate={selectedDate} todayKey={todayKey} progress={progressFor(dateKey)} tone={toneFor(dateKey)} style={toneStyle(dateKey)} indicators={indicatorLabelsFor(dateKey)} weeklyLabel={weeklyLabelFor(dateKey)} threshold={rangeData.failureThreshold} doneLate={doneLateDates.has(dateKey)} href={`/day/${dateKey}`} />)}
         </div>
       ) : (
-        <CalendarSummary dateKey={selectedDate} selectedDate={selectedDate} todayKey={todayKey} progress={progressFor(selectedDate)} tone={toneFor(selectedDate)} style={toneStyle(selectedDate)} indicators={indicatorLabelsFor(selectedDate)} weeklyLabel={weeklyLabelFor(selectedDate)} threshold={rangeData.failureThreshold} />
+        <CalendarSummary dateKey={selectedDate} selectedDate={selectedDate} todayKey={todayKey} progress={progressFor(selectedDate)} tone={toneFor(selectedDate)} style={toneStyle(selectedDate)} indicators={indicatorLabelsFor(selectedDate)} weeklyLabel={weeklyLabelFor(selectedDate)} threshold={rangeData.failureThreshold} doneLate={doneLateDates.has(selectedDate)} />
       )}
       <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-[var(--muted-foreground)]">
         <LegendSwatch className="calendar-legend__gradient" label={`${rangeData.failureThreshold}% through complete`} />
         <LegendSwatch className="calendar-legend__low" label={`Under ${rangeData.failureThreshold}%`} />
         <LegendSwatch className="calendar-legend__neutral" label="Upcoming or no applicable items" />
         {breakDays.size > 0 && <LegendSwatch className="calendar-tone--break" label="On break" />}
+        {showLateLegend && <span className="flex items-center gap-1.5"><span className="calendar-late-mark" aria-hidden="true" /><span>Done late</span></span>}
       </div>
     </section>
   );
 }
 
-function MonthGrid({ start, end, selectedDate, todayKey, onSelect, progressFor, toneFor, toneStyle, indicatorLabelsFor, threshold }: {
-  start: string; end: string; selectedDate: string; todayKey: string; onSelect: (dateKey: string) => void;
+function MonthGrid({ start, end, selectedDate, todayKey, onSelect, progressFor, toneFor, toneStyle, indicatorLabelsFor, threshold, doneLateDates }: {
+  start: string; end: string; selectedDate: string; todayKey: string; onSelect: (dateKey: string) => void; doneLateDates: ReadonlySet<string>;
   progressFor: (dateKey: string) => ReturnType<typeof calculateDailyProgress>;
   toneFor: (dateKey: string) => ReturnType<typeof getCalendarTone>;
   toneStyle: (dateKey: string) => CSSProperties;
@@ -236,8 +249,10 @@ function MonthGrid({ start, end, selectedDate, todayKey, onSelect, progressFor, 
     <div className="calendar-month" role="grid" aria-label={formatCalendarDateKey(selectedDate, { month: 'long', year: 'numeric' })}>
       {dates.map((dateKey) => {
         const progress = progressFor(dateKey); const tone = toneFor(dateKey); const indicators = indicatorLabelsFor(dateKey);
-        const label = `${formatCalendarDateKey(dateKey, { weekday: 'long', day: 'numeric', month: 'long' })}. ${getCalendarStatusLabel(tone.status, threshold)}${tone.status === 'break' ? '' : `. ${progress.completionPercentage === null ? 'No applicable items' : `${progress.completionRate}% complete`}`}${indicators.length ? `. ${indicators.join(', ')}` : ''}`;
-        return <button key={dateKey} type="button" role="gridcell" aria-label={label} aria-selected={dateKey === selectedDate} aria-current={dateKey === todayKey ? 'date' : undefined} onClick={() => onSelect(dateKey)} style={toneStyle(dateKey)} className={`calendar-month__day calendar-tone--${tone.status} ${dateKey.slice(0, 7) !== selectedMonth ? 'calendar-month__day--neighbor' : ''}`}>
+        const doneLate = doneLateDates.has(dateKey);
+        const label = `${formatCalendarDateKey(dateKey, { weekday: 'long', day: 'numeric', month: 'long' })}. ${getCalendarStatusLabel(tone.status, threshold)}${tone.status === 'break' ? '' : `. ${progress.completionPercentage === null ? 'No applicable items' : `${progress.completionRate}% complete`}`}${doneLate ? '. Done late' : ''}${indicators.length ? `. ${indicators.join(', ')}` : ''}`;
+        return <button key={dateKey} type="button" role="gridcell" aria-label={label} aria-selected={dateKey === selectedDate} aria-current={dateKey === todayKey ? 'date' : undefined} onClick={() => onSelect(dateKey)} style={toneStyle(dateKey)} className={`calendar-month__day calendar-tone--${tone.status} ${doneLate ? 'calendar-month__day--late' : ''} ${dateKey.slice(0, 7) !== selectedMonth ? 'calendar-month__day--neighbor' : ''}`}>
+          {doneLate && <span className="calendar-late-mark" title="Done late" aria-hidden="true" />}
           <span className="calendar-month__number">{Number(dateKey.slice(8))}</span>
           <span className="calendar-month__percent">{progress.completionPercentage === null ? '—' : `${progress.completionRate}%`}</span>
           {(indicators.length > 0 || dateKey === todayKey) && <span className="calendar-month__markers" aria-hidden="true">{dateKey === todayKey ? '•' : ''}{indicators.length ? ` +${indicators.length}` : ''}</span>}
@@ -247,12 +262,12 @@ function MonthGrid({ start, end, selectedDate, todayKey, onSelect, progressFor, 
   </div>;
 }
 
-function CalendarSummary({ dateKey, selectedDate, todayKey, progress, tone, style, indicators, weeklyLabel, threshold, href }: {
-  dateKey: string; selectedDate: string; todayKey: string; progress: ReturnType<typeof calculateDailyProgress>; tone: ReturnType<typeof getCalendarTone>; style: CSSProperties; indicators: string[]; weeklyLabel: string | null; threshold: number; href?: string;
+function CalendarSummary({ dateKey, selectedDate, todayKey, progress, tone, style, indicators, weeklyLabel, threshold, doneLate = false, href }: {
+  dateKey: string; selectedDate: string; todayKey: string; progress: ReturnType<typeof calculateDailyProgress>; tone: ReturnType<typeof getCalendarTone>; style: CSSProperties; indicators: string[]; weeklyLabel: string | null; threshold: number; doneLate?: boolean; href?: string;
 }) {
-  const className = `calendar-summary calendar-tone--${tone.status} ${dateKey === selectedDate ? 'calendar-summary--selected' : ''}`;
+  const className = `calendar-summary calendar-tone--${tone.status} ${doneLate ? 'calendar-summary--late' : ''} ${dateKey === selectedDate ? 'calendar-summary--selected' : ''}`;
   const content = <>
-    <div className="min-w-0"><p className="truncate text-sm font-semibold">{formatCalendarDateKey(dateKey, { weekday: 'short', day: 'numeric', month: 'short' })}{dateKey === todayKey ? ' · Today' : ''}</p><p className="truncate text-xs opacity-80">{getCalendarStatusLabel(tone.status, threshold)}{indicators.length ? ` · ${indicators.join(', ')}` : ''}</p></div>
+    <div className="min-w-0"><p className="truncate text-sm font-semibold">{formatCalendarDateKey(dateKey, { weekday: 'short', day: 'numeric', month: 'short' })}{dateKey === todayKey ? ' · Today' : ''}</p><p className="flex min-w-0 items-center gap-1.5 text-xs opacity-80"><span className="truncate">{getCalendarStatusLabel(tone.status, threshold)}{indicators.length ? ` · ${indicators.join(', ')}` : ''}</span>{doneLate && <span className="inline-flex shrink-0 items-center gap-1" title="Done late"><span className="calendar-late-mark" aria-hidden="true" />Done late</span>}</p></div>
     <div className="shrink-0 text-right tabular-nums"><p className="font-semibold">{progress.completionPercentage === null ? '—' : `${progress.completionRate}%`}</p><p className="text-xs opacity-80">{tone.status === 'break' ? weeklyLabel ?? '' : `${progress.completed}/${progress.scheduled}${weeklyLabel ? ` · ${weeklyLabel}` : ''}`}</p></div>
   </>;
   return href ? <Link href={href} style={style} aria-current={dateKey === todayKey ? 'date' : undefined} className={className}>{content}</Link> : <div style={style} aria-current={dateKey === todayKey ? 'date' : undefined} className={className}>{content}</div>;
