@@ -566,19 +566,150 @@ select option {
   .navigation-progress { animation: none; width: 100%; }
 }
 
-/* StatusMark — completion indicator (empty ring / Sign of Mammon sigil). */
-.status-mark { color: var(--muted-foreground); }
+/* StatusMark — completion indicator (empty ring / Sign of Mammon sigil). The sigil stays mounted:
+ * done draws its outline in (stroke-dashoffset over pathLength=1), fills, and scales up; undone
+ * reverses. Under reduced motion it only fades. */
+.status-mark {
+  color: var(--muted-foreground);
+  transition: color 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
 .status-mark--done { color: var(--primary); }
 .dark .status-mark--done,
 .peach-blossom .status-mark--done { color: var(--accent); }
-.status-mark__sigil { transform-origin: center; }
+.status-mark__ring {
+  stroke-width: 1.6;
+  transition: stroke-width 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.status-mark--done .status-mark__ring { stroke-width: 2; }
+.status-mark__sigil {
+  opacity: 0;
+  transform: scale(0.6);
+  transform-origin: center;
+  transition:
+    opacity 180ms ease-out,
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.status-mark--done .status-mark__sigil {
+  opacity: 1;
+  transform: scale(1);
+}
+.status-mark__sigil path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  fill-opacity: 0;
+  transition:
+    stroke-dashoffset 220ms ease-out,
+    fill-opacity 140ms ease-out;
+}
+.status-mark--done .status-mark__sigil path {
+  stroke-dashoffset: 0;
+  fill-opacity: 1;
+  transition-delay: 0ms, 100ms;
+}
 
-@keyframes status-mark-draw {
-  from { opacity: 0; transform: scale(0.6); }
+/* Habit rows: the done wash, border and pending dim fade rather than swap. */
+.habit-row {
+  transition-property: background-color, border-color, color, opacity;
+  transition-duration: 240ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Tracker choice buttons: the pressed (logged) state fades in, keeping interaction-target feedback. */
+.interaction-target.habit-choice {
+  transition:
+    background-color 200ms ease-out,
+    border-color 200ms ease-out,
+    color 200ms ease-out,
+    filter 100ms ease,
+    opacity 100ms ease,
+    transform 100ms ease;
+}
+
+/* Done badges that only appear once logged (tracker "Logged", input tick). */
+@keyframes habit-done-pop {
+  from { opacity: 0; transform: scale(0.85); }
   to { opacity: 1; transform: scale(1); }
 }
-.status-mark--done .status-mark__sigil { animation: status-mark-draw 260ms ease-out; }
+.habit-done-pop { animation: habit-done-pop 220ms cubic-bezier(0.22, 1, 0.36, 1); }
 
+/* Progress bars glide to their new width inside a fixed-size track. */
+.habit-progress__fill { transition: width 300ms cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* NumberStepper label roll. The new value slides in; the outgoing copy is CSS-drawn from data-text,
+ * absolutely placed so it never sizes the label, and clipped vertically. */
+.number-roll {
+  position: relative;
+  display: inline-block;
+  overflow-x: visible;
+  overflow-y: clip;
+  white-space: nowrap;
+}
+.number-roll__value { display: inline-block; }
+.number-roll__prev {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+}
+.number-roll__prev::before { content: attr(data-text); }
+@keyframes number-roll-in-up {
+  from { opacity: 0; transform: translateY(0.7em); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes number-roll-in-down {
+  from { opacity: 0; transform: translateY(-0.7em); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes number-roll-out-up {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(-0.7em); }
+}
+@keyframes number-roll-out-down {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(0.7em); }
+}
+@keyframes number-roll-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes number-roll-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+.number-roll__value[data-roll='up'] { animation: number-roll-in-up 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.number-roll__value[data-roll='down'] { animation: number-roll-in-down 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.number-roll__prev[data-roll='up'] { animation: number-roll-out-up 180ms ease-out both; }
+.number-roll__prev[data-roll='down'] { animation: number-roll-out-down 180ms ease-out both; }
+
+/* NumberStepper buttons: quick press-in on the icon, gentle release. */
+.stepper-btn { transition: background-color 150ms ease-out, color 150ms ease-out; }
+.stepper-btn svg { transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+.stepper-btn:not(:disabled):active { background-color: var(--secondary); }
+.stepper-btn:not(:disabled):active svg {
+  transform: scale(0.8);
+  transition-duration: 60ms;
+}
+
+/* Reduced motion: these controls keep short fades (opacity and colour only); no draw-on, scale or
+ * slide. The !important rules out-rank the global reduced-motion override for these classes only. */
 @media (prefers-reduced-motion: reduce) {
-  .status-mark--done .status-mark__sigil { animation: none; }
+  .status-mark__sigil,
+  .status-mark--done .status-mark__sigil {
+    transform: none;
+    transition: opacity 160ms ease-out !important;
+  }
+  .status-mark__sigil path,
+  .status-mark--done .status-mark__sigil path {
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+    fill-opacity: 1;
+    transition: none !important;
+  }
+  .habit-row { transition-duration: 200ms !important; }
+  .habit-done-pop { animation: number-roll-fade-in 160ms ease-out both !important; }
+  .number-roll__value[data-roll] { animation: number-roll-fade-in 160ms ease-out both !important; }
+  .number-roll__prev[data-roll] { animation: number-roll-fade-out 160ms ease-out both !important; }
+  .stepper-btn:not(:disabled):active svg { transform: none; }
 }

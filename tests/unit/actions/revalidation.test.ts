@@ -151,6 +151,12 @@ describe('mutating actions revalidate the views they change', () => {
     expect(calls()).toEqual(expect.arrayContaining(['/', '/habits', '/habits/[id]:page', '/stats', '/planner', '/day/[date]:page']));
   });
 
+  it('a habit save that defers view refresh revalidates nothing, so the action response does not re-render the page', async () => {
+    const result = await recordCompletion({ habitId: 'habit', dateKey: TODAY, completed: true, deferViewRefresh: true });
+    expect(result.error).toBeNull();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
   it('a task change refreshes tasks, history, planner, home, stats and day pages', async () => {
     await setTaskCompleted('task', true);
     expect(calls()).toEqual(expect.arrayContaining(['/', '/tasks', '/tasks/history', '/planner', '/stats', '/day/[date]:page']));

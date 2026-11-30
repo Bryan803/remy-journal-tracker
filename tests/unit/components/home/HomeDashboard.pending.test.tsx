@@ -40,6 +40,12 @@ describe('Home shared pending completions', () => {
     expect(screen.getAllByRole('button', { name: 'Mark as complete' })).toHaveLength(2);
   });
 
+  it('saves a habit tick without re-rendering Home in the action response', () => {
+    const request = deferred(); vi.mocked(recordCompletion).mockReturnValue(request.promise); home();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Mark as complete' })[0]);
+    expect(recordCompletion).toHaveBeenCalledWith(expect.objectContaining({ habitId: 'a', dateKey: DAY, completed: true, deferViewRefresh: true }));
+  });
+
   it('retains the queue through selected-date list unmount and a stale range response', async () => {
     const request = deferred(); vi.mocked(recordCompletion).mockReturnValue(request.promise); home();
     fireEvent.click(screen.getAllByRole('button', { name: 'Mark as complete' })[0]);

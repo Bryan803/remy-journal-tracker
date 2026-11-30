@@ -25,6 +25,11 @@ interface RecordCompletionParams {
   trackerValue?: number;
   /** Record for the habit's carried-over missed day (validated server-side); marks a complete entry completed_late. */
   late?: boolean;
+  /**
+   * Skip revalidation: the caller shows the result from its own client state and refreshes other views on the next
+   * navigation (deferViewRefresh). Any revalidation in an action re-renders the current page in its response.
+   */
+  deferViewRefresh?: boolean;
 }
 
 export async function recordCompletion(params: RecordCompletionParams) {
@@ -33,7 +38,7 @@ export async function recordCompletion(params: RecordCompletionParams) {
 
 async function saveCompletion(params: RecordCompletionParams) {
   const supabase = await createClient();
-  const { habitId, dateKey, completed, value, inputText, inputImageUrl, completedTime, trackerResponse, trackerValue, late } = params;
+  const { habitId, dateKey, completed, value, inputText, inputImageUrl, completedTime, trackerResponse, trackerValue, late, deferViewRefresh } = params;
   assertDateKey(dateKey);
   const { data: claims, error: authError } = await supabase.auth.getClaims();
   const userId = claims?.claims.sub;
@@ -109,7 +114,7 @@ async function saveCompletion(params: RecordCompletionParams) {
     .select()
     .single();
 
-  if (!error) revalidateViews('habitResults');
+  if (!error && !deferViewRefresh) revalidateViews('habitResults');
   return { data, error };
 }
 

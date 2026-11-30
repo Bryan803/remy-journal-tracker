@@ -5,13 +5,36 @@ export function assertDateKey(dateKey: string): void {
   if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== dateKey) throw new Error(`Invalid calendar date key: ${dateKey}`);
 }
 
+// Building an Intl.DateTimeFormat is far more expensive than using one, and these helpers run per habit per day on
+// every render, so formatters are shared per (locale, options). Construction errors (unknown zones) are not cached.
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function cachedFormatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale}\u0000${JSON.stringify(options)}`;
+  let formatter = formatterCache.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, options);
+    formatterCache.set(key, formatter);
+  }
+  return formatter;
+}
+
+const DATE_KEY_CACHE_LIMIT = 10_000;
+const dateKeyCache = new Map<string, string>();
+
 export function dateKeyFromTimestamp(timestamp: string, timeZone: string): string {
   const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) throw new Error(`Invalid timestamp: ${timestamp}`);
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+  const time = date.getTime();
+  if (Number.isNaN(time)) throw new Error(`Invalid timestamp: ${timestamp}`);
+  const cacheKey = `${timeZone}\u0000${time}`;
+  const cached = dateKeyCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+  const parts = cachedFormatter('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value;
   const dateKey = `${part('year')}-${part('month')}-${part('day')}`;
   assertDateKey(dateKey);
+  if (dateKeyCache.size >= DATE_KEY_CACHE_LIMIT) dateKeyCache.clear();
+  dateKeyCache.set(cacheKey, dateKey);
   return dateKey;
 }
 
@@ -79,7 +102,7 @@ export function calendarDaysBetween(startDateKey: string, endDateKey: string): n
 /** Formats a DATE key as a calendar label without deriving a date from UTC. */
 export function formatCalendarDateKey(dateKey: string, options: Intl.DateTimeFormatOptions, locale = 'en-GB'): string {
   assertDateKey(dateKey);
-  return new Intl.DateTimeFormat(locale, { timeZone: 'UTC', ...options }).format(new Date(`${dateKey}T00:00:00.000Z`));
+  return cachedFormatter(locale, { timeZone: 'UTC', ...options }).format(new Date(`${dateKey}T00:00:00.000Z`));
 }
 
 /**
@@ -91,7 +114,7 @@ export function localDayStartUtc(dateKey: string, timeZone: string): string {
   assertDateKey(dateKey);
   let candidate = Date.parse(`${dateKey}T00:00:00.000Z`);
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const parts = new Intl.DateTimeFormat('en-CA', {
+    const parts = cachedFormatter('en-CA', {
       timeZone,
       year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
     }).formatToParts(new Date(candidate));

@@ -55,3 +55,36 @@ describe('HomeDashboard day tasks after a server refresh', () => {
     expect(within(dayTaskLists()[0]).getByRole('button', { name: 'Mark Walk the dog incomplete' })).toBeInTheDocument();
   });
 });
+
+describe('HomeDashboard day tasks across unrelated rerenders', () => {
+  const carried = dayTask('Call mum', { task_date: '2026-08-15' });
+  const rangeWith = (carryoverTasks: DayTask[]): CalendarRangeData => ({
+    ...range,
+    signalsByDate: { [TODAY]: { assignedTasks: [], carryoverTasks, carryoverCount: carryoverTasks.length, hasJournal: false, hasReminder: false } },
+  });
+  const renderWith = (dayTasks: DayTask[], calendarRange: CalendarRangeData) => (
+    <ToastProvider>
+      <HomeDashboard userId="user" habits={[]} initialCompletions={[]} initialCalendarRange={calendarRange} hasJournalEntry={false} reminders={[]} dayTasks={dayTasks} dateKey={TODAY} todayKey={TODAY} timeZone="Asia/Jakarta" />
+    </ToastProvider>
+  );
+  const carryoverLists = () => screen.getAllByRole('region', { name: 'From earlier days' });
+
+  it('keeps local day-task and carryover edits when props arrive with a new identity but the same content', async () => {
+    const walk = dayTask('Walk the dog');
+    vi.mocked(setDayTaskCompleted).mockImplementation(async (id: string) => {
+      const task = id === walk.id ? walk : carried;
+      return { data: { ...task, completed_at: '2026-08-18T02:00:00Z', submitted_at: '2026-08-18T02:00:00Z' }, error: null } as never;
+    });
+    const water = dayTask('Water plants');
+    const { rerender } = render(renderWith([walk, water], rangeWith([carried])));
+    fireEvent.click(within(dayTaskLists()[0]).getByRole('button', { name: 'Mark Walk the dog complete' }));
+    fireEvent.click(within(carryoverLists()[0]).getByRole('button', { name: 'Mark Call mum complete' }));
+    await waitFor(() => expect(within(dayTaskLists()[0]).getByRole('button', { name: 'Mark Walk the dog incomplete' })).toBeInTheDocument());
+    await waitFor(() => expect(within(carryoverLists()[0]).getByRole('button', { name: 'Mark Call mum incomplete' })).toBeInTheDocument());
+
+    // A habit tick or any parent rerender may hand over freshly built, equal props: local state stays.
+    rerender(renderWith([{ ...walk }, { ...water }], structuredClone(rangeWith([carried]))));
+    for (const list of dayTaskLists()) expect(within(list).getByRole('button', { name: 'Mark Walk the dog incomplete' })).toBeInTheDocument();
+    for (const list of carryoverLists()) expect(within(list).getByRole('button', { name: 'Mark Call mum incomplete' })).toBeInTheDocument();
+  });
+});

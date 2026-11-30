@@ -3,6 +3,7 @@ import './globals.css';
 import { ThemeProvider } from '@/components/layout/ThemeProvider';
 import { ThemeColorMeta } from '@/components/layout/ThemeColorMeta';
 import { AppShell } from '@/components/layout/AppShell';
+import { DeferredViewRefresh } from '@/components/layout/DeferredViewRefresh';
 import { ToastProvider } from '@/components/ui/Toast';
 import { Plus_Jakarta_Sans, Fraunces } from 'next/font/google';
 
@@ -59,6 +60,7 @@ export default function RootLayout({
       <body className={`${plusJakartaSans.variable} ${fraunces.variable} min-h-dvh antialiased`}>
         <ThemeProvider>
           <ThemeColorMeta />
+          <DeferredViewRefresh />
           <ToastProvider>
             <AppShell>{children}</AppShell>
           </ToastProvider>

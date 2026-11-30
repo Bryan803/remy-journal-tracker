@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { CountHabit } from '@/components/habits/CountHabit';
 import { TrackerHabit } from '@/components/habits/TrackerHabit';
+import { YesNoHabit } from '@/components/habits/YesNoHabit';
+import { HabitCompletionContext, useHabitCompletionStore } from '@/components/habits/useHabitCompletionStore';
 import { recordCompletion } from '@/lib/habits/completions';
 import type { Habit, HabitCompletion } from '@/types/database';
 
@@ -23,6 +25,32 @@ describe('non-blocking optimistic controls', () => {
     expect(button).toBeEnabled();
     release({ data: saved(1), error: null });
     await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ value: 10 })));
+  });
+
+  it('settles rapid + + + - on the final count without a bounce or a remount when the server confirms', async () => {
+    const releases: Array<() => void> = [];
+    save.mockReset();
+    save.mockImplementation(({ value }) => new Promise((resolve) => {
+      releases.push(() => resolve({ data: { ...saved(value ?? 0), submitted_at: '2026-08-19T10:00:00Z' }, error: null }));
+    }));
+    render(<CountHabit habit={base} completion={saved(2)} dateKey="2026-08-19" />);
+    const row = screen.getByTestId('habit-count-habit');
+    const bar = row.querySelector<HTMLElement>('[style*="%"]')!;
+    const plus = screen.getByRole('button', { name: 'Increase Habit count' });
+    fireEvent.click(plus); fireEvent.click(plus); fireEvent.click(plus);
+    fireEvent.click(screen.getByRole('button', { name: 'Decrease Habit count' }));
+    expect(within(row).getByText('4 / 20 times')).toBeVisible();
+    expect(bar.style.width).toBe('20%');
+    await act(async () => { releases[0](); });
+    expect(within(row).getByText('4 / 20 times')).toBeVisible();
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ value: 4 }));
+    await act(async () => { releases[1](); });
+    expect(screen.getByTestId('habit-count-habit')).toBe(row);
+    expect(row.querySelector('[style*="%"]')).toBe(bar);
+    expect(within(row).getByText('4 / 20 times')).toBeVisible();
+    expect(bar.style.width).toBe('20%');
+    expect(row).not.toHaveAttribute('aria-busy');
+    expect(save).toHaveBeenCalledTimes(2);
   });
 
   it('accepts a typed count and saves it when the field is committed', async () => {
@@ -80,5 +108,61 @@ describe('non-blocking optimistic controls', () => {
     release({ data: { ...saved(0), completed: true, tracker_response: true }, error: null });
     await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ trackerResponse: false })));
     expect(negative).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  describe('server confirm on a shared list', () => {
+    const yesNo: Habit = { ...base, type: 'yes_no', target_value: null, target_unit: null };
+    const confirmed = (overrides: Partial<HabitCompletion>): HabitCompletion => ({ ...saved(0), value: null, completed: true, id: 'real', created_at: '2026-08-19T10:00:00Z', submitted_at: '2026-08-19T10:00:00Z', completed_at: '2026-08-19T10:00:00Z', note: null, completed_time: null, ...overrides });
+    const renderList = () => {
+      const listRenders = { count: 0 };
+      function List() {
+        const { store, completions } = useHabitCompletionStore([]);
+        listRenders.count += 1;
+        return <HabitCompletionContext.Provider value={store}><p data-testid="done">{completions.filter((row) => row.completed).length}</p><YesNoHabit habit={yesNo} completion={null} dateKey="2026-08-19" /></HabitCompletionContext.Provider>;
+      }
+      render(<List />);
+      return listRenders;
+    };
+    const tick = (data: HabitCompletion | null) => {
+      let release!: () => void;
+      save.mockReset();
+      save.mockImplementation(() => new Promise((resolve) => { release = () => resolve(data ? { data, error: null } : { data: null, error: new Error('offline') }); }));
+      fireEvent.click(screen.getByRole('button', { name: 'Mark as complete' }));
+      return () => release();
+    };
+
+    it('clears the saving flag without re-rendering the list when the confirm matches what is shown', async () => {
+      const listRenders = renderList();
+      const release = tick(confirmed({}));
+      const button = screen.getByRole('button', { name: 'Mark as incomplete' });
+      expect(button).toHaveAttribute('aria-busy', 'true');
+      expect(screen.getByText('Saving')).toBeInTheDocument();
+      const before = listRenders.count;
+      await act(async () => { release(); });
+      expect(button).not.toHaveAttribute('aria-busy');
+      expect(screen.queryByText('Saving')).not.toBeInTheDocument();
+      expect(listRenders.count).toBe(before);
+    });
+
+    it('re-renders the list when the confirm changes what is shown', async () => {
+      const listRenders = renderList();
+      const release = tick(confirmed({ completed: false }));
+      expect(screen.getByTestId('done')).toHaveTextContent('1');
+      const before = listRenders.count;
+      await act(async () => { release(); });
+      expect(listRenders.count).toBeGreaterThan(before);
+      expect(screen.getByTestId('done')).toHaveTextContent('0');
+      expect(screen.getByRole('button', { name: 'Mark as complete' })).not.toHaveAttribute('aria-busy');
+    });
+
+    it('rolls the list back and shows the error when the save fails', async () => {
+      renderList();
+      const release = tick(null);
+      expect(screen.getByTestId('done')).toHaveTextContent('1');
+      await act(async () => { release(); });
+      expect(screen.getByTestId('done')).toHaveTextContent('0');
+      expect(screen.getByRole('alert')).toHaveTextContent('Could not save.');
+      expect(screen.getByRole('button', { name: 'Mark as complete' })).not.toHaveAttribute('aria-busy');
+    });
   });
 });

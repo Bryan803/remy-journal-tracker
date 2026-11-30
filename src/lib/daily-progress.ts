@@ -89,6 +89,11 @@ export function createDailyProgressIndex({ habits, completions, dayTasks = [], t
     byHabit.set(completion.habit_id, completion);
     completionsByDate.set(completion.completed_date, byHabit);
   }
+  return withDailyProgressDayTasks({ habits, timeZone, completionsByDate, assignedTasksByDate: new Map(), tasksByAssignedDate: [], breakDays }, dayTasks);
+}
+
+/** Reuses an index's habit/completion lookups with a different day-task set (e.g. one calendar cell's assigned tasks). */
+export function withDailyProgressDayTasks(index: DailyProgressIndex, dayTasks: readonly DayTask[]): DailyProgressIndex {
   const assignedTasksByDate = new Map<string, DayTask[]>();
   for (const task of dayTasks) {
     assertDateKey(task.task_date);
@@ -96,7 +101,7 @@ export function createDailyProgressIndex({ habits, completions, dayTasks = [], t
     assigned.push(task);
     assignedTasksByDate.set(task.task_date, assigned);
   }
-  return { habits, timeZone, completionsByDate, assignedTasksByDate, tasksByAssignedDate: [...dayTasks].sort((a, b) => a.task_date.localeCompare(b.task_date)), breakDays };
+  return { ...index, assignedTasksByDate, tasksByAssignedDate: [...dayTasks].sort((a, b) => a.task_date.localeCompare(b.task_date)) };
 }
 
 export function calculateDailyProgress(input: DailyProgressInput): DailyProgress {

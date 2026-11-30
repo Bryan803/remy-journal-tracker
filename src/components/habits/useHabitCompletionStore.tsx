@@ -2,10 +2,15 @@
 
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { recordCompletion } from '@/lib/habits/completions';
+import { currentNavigation, deferViewRefresh } from '@/lib/deferred-view-refresh';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
 import type { Habit, HabitCompletion } from '@/types/database';
 
-type CompletionIntent = Omit<Parameters<typeof recordCompletion>[0], 'habitId' | 'dateKey'>;
+type CompletionIntent = Omit<Parameters<typeof recordCompletion>[0], 'habitId' | 'dateKey' | 'deferViewRefresh'>;
+type CompletionStoreOptions = {
+  /** Saves skip server revalidation, so the screen is not re-rendered by each save; other views refresh on the next navigation. */
+  deferViewRefresh?: boolean;
+};
 type SaveEntry = {
   confirmed: HabitCompletion | null;
   desired: CompletionIntent | null;
@@ -19,6 +24,16 @@ const completionTimestamp = (row: HabitCompletion | null) => {
   const value = row?.submitted_at ?? row?.completed_at ?? row?.created_at;
   const timestamp = value ? Date.parse(value) : NaN;
   return Number.isFinite(timestamp) ? timestamp : null;
+};
+/** Fields the server fills in that no control renders; `completed_at` only shows on a done-late row ("ticked <day>"). */
+const serverOnlyFields = new Set(['id', 'created_at', 'submitted_at']);
+/** Rows that render the same: server bookkeeping aside, every field matches. */
+const sameVisibleRow = (a: HabitCompletion, b: HabitCompletion) => {
+  const left = a as unknown as Record<string, unknown>;
+  const right = b as unknown as Record<string, unknown>;
+  const hidden = (field: string) => serverOnlyFields.has(field) || (field === 'completed_at' && !a.completed_late && !b.completed_late);
+  return [...new Set([...Object.keys(left), ...Object.keys(right)])]
+    .every((field) => hidden(field) || (left[field] ?? null) === (right[field] ?? null));
 };
 const sameIntent = (a: CompletionIntent, b: CompletionIntent) =>
   a.completed === b.completed && a.value === b.value && a.inputText === b.inputText &&
@@ -47,15 +62,37 @@ function optimisticCompletion(habitId: string, dateKey: string, intent: Completi
 }
 
 /** A screen owns this store; row lifetimes never own an in-flight write. */
-export function createHabitCompletionStore(initial: HabitCompletion[], onUpdate?: (completion: HabitCompletion) => void) {
-  let snapshot = initial;
+export function createHabitCompletionStore(initial: HabitCompletion[], onUpdate?: (completion: HabitCompletion) => void, options: CompletionStoreOptions = {}) {
+  // Copied so the in-place id swap below never writes into the caller's array.
+  let snapshot = [...initial];
   const entries = new Map<string, SaveEntry>();
   const requestedHabits = new Map<string, Habit>();
   const listeners = new Set<() => void>();
-  const publish = (completion: HabitCompletion) => {
+  const notify = () => listeners.forEach((listener) => listener());
+  /**
+   * Puts one row in the snapshot. A visible change makes a new array, which re-renders every list consumer. A row that
+   * renders the same keeps the array: the old object stays, unless the id changed (pending to saved), in which case the
+   * slot is swapped in place so later reads see the real id while list consumers, comparing the array, skip a render.
+   */
+  const replaceRow = (completion: HabitCompletion): 'changed' | 'swapped' | 'same' => {
     const key = completionKey(completion.habit_id, completion.completed_date);
-    snapshot = [...snapshot.filter((row) => completionKey(row.habit_id, row.completed_date) !== key), completion];
-    listeners.forEach((listener) => listener());
+    const index = snapshot.findIndex((row) => completionKey(row.habit_id, row.completed_date) === key);
+    if (index === -1) { snapshot = [...snapshot, completion]; return 'changed'; }
+    if (!sameVisibleRow(snapshot[index], completion)) {
+      snapshot = snapshot.map((row, at) => (at === index ? completion : row));
+      return 'changed';
+    }
+    if (snapshot[index].id === completion.id) return 'same';
+    snapshot[index] = completion;
+    return 'swapped';
+  };
+  /**
+   * Always notifies, because save status (pending, failed) lives outside the rows. Row controls select their own row and
+   * status (useHabitCompletion), so a confirm that shows nothing new re-renders only that row, not the whole list.
+   */
+  const publish = (completion: HabitCompletion) => {
+    replaceRow(completion);
+    notify();
     onUpdate?.(completion);
   };
   const getEntry = (habitId: string, dateKey: string) => {
@@ -73,9 +110,11 @@ export function createHabitCompletionStore(initial: HabitCompletion[], onUpdate?
     while (entry.desired) {
       const sent = entry.desired;
       const noteVersion = entry.noteVersion;
+      const sentAt = currentNavigation();
       try {
-        const result = await recordCompletion({ habitId: habit.id, dateKey, ...sent });
+        const result = await recordCompletion({ habitId: habit.id, dateKey, ...sent, ...(options.deferViewRefresh && { deferViewRefresh: true }) });
         if (result.error || !result.data) throw result.error ?? new Error('Could not save.');
+        if (options.deferViewRefresh) deferViewRefresh(sentAt);
         const saved = result.data as HabitCompletion;
         entry.confirmed = noteVersion === entry.noteVersion ? saved : { ...saved, note: entry.confirmed?.note ?? null };
         if (entry.desired && sameIntent(entry.desired, sent)) entry.desired = null;
@@ -140,9 +179,7 @@ export function createHabitCompletionStore(initial: HabitCompletion[], onUpdate?
         entry.confirmed = row;
         return true;
       });
-      const incomingKeys = new Set(incoming.map((row) => completionKey(row.habit_id, row.completed_date)));
-      snapshot = [...snapshot.filter((row) => !incomingKeys.has(completionKey(row.habit_id, row.completed_date))), ...incoming];
-      listeners.forEach((listener) => listener());
+      if (incoming.map(replaceRow).some((result) => result !== 'same')) notify();
     },
   };
 }
@@ -150,8 +187,8 @@ export function createHabitCompletionStore(initial: HabitCompletion[], onUpdate?
 export type HabitCompletionStore = ReturnType<typeof createHabitCompletionStore>;
 export const HabitCompletionContext = createContext<HabitCompletionStore | null>(null);
 
-export function useHabitCompletionStore(initial: HabitCompletion[], onUpdate?: (completion: HabitCompletion) => void) {
-  const [store] = useState(() => createHabitCompletionStore(initial, onUpdate));
+export function useHabitCompletionStore(initial: HabitCompletion[], onUpdate?: (completion: HabitCompletion) => void, options?: CompletionStoreOptions) {
+  const [store] = useState(() => createHabitCompletionStore(initial, onUpdate, options));
   const completions = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   return { store, completions };
 }
@@ -175,15 +212,21 @@ export function useHabitCompletion(habit: Habit, completion: HabitCompletion | n
   const shared = useContext(HabitCompletionContext);
   const [local] = useState(() => shared ?? createHabitCompletionStore(completion ? [completion] : [], onUpdate));
   const store = shared ?? local;
-  const rows = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  // Select this row and its save status, so another row's save, or a confirm that changes nothing shown, skips a render.
+  const readRow = () => store.getSnapshot().find((row) => row.habit_id === habit.id && row.completed_date === dateKey) ?? null;
+  const readStatus = () => {
+    const status = store.status(habit.id, dateKey);
+    return (status?.desired || status?.saving ? 1 : 0) | (status?.failed ? 2 : 0);
+  };
+  const row = useSyncExternalStore(store.subscribe, readRow, readRow);
+  const status = useSyncExternalStore(store.subscribe, readStatus, readStatus);
   useEffect(() => {
     if (!shared && completion) store.mergeServerRows([completion]);
   }, [shared, store, completion]);
-  const status = store.status(habit.id, dateKey);
   return {
-    completion: rows.find((row) => row.habit_id === habit.id && row.completed_date === dateKey) ?? null,
-    isPending: Boolean(status?.desired || status?.saving),
-    saveError: Boolean(status?.failed),
+    completion: row,
+    isPending: Boolean(status & 1),
+    saveError: Boolean(status & 2),
     save: (intent: CompletionIntent | ((current: HabitCompletion | null) => CompletionIntent)) => {
       const current = store.getSnapshot().find((row) => row.habit_id === habit.id && row.completed_date === dateKey) ?? null;
       const next = typeof intent === 'function' ? intent(current) : intent;
