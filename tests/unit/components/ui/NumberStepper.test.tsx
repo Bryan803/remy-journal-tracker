@@ -53,6 +53,44 @@ describe('NumberStepper', () => {
     expect(onCommit).toHaveBeenLastCalledWith(0);
   });
 
+  it('keeps what the user is typing when the value changes from outside', () => {
+    const { rerender } = render(<NumberStepper value={2} ariaLabel="pages" onCommit={vi.fn()} />);
+    const input = screen.getByRole('textbox', { name: 'pages' });
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '7' } });
+    rerender(<NumberStepper value={3} ariaLabel="pages" onCommit={vi.fn()} />);
+    expect(input).toHaveValue('7');
+    fireEvent.blur(input);
+    expect(input).toHaveValue('7');
+    rerender(<NumberStepper value={7} ariaLabel="pages" onCommit={vi.fn()} />);
+    rerender(<NumberStepper value={4} ariaLabel="pages" onCommit={vi.fn()} />);
+    expect(input).toHaveValue('4');
+  });
+
+  it('does not snap back to an older value while a newer local value is pending', () => {
+    const onCommit = vi.fn();
+    const { rerender } = render(<NumberStepper value={2} ariaLabel="pages" onCommit={onCommit} />);
+    const input = screen.getByRole('textbox', { name: 'pages' });
+    fireEvent.click(screen.getByRole('button', { name: 'Increase pages' }));
+    expect(onCommit).toHaveBeenLastCalledWith(3);
+    rerender(<NumberStepper value={1} ariaLabel="pages" onCommit={onCommit} />);
+    expect(input).toHaveValue('3');
+    rerender(<NumberStepper value={3} ariaLabel="pages" onCommit={onCommit} />);
+    expect(input).toHaveValue('3');
+    rerender(<NumberStepper value={5} ariaLabel="pages" onCommit={onCommit} />);
+    expect(input).toHaveValue('5');
+  });
+
+  it('settles rapid + + + - on the final value', () => {
+    const onCommit = vi.fn();
+    render(<Controlled initial={2} onCommit={onCommit} />);
+    const plus = screen.getByRole('button', { name: 'Increase pages' });
+    fireEvent.click(plus); fireEvent.click(plus); fireEvent.click(plus);
+    fireEvent.click(screen.getByRole('button', { name: 'Decrease pages' }));
+    expect(onCommit.mock.calls.map(([next]) => next)).toEqual([3, 4, 5, 4]);
+    expect(screen.getByRole('textbox', { name: 'pages' })).toHaveValue('4');
+  });
+
   describe('delta mode (clearOnEnter)', () => {
     it('starts empty and applies a signed delta on Enter, then clears', () => {
       const onCommit = vi.fn();
@@ -101,5 +139,42 @@ describe('NumberStepper', () => {
       expect(onCommit).toHaveBeenLastCalledWith(5);
       expect(screen.getByRole('textbox', { name: 'Add to or subtract from pages; press Enter' })).toHaveValue('');
     });
+  });
+
+  describe('label motion', () => {
+    function Labelled({ initial = 2 }: { initial?: number }) {
+      const [value, setValue] = useState(initial);
+      return <NumberStepper value={value} label={`${value} / 5 pages`} ariaLabel="pages" onCommit={setValue} />;
+    }
+
+    it('does not animate the label on first render', () => {
+      const { container } = render(<Labelled />);
+      expect(screen.getByText('2 / 5 pages')).not.toHaveAttribute('data-roll');
+      expect(container.querySelector('.number-roll__prev')).toBeNull();
+    });
+
+    it('rolls the new value in with the real text and keeps the outgoing copy out of the text and accessibility trees', () => {
+      const { container } = render(<Labelled />);
+      fireEvent.click(screen.getByRole('button', { name: 'Increase pages' }));
+      expect(screen.getByText('3 / 5 pages')).toHaveAttribute('data-roll', 'up');
+      expect(screen.queryByText('2 / 5 pages')).toBeNull();
+      const prev = container.querySelector('.number-roll__prev')!;
+      expect(prev).toHaveAttribute('aria-hidden', 'true');
+      expect(prev).toHaveAttribute('data-text', '2 / 5 pages');
+      expect(prev).toHaveAttribute('data-roll', 'up');
+      expect(prev.textContent).toBe('');
+    });
+
+    it('rolls down when the value decreases', () => {
+      render(<Labelled />);
+      fireEvent.click(screen.getByRole('button', { name: 'Decrease pages' }));
+      expect(screen.getByText('1 / 5 pages')).toHaveAttribute('data-roll', 'down');
+    });
+  });
+
+  it('gives both step buttons press feedback', () => {
+    render(<Controlled />);
+    expect(screen.getByRole('button', { name: 'Increase pages' })).toHaveClass('stepper-btn');
+    expect(screen.getByRole('button', { name: 'Decrease pages' })).toHaveClass('stepper-btn');
   });
 });

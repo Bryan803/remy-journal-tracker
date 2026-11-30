@@ -31,7 +31,7 @@ export function YesNoHabit({
   return (
     <div
       data-testid={`habit-yesno-${habit.id}`}
-      className={`min-w-0 transition-[background-color,border-color] ${
+      className={`habit-row min-w-0 ${
         flat
           ? `rounded-2xl border p-3 ${isCompleted ? 'border-[var(--done-border)] bg-[var(--done-soft)]' : 'border-[var(--border)]'}`
           : `rounded-2xl border p-4 ${

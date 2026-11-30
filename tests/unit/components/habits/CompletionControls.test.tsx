@@ -116,4 +116,20 @@ describe('habit completion controls', () => {
     expect(screen.getByPlaceholderText('Enter your response...')).toBeVisible();
     expect(screen.getByPlaceholderText('Enter your response...')).toHaveValue('Keep this response');
   });
+
+  it('transitions explicit properties on rows and the progress bar, never transition-all', () => {
+    const { container } = render(
+      <>
+        <YesNoHabit habit={makeHabit('yes_no')} completion={null} dateKey="2026-08-05" flat />
+        <CountHabit habit={makeHabit('count')} completion={null} dateKey="2026-08-05" flat />
+        <InputHabit habit={makeHabit('input')} completion={null} dateKey="2026-08-05" userId="user-1" flat />
+      </>
+    );
+    expect(container.querySelector('.transition-all')).toBeNull();
+    expect(screen.getByTestId('habit-yesno-habit-yes_no')).toHaveClass('habit-row');
+    expect(screen.getByTestId('habit-count-habit-count')).toHaveClass('habit-row');
+    expect(screen.getByTestId('habit-input-habit-input')).toHaveClass('habit-row');
+    expect(screen.getByTestId('habit-count-habit-count').querySelector('.habit-progress__fill')).not.toBeNull();
+  });
 });
+

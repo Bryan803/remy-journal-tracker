@@ -94,7 +94,7 @@ describe('Home carried rows', () => {
     vi.mocked(recordCompletion).mockReturnValue(request.promise);
     home();
     fireEvent.click(within(carriedRows()[0]).getByRole('button', { name: 'Mark as complete' }));
-    expect(recordCompletion).toHaveBeenCalledWith({ habitId: 'mon', dateKey: MISSED, completed: true, late: true });
+    expect(recordCompletion).toHaveBeenCalledWith({ habitId: 'mon', dateKey: MISSED, completed: true, late: true, deferViewRefresh: true });
     expect(screen.getByText('1 of 1 habits complete')).toBeInTheDocument();
     await act(async () => request.resolve({ data: entry({ completed_at: '2026-11-25T08:00:00Z' }), error: null }));
     expect(carriedRows()).toHaveLength(2);
@@ -105,7 +105,7 @@ describe('Home carried rows', () => {
 
     vi.mocked(recordCompletion).mockResolvedValueOnce({ data: entry({ completed: false, completed_late: false }), error: null });
     await act(async () => { fireEvent.click(within(carriedRows()[0]).getByRole('button', { name: 'Mark as incomplete' })); });
-    expect(recordCompletion).toHaveBeenLastCalledWith({ habitId: 'mon', dateKey: MISSED, completed: false, late: true });
+    expect(recordCompletion).toHaveBeenLastCalledWith({ habitId: 'mon', dateKey: MISSED, completed: false, late: true, deferViewRefresh: true });
     expect(carriedRows()).toHaveLength(2);
     expect(carriedRows()[0]).toHaveTextContent('Late 2d');
     expect(screen.getByText('0 of 1 habits complete')).toBeInTheDocument();

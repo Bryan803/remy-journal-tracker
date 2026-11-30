@@ -179,7 +179,7 @@ export function TimedHabit({
   return (
     <div
       data-testid={`habit-timed-${habit.id}`}
-      className={`transition-all ${
+      className={`habit-row ${
         flat
           ? `rounded-2xl border p-3 ${isCompleted ? 'border-[var(--done-border)] bg-[var(--done-soft)]' : 'border-[var(--border)]'}`
           : `rounded-2xl border p-4 ${
@@ -256,7 +256,7 @@ export function TimedHabit({
 
       <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--secondary)]">
         <div
-          className={`h-full bg-[var(--primary)] transition-all duration-300 ${
+          className={`habit-progress__fill h-full bg-[var(--primary)] ${
             timerState === 'running' ? 'animate-pulse' : ''
           }`}
           style={{ width: `${percentage}%` }}

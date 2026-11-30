@@ -104,7 +104,7 @@ export function InputHabit({
   return (
     <div
       data-testid={`habit-input-${habit.id}`}
-      className={`transition-all ${
+      className={`habit-row ${
         flat
           ? `rounded-2xl border p-3 ${isCompleted ? 'border-[var(--done-border)] bg-[var(--done-soft)]' : 'border-[var(--border)]'}`
           : `rounded-2xl border p-4 ${
@@ -127,7 +127,7 @@ export function InputHabit({
             {habit.name}
           </span>
           {isCompleted && (
-            <CheckCircleIcon className="h-5 w-5 shrink-0 text-[var(--success)]" />
+            <CheckCircleIcon className="habit-done-pop h-5 w-5 shrink-0 text-[var(--success)]" />
           )}
         </div>
         <button

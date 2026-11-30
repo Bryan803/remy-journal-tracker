@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { loadCalendarRange } from '@/actions/calendar';
-import { calculateDailyProgress } from '@/lib/daily-progress';
+import { calculateDailyProgressFromIndex, createDailyProgressIndex, withDailyProgressDayTasks, type DailyProgress } from '@/lib/daily-progress';
 import { addCalendarDays, formatCalendarDateKey } from '@/lib/calendar-date';
 import { getCalendarStatusLabel, getCalendarTone, type CalendarDayStatus } from '@/lib/calendar-tone';
 import { getCalendarDays, getCalendarVisibleRange, parseCalendarUrlState, stepCalendarDate, type CalendarView } from '@/lib/calendar-view';
@@ -28,6 +28,30 @@ interface HabitCalendarProps {
   completionUpdates: HabitCompletion[];
   refreshKey?: number;
   onDateSelect?: (dateKey: string, range: CalendarRangeData) => void;
+}
+
+const EMPTY_SIGNALS: CalendarDaySignals = { assignedTasks: [], carryoverTasks: [], carryoverCount: 0, hasJournal: false, hasReminder: false };
+
+interface CalendarDayView {
+  progress: DailyProgress;
+  tone: ReturnType<typeof getCalendarTone>;
+  style: CSSProperties;
+  indicators: string[];
+}
+
+function indicatorLabels(signals: CalendarDaySignals): string[] {
+  return [
+    signals.assignedTasks.length ? `${signals.assignedTasks.length} assigned task${signals.assignedTasks.length === 1 ? '' : 's'}` : null,
+    signals.carryoverCount ? `${signals.carryoverCount} carryover task${signals.carryoverCount === 1 ? '' : 's'}` : null,
+    signals.hasJournal ? 'Journal entry' : null,
+    signals.hasReminder ? 'Reminder' : null,
+  ].filter(Boolean) as string[];
+}
+
+function toneStyle(tone: number | null): CSSProperties {
+  if (tone === null) return {};
+  const green = Math.round(tone * 1000) / 10;
+  return { background: `color-mix(in oklch, var(--calendar-progress-start) ${100 - green}%, var(--calendar-progress-end) ${green}%)` };
 }
 
 function containsRange(container: CalendarRangeData, start: string, end: string) {
@@ -152,31 +176,30 @@ export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, r
     return dates;
   }, [completions, rangeData.habits]);
   const showLateLegend = [...doneLateDates].some((dateKey) => dateKey >= visibleRange.startDateKey && dateKey <= visibleRange.endDateKey);
-  const progressFor = (dateKey: string) => calculateDailyProgress({
-    dateKey,
-    timeZone: rangeData.timeZone,
-    habits: rangeData.habits,
-    completions,
-    dayTasks: rangeData.signalsByDate[dateKey]?.assignedTasks ?? [],
-    breakDays,
-  });
-  // Break days (future ones too) read "On break" whatever their progress.
-  const toneFor = (dateKey: string) => getCalendarTone(progressFor(dateKey).completionPercentage, {
-    isFuture: dateKey > todayKey,
-    isToday: dateKey === todayKey,
-    isBreak: breakDays.has(dateKey),
-    failureThreshold: rangeData.failureThreshold,
-  });
-  const signalsFor = (dateKey: string): CalendarDaySignals => rangeData.signalsByDate[dateKey] ?? { assignedTasks: [], carryoverTasks: [], carryoverCount: 0, hasJournal: false, hasReminder: false };
-  const indicatorLabelsFor = (dateKey: string) => {
-    const signals = signalsFor(dateKey);
-    return [
-      signals.assignedTasks.length ? `${signals.assignedTasks.length} assigned task${signals.assignedTasks.length === 1 ? '' : 's'}` : null,
-      signals.carryoverCount ? `${signals.carryoverCount} carryover task${signals.carryoverCount === 1 ? '' : 's'}` : null,
-      signals.hasJournal ? 'Journal entry' : null,
-      signals.hasReminder ? 'Reminder' : null,
-    ].filter(Boolean) as string[];
-  };
+  // Completion lookups are indexed once per data change; each day then only adds its own assigned tasks.
+  const progressIndex = useMemo(
+    () => createDailyProgressIndex({ habits: rangeData.habits, completions, timeZone: rangeData.timeZone, breakDays }),
+    [breakDays, completions, rangeData.habits, rangeData.timeZone],
+  );
+  const computeDay = useCallback((dateKey: string): CalendarDayView => {
+    const signals = rangeData.signalsByDate[dateKey] ?? EMPTY_SIGNALS;
+    const progress = calculateDailyProgressFromIndex({ dateKey, index: withDailyProgressDayTasks(progressIndex, signals.assignedTasks) });
+    // Break days (future ones too) read "On break" whatever their progress.
+    const tone = getCalendarTone(progress.completionPercentage, {
+      isFuture: dateKey > todayKey,
+      isToday: dateKey === todayKey,
+      isBreak: breakDays.has(dateKey),
+      failureThreshold: rangeData.failureThreshold,
+    });
+    return { progress, tone, style: toneStyle(tone.tone), indicators: indicatorLabels(signals) };
+  }, [breakDays, progressIndex, rangeData.failureThreshold, rangeData.signalsByDate, todayKey]);
+  // Every visible day is computed once per input change and shared by all views.
+  const dayViews = useMemo(() => {
+    const views = new Map<string, CalendarDayView>();
+    for (let dateKey = visibleRange.startDateKey; dateKey <= visibleRange.endDateKey; dateKey = addCalendarDays(dateKey, 1)) views.set(dateKey, computeDay(dateKey));
+    return views;
+  }, [computeDay, visibleRange.endDateKey, visibleRange.startDateKey]);
+  const dayFor = (dateKey: string) => dayViews.get(dateKey) ?? computeDay(dateKey);
   const weeklyLabelFor = (dateKey: string) => {
     const quotas = rangeData.habits.flatMap((habit) => {
       const quota = getWeeklyQuotaProgress(habit, completions, dateKey, rangeData.timeZone, breakDays);
@@ -187,12 +210,9 @@ export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, r
     if (!progress.length) return 'Weekly on break';
     return `Weekly ${progress.reduce((sum, item) => sum + item.completed, 0)}/${progress.reduce((sum, item) => sum + item.target, 0)}`;
   };
-  const toneStyle = (dateKey: string): CSSProperties => {
-    const tone = toneFor(dateKey).tone;
-    if (tone === null) return {};
-    const green = Math.round(tone * 1000) / 10;
-    return { background: `color-mix(in oklch, var(--calendar-progress-start) ${100 - green}%, var(--calendar-progress-end) ${green}%)` };
-  };
+  const changeStateRef = useRef(changeState);
+  useEffect(() => { changeStateRef.current = changeState; });
+  const selectMonthDate = useCallback((dateKey: string) => changeStateRef.current(dateKey, 'month'), []);
   const navigationLabel = selectedDate === todayKey ? 'Today' : formatCalendarDateKey(selectedDate, { weekday: 'short', day: 'numeric', month: 'short' });
 
   return (
@@ -215,13 +235,13 @@ export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, r
           {failedRange === visibleRangeKey ? <div className="text-center"><p>Calendar data could not be updated.</p><button type="button" onClick={() => setReloadAttempt((value) => value + 1)} className="interaction-target mt-3 min-h-11 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 font-semibold">Try again</button></div> : 'Loading calendar…'}
         </div>
       ) : view === 'month' ? (
-        <MonthGrid start={visibleRange.startDateKey} end={visibleRange.endDateKey} selectedDate={selectedDate} todayKey={todayKey} onSelect={(dateKey) => changeState(dateKey, 'month')} progressFor={progressFor} toneFor={toneFor} toneStyle={toneStyle} indicatorLabelsFor={indicatorLabelsFor} threshold={rangeData.failureThreshold} doneLateDates={doneLateDates} />
+        <MonthGrid start={visibleRange.startDateKey} end={visibleRange.endDateKey} selectedDate={selectedDate} todayKey={todayKey} onSelect={selectMonthDate} dayViews={dayViews} threshold={rangeData.failureThreshold} doneLateDates={doneLateDates} />
       ) : view === 'week' ? (
         <div className="grid gap-2">
-          {days.map((dateKey) => <CalendarSummary key={dateKey} dateKey={dateKey} selectedDate={selectedDate} todayKey={todayKey} progress={progressFor(dateKey)} tone={toneFor(dateKey)} style={toneStyle(dateKey)} indicators={indicatorLabelsFor(dateKey)} weeklyLabel={weeklyLabelFor(dateKey)} threshold={rangeData.failureThreshold} doneLate={doneLateDates.has(dateKey)} href={`/day/${dateKey}`} />)}
+          {days.map((dateKey) => <CalendarSummary key={dateKey} dateKey={dateKey} selectedDate={selectedDate} todayKey={todayKey} {...dayFor(dateKey)} weeklyLabel={weeklyLabelFor(dateKey)} threshold={rangeData.failureThreshold} doneLate={doneLateDates.has(dateKey)} href={`/day/${dateKey}`} />)}
         </div>
       ) : (
-        <CalendarSummary dateKey={selectedDate} selectedDate={selectedDate} todayKey={todayKey} progress={progressFor(selectedDate)} tone={toneFor(selectedDate)} style={toneStyle(selectedDate)} indicators={indicatorLabelsFor(selectedDate)} weeklyLabel={weeklyLabelFor(selectedDate)} threshold={rangeData.failureThreshold} doneLate={doneLateDates.has(selectedDate)} />
+        <CalendarSummary dateKey={selectedDate} selectedDate={selectedDate} todayKey={todayKey} {...dayFor(selectedDate)} weeklyLabel={weeklyLabelFor(selectedDate)} threshold={rangeData.failureThreshold} doneLate={doneLateDates.has(selectedDate)} />
       )}
       <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-[var(--muted-foreground)]">
         <LegendSwatch className="calendar-legend__gradient" label={`${rangeData.failureThreshold}% through complete`} />
@@ -234,12 +254,9 @@ export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, r
   );
 }
 
-function MonthGrid({ start, end, selectedDate, todayKey, onSelect, progressFor, toneFor, toneStyle, indicatorLabelsFor, threshold, doneLateDates }: {
+const MonthGrid = memo(function MonthGrid({ start, end, selectedDate, todayKey, onSelect, dayViews, threshold, doneLateDates }: {
   start: string; end: string; selectedDate: string; todayKey: string; onSelect: (dateKey: string) => void; doneLateDates: ReadonlySet<string>;
-  progressFor: (dateKey: string) => ReturnType<typeof calculateDailyProgress>;
-  toneFor: (dateKey: string) => ReturnType<typeof getCalendarTone>;
-  toneStyle: (dateKey: string) => CSSProperties;
-  indicatorLabelsFor: (dateKey: string) => string[]; threshold: number;
+  dayViews: ReadonlyMap<string, CalendarDayView>; threshold: number;
 }) {
   const dates: string[] = [];
   for (let date = start; date <= end; date = addCalendarDays(date, 1)) dates.push(date);
@@ -248,10 +265,10 @@ function MonthGrid({ start, end, selectedDate, todayKey, onSelect, progressFor, 
     <div className="calendar-month__weekdays" aria-hidden="true">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => <span key={day}>{day}</span>)}</div>
     <div className="calendar-month" role="grid" aria-label={formatCalendarDateKey(selectedDate, { month: 'long', year: 'numeric' })}>
       {dates.map((dateKey) => {
-        const progress = progressFor(dateKey); const tone = toneFor(dateKey); const indicators = indicatorLabelsFor(dateKey);
+        const { progress, tone, style, indicators } = dayViews.get(dateKey) as CalendarDayView;
         const doneLate = doneLateDates.has(dateKey);
         const label = `${formatCalendarDateKey(dateKey, { weekday: 'long', day: 'numeric', month: 'long' })}. ${getCalendarStatusLabel(tone.status, threshold)}${tone.status === 'break' ? '' : `. ${progress.completionPercentage === null ? 'No applicable items' : `${progress.completionRate}% complete`}`}${doneLate ? '. Done late' : ''}${indicators.length ? `. ${indicators.join(', ')}` : ''}`;
-        return <button key={dateKey} type="button" role="gridcell" aria-label={label} aria-selected={dateKey === selectedDate} aria-current={dateKey === todayKey ? 'date' : undefined} onClick={() => onSelect(dateKey)} style={toneStyle(dateKey)} className={`calendar-month__day calendar-tone--${tone.status} ${doneLate ? 'calendar-month__day--late' : ''} ${dateKey.slice(0, 7) !== selectedMonth ? 'calendar-month__day--neighbor' : ''}`}>
+        return <button key={dateKey} type="button" role="gridcell" aria-label={label} aria-selected={dateKey === selectedDate} aria-current={dateKey === todayKey ? 'date' : undefined} onClick={() => onSelect(dateKey)} style={style} className={`calendar-month__day calendar-tone--${tone.status} ${doneLate ? 'calendar-month__day--late' : ''} ${dateKey.slice(0, 7) !== selectedMonth ? 'calendar-month__day--neighbor' : ''}`}>
           {doneLate && <span className="calendar-late-mark" title="Done late" aria-hidden="true" />}
           <span className="calendar-month__number">{Number(dateKey.slice(8))}</span>
           <span className="calendar-month__percent">{progress.completionPercentage === null ? '—' : `${progress.completionRate}%`}</span>
@@ -260,10 +277,10 @@ function MonthGrid({ start, end, selectedDate, todayKey, onSelect, progressFor, 
       })}
     </div>
   </div>;
-}
+});
 
 function CalendarSummary({ dateKey, selectedDate, todayKey, progress, tone, style, indicators, weeklyLabel, threshold, doneLate = false, href }: {
-  dateKey: string; selectedDate: string; todayKey: string; progress: ReturnType<typeof calculateDailyProgress>; tone: ReturnType<typeof getCalendarTone>; style: CSSProperties; indicators: string[]; weeklyLabel: string | null; threshold: number; doneLate?: boolean; href?: string;
+  dateKey: string; selectedDate: string; todayKey: string; progress: DailyProgress; tone: ReturnType<typeof getCalendarTone>; style: CSSProperties; indicators: string[]; weeklyLabel: string | null; threshold: number; doneLate?: boolean; href?: string;
 }) {
   const className = `calendar-summary calendar-tone--${tone.status} ${doneLate ? 'calendar-summary--late' : ''} ${dateKey === selectedDate ? 'calendar-summary--selected' : ''}`;
   const content = <>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState, useTransition } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { HOME_REMINDER_LIMIT } from '@/lib/notes/home';
 import { format } from 'date-fns';
@@ -68,24 +68,29 @@ export function HomeDashboard({
   activeBreak = null,
   breakDays,
 }: HomeDashboardProps) {
-  const { store: completionStore, completions } = useHabitCompletionStore(initialCompletions);
+  // Habit ticks are shown from this store; their saves skip revalidation so Home is not re-rendered by each one.
+  const { store: completionStore, completions } = useHabitCompletionStore(initialCompletions, undefined, { deferViewRefresh: true });
   const [homeDayTasks, setHomeDayTasks] = useState(dayTasks);
   const [activeDate, setActiveDate] = useState(dateKey);
   const [homeRange, setHomeRange] = useState(initialCalendarRange);
   const [carryoverTasks, setCarryoverTasks] = useState(initialCalendarRange.signalsByDate[dateKey]?.carryoverTasks ?? []);
   const [calendarRefreshKey, setCalendarRefreshKey] = useState(0);
   // Server actions revalidate Home and deliver fresh props (e.g. ticking a later-day list task from the Tasks card
-  // moves its day task onto today). Adopt them when their identity changes, for the day they describe; a rerender
-  // with the same props keeps local edits. DayTaskList follows its `initialTasks` the same way.
-  const [seenDayTasks, setSeenDayTasks] = useState(dayTasks);
-  const [seenRange, setSeenRange] = useState(initialCalendarRange);
-  if (dayTasks !== seenDayTasks || initialCalendarRange !== seenRange) {
+  // moves its day task onto today). Adopt them when their content changes, for the day they describe; props rebuilt
+  // with the same content (any other refresh of Home) keep local edits. DayTaskList follows its `initialTasks` by
+  // identity, so it only resyncs when these lists are replaced here.
+  const serverCarryover = initialCalendarRange.signalsByDate[dateKey]?.carryoverTasks;
+  const dayTasksContent = useMemo(() => JSON.stringify(dayTasks), [dayTasks]);
+  const carryoverContent = useMemo(() => JSON.stringify(serverCarryover ?? []), [serverCarryover]);
+  const [seenDayTasks, setSeenDayTasks] = useState(dayTasksContent);
+  const [seenCarryover, setSeenCarryover] = useState(carryoverContent);
+  if (dayTasksContent !== seenDayTasks || carryoverContent !== seenCarryover) {
     if (activeDate === dateKey) {
-      if (dayTasks !== seenDayTasks) setHomeDayTasks(dayTasks);
-      if (initialCalendarRange !== seenRange) setCarryoverTasks(initialCalendarRange.signalsByDate[dateKey]?.carryoverTasks ?? []);
+      if (dayTasksContent !== seenDayTasks) setHomeDayTasks(dayTasks);
+      if (carryoverContent !== seenCarryover) setCarryoverTasks(serverCarryover ?? []);
     }
-    setSeenDayTasks(dayTasks);
-    setSeenRange(initialCalendarRange);
+    setSeenDayTasks(dayTasksContent);
+    setSeenCarryover(carryoverContent);
   }
   const [currentBreak, setCurrentBreak] = useState<ActiveBreak | null>(activeBreak);
   const [lookbackBreakDays, setLookbackBreakDays] = useState<readonly string[]>(breakDays ?? []);
@@ -259,6 +264,13 @@ export function HomeDashboard({
     <Card padding="lg"><DayTaskList key={`carryover:${activeDate}`} initialTasks={carryoverTasks} date={activeDate} todayKey={todayKey} heading="From earlier days" showAdd={false} showAssignment lateAsOf={activeDate} breakDays={homeBreakDays} onTasksChange={(tasks) => { setCarryoverTasks(tasks); setCalendarRefreshKey((value) => value + 1); }} /></Card>
   ) : null;
 
+  // A selected day with no tasks of its own leads with earlier days and the calendar; its empty Day tasks card follows.
+  // Keyed siblings are reordered in place, so the calendar (and the day's task list) keep their state when the order flips.
+  const dayColumn = (homeDayTasks.length === 0
+    ? [['carryover', carryoverCard], ['calendar', calendarCard], ['one-day', oneDayCard]] as const
+    : [['one-day', oneDayCard], ['carryover', carryoverCard], ['calendar', calendarCard]] as const
+  ).map(([key, card]) => card && <Fragment key={key}>{card}</Fragment>);
+
   const slimEmptyRight = !reminderCards && dueCount === 0 ? (
     <Card padding="lg"><p className="text-sm text-[var(--muted-foreground)]">Nothing coming up. Enjoy the quiet, or add a task below.</p></Card>
   ) : null;
@@ -292,17 +304,15 @@ export function HomeDashboard({
 
       {currentBreak && <div className="mt-6"><HomeBreakCard activeBreak={currentBreak} todayKey={todayKey} onEnded={handleBreakEnded} /></div>}
 
-      {/* Below xl: stacked hero → reminders → habits → one-day → carryover → calendar → tasks. */}
+      {/* Below xl: stacked hero → reminders → habits → day column → tasks. */}
       <div className="mt-6 space-y-6 xl:hidden">
         {reminderCards}
         {habitsCard}
-        {oneDayCard}
-        {carryoverCard}
-        {calendarCard}
+        {dayColumn}
         {tasksCard}
       </div>
 
-      {/* xl: two columns — left (wider) reminders/habits/tasks, right one-day/carryover/calendar. */}
+      {/* xl: two columns — left (wider) reminders/habits/tasks, right the day column. */}
       <div className="mt-6 hidden gap-6 xl:grid xl:grid-cols-[minmax(0,1.6fr)_minmax(22rem,1fr)]">
         <div className="space-y-6">
           {reminderCards}
@@ -310,9 +320,7 @@ export function HomeDashboard({
           {tasksCard}
         </div>
         <div className="space-y-6">
-          {oneDayCard}
-          {carryoverCard}
-          {calendarCard}
+          {dayColumn}
           {slimEmptyRight}
         </div>
       </div>

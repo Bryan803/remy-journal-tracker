@@ -33,7 +33,7 @@ export function CountHabit({ habit, completion: suppliedCompletion, dateKey, onU
   return (
     <div
       data-testid={`habit-count-${habit.id}`}
-      className={`transition-all ${
+      className={`habit-row ${
         flat
           ? `rounded-2xl border p-3 ${isCompleted ? 'border-[var(--done-border)] bg-[var(--done-soft)]' : 'border-[var(--border)]'}`
           : `rounded-2xl border p-4 ${isCompleted ? 'border-[var(--done-border)] bg-[var(--done-soft)]' : 'border-[var(--border)] bg-[var(--card)]'}`
@@ -68,7 +68,7 @@ export function CountHabit({ habit, completion: suppliedCompletion, dateKey, onU
       )}
 
       <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--secondary)]">
-        <div className="h-full bg-[var(--primary)] transition-all duration-300" style={{ width: `${percentage}%` }} />
+        <div className="habit-progress__fill h-full bg-[var(--primary)]" style={{ width: `${percentage}%` }} />
       </div>
 
       <div className="mt-3"><HabitEntryNote habitId={habit.id} habitName={habit.name} dateKey={dateKey} completion={completion} onUpdate={updateNote} /></div>
