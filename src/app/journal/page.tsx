@@ -1,14 +1,15 @@
-import { redirect } from 'next/navigation';
+import { getCurrentUserClaims } from '@/lib/auth/current';
 import { createClient } from '@/lib/supabase/server';
+import { withServerTimingPage } from '@/lib/server-timing';
+import { redirect } from 'next/navigation';
 import { JournalList, TodayJournalLink } from '@/components/journal';
 import { buttonClass } from '@/components/ui';
 import type { JournalListItem } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
-export default async function JournalPage() {
-  const supabase = await createClient();
-  const { data: claimsData } = await supabase.auth.getClaims();
+async function JournalPage() {
+  const [supabase, { data: claimsData }] = await Promise.all([createClient(), getCurrentUserClaims()]);
   const userId = claimsData?.claims.sub;
 
   if (!userId) {
@@ -61,3 +62,5 @@ function PlusIcon({ className }: { className?: string }) {
     </svg>
   );
 }
+
+export default withServerTimingPage('page:/journal', JournalPage);

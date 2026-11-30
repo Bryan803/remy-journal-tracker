@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { getCompletionTimeInsights } from '@/lib/stats';
 import type { Habit, HabitCompletion } from '@/types/database';
 
-const habits: Habit[] = [{ id: 'wake', user_id: 'user', category_id: null, name: 'Wake up', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, created_at: '', updated_at: '' }];
-const completion = (time: string): HabitCompletion => ({ id: time, habit_id: 'wake', completed_date: '2026-08-02', completed: true, value: null, input_text: null, input_image_url: null, created_at: time, submitted_at: time, completed_at: time });
+const habits: Habit[] = [{ id: 'wake', user_id: 'user', category_id: null, name: 'Wake up', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, carry_over: false, created_at: '', updated_at: '' }];
+const completion = (time: string): HabitCompletion => ({ id: time, habit_id: 'wake', completed_date: '2026-08-02', completed: true, value: null, input_text: null, input_image_url: null, completed_late: false, created_at: time, submitted_at: time, completed_at: time });
 const localTime = (hours: number, minutes: number) => new Date(2026, 7, 2, hours, minutes).toISOString();
 
 describe('completion time insights', () => {

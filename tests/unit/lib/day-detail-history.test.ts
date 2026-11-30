@@ -1,0 +1,46 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ history: vi.fn(), breaks: vi.fn(), profile: vi.fn(), tables: {} as Record<string, unknown> }));
+// A chainable query stand-in: every builder call returns itself; awaiting it yields the table's rows.
+const query = (table: string): unknown => {
+  const builder: Record<string | symbol, unknown> = new Proxy({}, {
+    get: (_, prop) => prop === 'then'
+      ? (resolve: (value: unknown) => void) => resolve({ data: mocks.tables[table] ?? [], error: null })
+      : () => builder,
+  });
+  return builder;
+};
+const client = { auth: { getClaims: async () => ({ data: { claims: { sub: 'owner' } } }) }, from: query };
+vi.mock('next/navigation', () => ({ redirect: vi.fn() }));
+vi.mock('@/lib/supabase/server', () => ({ createClient: async () => client }));
+vi.mock('@/lib/privacy', () => ({ isPrivacyUnlocked: async () => false }));
+vi.mock('@/lib/auth/current', () => ({ getCurrentProfile: mocks.profile }));
+vi.mock('@/lib/habits/lateness-history', () => ({ loadHabitLatenessHistory: mocks.history }));
+vi.mock('@/lib/breaks/server', () => ({ breakLookbackStart: () => '2025-10-26', loadUserBreaks: mocks.breaks }));
+
+import { loadDayDetail } from '@/lib/day-detail';
+
+const entry = (habit_id: string) => ({ id: habit_id, habit_id, completed_date: '2026-11-29', completed: true, value: null, input_text: null, input_image_url: null, completed_late: false, created_at: '' });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-30T03:00:00.000Z'));
+  mocks.profile.mockResolvedValue({ data: { timezone: 'UTC' } });
+  mocks.breaks.mockResolvedValue({ breaks: [], days: new Set() });
+  mocks.tables = { habits: [{ id: 'run', user_id: 'owner', name: 'Run', schedule_type: 'daily', schedule_config: {}, created_at: '2026-11-01T00:00:00Z', categories: null }], journal_entries: null };
+});
+
+describe('loadDayDetail lateness history', () => {
+  it('reads the history as of today and keeps only the listed habits', async () => {
+    mocks.history.mockResolvedValue([entry('run'), entry('private-habit')]);
+    const detail = await loadDayDetail('2026-11-25');
+    expect(mocks.history).toHaveBeenCalledWith(client, 'owner', '2026-11-30');
+    expect(detail.lateHistory?.map((row) => row.habit_id)).toEqual(['run']);
+  });
+
+  it('passes a failed read through as undefined', async () => {
+    mocks.history.mockResolvedValue(undefined);
+    expect((await loadDayDetail('2026-11-30')).lateHistory).toBeUndefined();
+  });
+});

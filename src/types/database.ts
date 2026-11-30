@@ -78,6 +78,8 @@ export interface Habit {
   increment_step?: number | null;
   /** When true, count/times_per_week habits keep counting past target instead of capping. */
   allow_over_target?: boolean;
+  /** When true, a missed specific_days/every_x_days occurrence stays open until the next scheduled day. */
+  carry_over: boolean;
   target_time?: string | null;
   tracker_positive_label?: string;
   tracker_negative_label?: string;
@@ -104,6 +106,8 @@ export interface HabitCompletion {
   completed_time?: string | null;
   tracker_response?: boolean | null;
   note?: string | null;
+  /** True when recorded after completed_date through a carry-over row. */
+  completed_late: boolean;
 }
 
 export interface DayTask {
@@ -336,8 +340,9 @@ export interface Database {
       };
       habits: {
         Row: Habit;
-        Insert: Omit<Habit, 'id' | 'created_at' | 'updated_at'> & {
+        Insert: Omit<Habit, 'id' | 'created_at' | 'updated_at' | 'carry_over'> & {
           id?: string;
+          carry_over?: boolean;
           created_at?: string;
           updated_at?: string;
         };
@@ -345,8 +350,9 @@ export interface Database {
       };
       habit_completions: {
         Row: HabitCompletion;
-        Insert: Omit<HabitCompletion, 'id' | 'created_at'> & {
+        Insert: Omit<HabitCompletion, 'id' | 'created_at' | 'completed_late'> & {
           id?: string;
+          completed_late?: boolean;
           created_at?: string;
         };
         Update: Partial<Omit<HabitCompletion, 'id' | 'habit_id' | 'created_at'>>;

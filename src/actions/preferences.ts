@@ -66,6 +66,7 @@ export async function updateCalendarFailureThreshold(threshold: number) {
   if (!error) {
     revalidatePath('/');
     revalidatePath('/settings');
+    revalidatePath('/stats');
   }
 
   return {

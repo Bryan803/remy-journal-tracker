@@ -1,6 +1,6 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidateViews } from '@/lib/revalidate-views';
 import { createClient } from '@/lib/supabase/server';
 import { assertDateKey, assertResultDateEditable } from '@/lib/calendar-date';
 import { applyDayTaskStateAsOf } from '@/lib/day-tasks/state';
@@ -45,9 +45,9 @@ function editableTaskDate(supabase: Awaited<ReturnType<typeof createClient>>, us
   return requireEditableTaskDate(supabase, userId, dateKey).catch((error: Error) => error);
 }
 
-/** Day tasks show on Home and the planner and can be linked to list tasks, so every change refreshes all three. */
+/** Day tasks show on Home, the planner, day pages and stats and can be linked to list tasks, so every change refreshes them all. */
 function revalidateDayTaskViews() {
-  for (const path of ['/', '/planner', '/tasks']) revalidatePath(path);
+  revalidateViews('tasks');
 }
 
 function refreshDayTasks<T extends { error: unknown }>(result: T): T {

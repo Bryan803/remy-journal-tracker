@@ -114,7 +114,7 @@ describe('breaks actions', () => {
     expect(result.error).toBeNull();
     expect(writes()[0]).toMatchObject({ table: 'user_breaks', op: 'insert', payload: { user_id: 'user-1', start_date: '2026-11-10', end_date: '2026-11-12', label: 'Trip' } });
     const paths = vi.mocked(revalidatePath).mock.calls.map((c) => c[0]);
-    expect(paths).toEqual(expect.arrayContaining(['/', '/settings/breaks', '/stats', '/day/[date]']));
+    expect(paths).toEqual(expect.arrayContaining(['/', '/habits', '/settings/breaks', '/stats', '/day/[date]']));
   });
 
   it('update ignores itself when checking overlap and scopes by owner', async () => {
@@ -193,7 +193,7 @@ describe('breaks actions', () => {
       expect(result).toEqual({ data: { changed: true, summary: 'Break now Nov 17' }, error: null });
       expect(writes()).toHaveLength(1);
       expect(writes()[0]).toMatchObject({ op: 'insert', payload: { user_id: 'user-1', start_date: '2026-11-17', end_date: '2026-11-17', label: null } });
-      expect(paths()).toEqual(expect.arrayContaining(['/', '/settings/breaks', '/stats', '/planner', '/day/[date]', '/day/2026-11-17']));
+      expect(paths()).toEqual(expect.arrayContaining(['/', '/habits', '/settings/breaks', '/stats', '/planner', '/day/[date]', '/day/2026-11-17']));
     });
 
     it('extends the previous break with an owner-scoped update', async () => {

@@ -1,6 +1,7 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
+import { revalidateViews } from '@/lib/revalidate-views';
 import {
   validateNoteContent,
   validateNoteInput,
@@ -83,6 +84,7 @@ export async function saveNote(input: NoteInput, id?: string) {
         .select()
         .single();
 
+  if (!result.error) revalidateViews('notes');
   return { data: result.data as Note | null, error: result.error };
 }
 
@@ -101,6 +103,7 @@ export async function updateNoteContent(id: string, input: NoteContentInput) {
     .select()
     .single();
 
+  if (!result.error) revalidateViews('notes');
   return { data: result.data as Note | null, error: result.error };
 }
 
@@ -113,6 +116,7 @@ export async function setNoteStatus(id: string, status: 'active' | 'completed') 
     .eq('id', id)
     .eq('user_id', user.id);
 
+  if (!result.error) revalidateViews('notes');
   return { error: result.error };
 }
 
@@ -125,6 +129,7 @@ export async function setNotePinned(id: string, pinned: boolean) {
     .eq('id', id)
     .eq('user_id', user.id);
 
+  if (!result.error) revalidateViews('notes');
   return { error: result.error };
 }
 
@@ -138,5 +143,6 @@ export async function deleteNote(id: string) {
     .eq('id', id)
     .eq('user_id', user.id);
 
+  if (!result.error) revalidateViews('notes');
   return { error: result.error };
 }

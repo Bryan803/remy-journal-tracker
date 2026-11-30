@@ -6,7 +6,8 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { deleteHabits } from '@/actions/habits';
-import { Button, Modal, ModalFooter } from '@/components/ui';
+import { Button, Modal, ModalFooter, StreakChip } from '@/components/ui';
+import type { OnTimeStreak } from '@/lib/stats/calculations';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
 import type { Category, Habit, HabitCompletion } from '@/types/database';
 
@@ -40,7 +41,7 @@ function scheduleLabel(habit: Habit): string {
   }
 }
 
-export function HabitList({ habits, completions, page = 1, hasNextPage = false, categoryKey = 'all', categoryChips = [], uncategorizedCount = 0 }: { habits: HabitWithCategory[]; completions: HabitCompletion[]; page?: number; hasNextPage?: boolean; categoryKey?: string; categoryChips?: CategoryChip[]; uncategorizedCount?: number }) {
+export function HabitList({ habits, completions, page = 1, hasNextPage = false, categoryKey = 'all', categoryChips = [], uncategorizedCount = 0, streaks = {} }: { habits: HabitWithCategory[]; completions: HabitCompletion[]; page?: number; hasNextPage?: boolean; categoryKey?: string; categoryChips?: CategoryChip[]; uncategorizedCount?: number; /** Current on-time streaks (2 or more) by habit id, as of today. */ streaks?: Record<string, OnTimeStreak> }) {
   const router = useRouter();
   const [filter, setFilter] = useState<DisplayFilter>('all');
   const [sort, setSort] = useState<SortMode>('name');
@@ -162,9 +163,9 @@ export function HabitList({ habits, completions, page = 1, hasNextPage = false, 
     const complete = isComplete(habit);
     if (selecting) {
       const picked = selected.includes(habit.id);
-      return <button key={habit.id} onClick={() => toggle(habit.id)} aria-pressed={picked} className={`interaction-target flex ${viewMode === 'grid' ? 'min-h-24 rounded-2xl border p-4' : 'min-h-16 w-full border-b border-[var(--border)] px-4 py-3 last:border-b-0'} w-full items-center gap-3 text-left ${picked ? 'border-[var(--done-border)] bg-[var(--done-soft)]' : viewMode === 'grid' ? 'border-[var(--border)] bg-[var(--card)]' : ''}`}><span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border ${picked ? 'border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]' : 'border-[var(--border)]'}`}>{picked && '✓'}</span><HabitSummary habit={habit} complete={complete} /></button>;
+      return <button key={habit.id} onClick={() => toggle(habit.id)} aria-pressed={picked} className={`interaction-target flex ${viewMode === 'grid' ? 'min-h-24 rounded-2xl border p-4' : 'min-h-16 w-full border-b border-[var(--border)] px-4 py-3 last:border-b-0'} w-full items-center gap-3 text-left ${picked ? 'border-[var(--done-border)] bg-[var(--done-soft)]' : viewMode === 'grid' ? 'border-[var(--border)] bg-[var(--card)]' : ''}`}><span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border ${picked ? 'border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]' : 'border-[var(--border)]'}`}>{picked && '✓'}</span><HabitSummary habit={habit} complete={complete} streak={streaks[habit.id]} /></button>;
     }
-    return <Link key={habit.id} href={`/habits/${habit.id}`} className={`interaction-target ${viewMode === 'grid' ? 'block min-h-24 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4' : 'flex min-h-16 items-center border-b border-[var(--border)] px-4 py-3 last:border-b-0 hover:bg-[var(--secondary)]/40'}`}><HabitSummary habit={habit} complete={complete} withChevron={viewMode === 'list'} /></Link>;
+    return <Link key={habit.id} href={`/habits/${habit.id}`} className={`interaction-target ${viewMode === 'grid' ? 'block min-h-24 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4' : 'flex min-h-16 items-center border-b border-[var(--border)] px-4 py-3 last:border-b-0 hover:bg-[var(--secondary)]/40'}`}><HabitSummary habit={habit} complete={complete} streak={streaks[habit.id]} withChevron={viewMode === 'list'} /></Link>;
   }
 }
 
@@ -173,12 +174,15 @@ function habitPageHref(categoryKey: string, page: number): string {
   return page === 1 ? `/habits?category=${category}` : `/habits?category=${category}&page=${page}`;
 }
 
-function HabitSummary({ habit, complete, withChevron = false }: { habit: HabitWithCategory; complete: boolean; withChevron?: boolean }) {
+function HabitSummary({ habit, complete, streak, withChevron = false }: { habit: HabitWithCategory; complete: boolean; streak?: OnTimeStreak; withChevron?: boolean }) {
   return <div className="flex min-w-0 flex-1 items-center gap-3">
     {habit.categories && <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: habit.categories.color }} aria-hidden="true" />}
     <div className="min-w-0 flex-1">
       <div className="truncate font-semibold text-[var(--card-foreground)]">{habit.name}</div>
-      <div className="mt-0.5 truncate text-sm text-[var(--muted-foreground)]">{scheduleLabel(habit)}</div>
+      <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="truncate text-sm text-[var(--muted-foreground)]">{scheduleLabel(habit)}</span>
+        {streak && <StreakChip count={streak.count} unit={streak.unit} capped={streak.capped} className="shrink-0" />}
+      </div>
     </div>
     <span className={`shrink-0 whitespace-nowrap text-sm font-semibold ${complete ? 'inline-flex items-center gap-1.5 text-[var(--done)]' : 'text-[var(--muted-foreground)]'}`}>
       {complete && <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg>}

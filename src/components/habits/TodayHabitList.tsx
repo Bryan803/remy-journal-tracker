@@ -1,18 +1,23 @@
 'use client';
 
-import { useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Habit, HabitCompletion, Category } from '@/types/database';
-import { getHabitsDueOnDate, getWeeklyQuotaProgress, isHabitAvailableOnDate } from '@/lib/habits/scheduling';
+import { getHabitsDueOnDate, getWeeklyQuotaProgress, isHabitAvailableOnDate, isWeeklyQuotaHiddenOn } from '@/lib/habits/scheduling';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
-import { habitDaysLate } from '@/lib/habits/lateness';
-import { dateKeyFromTimestamp } from '@/lib/calendar-date';
-import { LateBadge } from '@/components/ui';
+import { habitDaysLate, habitLatenessHistoryStart } from '@/lib/habits/lateness';
+import { mergeCompletionHistory, type CarriedRow } from '@/lib/habits/carried-rows';
+import { getCarryOverDateKey } from '@/lib/habits/carry-over';
+import { currentOnTimeStreak, type OnTimeStreak } from '@/lib/stats/calculations';
+import { breakAwareDaysLate } from '@/lib/breaks';
+import { calendarDaysBetween, dateKeyFromTimestamp, formatCalendarDateKey } from '@/lib/calendar-date';
+import { LateBadge, StreakChip } from '@/components/ui';
 import { YesNoHabit } from './YesNoHabit';
 import { TrackerHabit } from './TrackerHabit';
 import { CountHabit } from './CountHabit';
 import { TimedHabit } from './TimedHabit';
 import { TimeHabit } from './TimeHabit';
 import { InputHabit } from './InputHabit';
+import { createHabitCompletionStore, HabitCompletionContext, type HabitCompletionStore } from './useHabitCompletionStore';
 
 type HabitWithCategory = Habit & { categories?: Category | null };
 
@@ -25,6 +30,7 @@ interface TodayHabitListProps {
   userId: string;
   onUpdate?: (completion?: HabitCompletion) => void;
   heading?: string;
+  completionStore?: HabitCompletionStore;
   /**
    * Completions from habitLatenessHistoryStart(todayKey) through todayKey for these habits. When given and the
    * viewed date is today, late habits show a LateBadge; omit it where that history is not loaded.
@@ -35,53 +41,105 @@ interface TodayHabitListProps {
    * optional logging. Earlier break days never count toward late badges; all-break weeks read "On break".
    */
   breakDays?: readonly string[];
+  /**
+   * Home only: leave out weekly quota habits whose quota was already met by completions dated before `dateKey`
+   * (see isWeeklyQuotaHiddenOn). They drop out of the rows, the divider and the group counts.
+   */
+  hideMetWeeklyQuotas?: boolean;
+  /**
+   * Home only: carry-over habits with one extra row for their missed day M (see useCarriedHabitRows). Shown only
+   * when the viewed date is today and not a break day, and only for a row whose date is the habit's current M
+   * (getCarryOverDateKey), so a habit due today never gets one; they save for M through the late path.
+   */
+  carriedRows?: readonly CarriedRow[];
 }
+
+type HabitRow = { key: string; habit: HabitWithCategory; dateKey: string; carried: boolean };
 
 export const BREAK_PAUSED_LINE = 'Habits are paused while you’re away.';
 
-export function TodayHabitList({ habits, completions, dateKey, todayKey, timeZone, userId, onUpdate, heading = "Today's Habits", lateHistory, breakDays }: TodayHabitListProps) {
-  const [localCompletions, setLocalCompletions] = useState(completions);
+export function TodayHabitList({ habits, completions, dateKey, todayKey, timeZone, userId, onUpdate, heading = "Today's Habits", lateHistory, breakDays, completionStore, hideMetWeeklyQuotas = false, carriedRows }: TodayHabitListProps) {
+  const [ownedStore] = useState(() => completionStore ?? createHabitCompletionStore(completions, onUpdate));
+  const store = completionStore ?? ownedStore;
+  const localCompletions = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const breakSet = useMemo(() => new Set(breakDays ?? []), [breakDays]);
   const onBreak = breakSet.has(dateKey);
   const dueHabits = useMemo(() => getHabitsDueOnDate(habits, dateKey, timeZone) as HabitWithCategory[], [habits, dateKey, timeZone]);
-  const weeklyHabits = useMemo(() => habits.filter((habit) => habit.schedule_type === 'times_per_week' && isHabitAvailableOnDate(habit, dateKey, timeZone)) as HabitWithCategory[], [habits, dateKey, timeZone]);
-  const completionMap = useMemo(() => new Map(localCompletions.filter((item) => item.completed_date === dateKey).map((item) => [item.habit_id, item])), [localCompletions, dateKey]);
+  // Hiding reads only completions dated before the viewed date (from the optimistic store), so ticking on the viewed
+  // date never hides a row live.
+  const { weeklyHabits, hiddenWeeklyCount } = useMemo(() => {
+    const visible: HabitWithCategory[] = [];
+    let hidden = 0;
+    for (const habit of habits) {
+      if (habit.schedule_type !== 'times_per_week' || !isHabitAvailableOnDate(habit, dateKey, timeZone)) continue;
+      if (hideMetWeeklyQuotas && isWeeklyQuotaHiddenOn(habit, localCompletions, dateKey, timeZone, breakSet)) hidden++;
+      else visible.push(habit as HabitWithCategory);
+    }
+    return { weeklyHabits: visible, hiddenWeeklyCount: hidden };
+  }, [habits, dateKey, timeZone, hideMetWeeklyQuotas, localCompletions, breakSet]);
+  const completionByKey = useMemo(() => new Map(localCompletions.map((item) => [`${item.habit_id}:${item.completed_date}`, item])), [localCompletions]);
+  const completionFor = (habitId: string, rowDateKey: string = dateKey) => completionByKey.get(`${habitId}:${rowDateKey}`) ?? null;
   const planningOnly = Boolean(todayKey && dateKey > todayKey);
+  // Entries edited on this screen replace the loaded history for the same habit and date.
+  const history = useMemo(() => lateHistory ? mergeCompletionHistory(lateHistory, localCompletions) : null, [lateHistory, localCompletions]);
   const lateDaysByHabit = useMemo(() => {
     const result = new Map<string, number>();
-    if (!lateHistory || !todayKey || dateKey !== todayKey || onBreak) return result;
-    // Entries edited on this screen replace the loaded history for the same habit and date.
-    const localKeys = new Set(localCompletions.map((item) => `${item.habit_id}:${item.completed_date}`));
-    const merged = [...lateHistory.filter((item) => !localKeys.has(`${item.habit_id}:${item.completed_date}`)), ...localCompletions];
+    if (!history || !todayKey || dateKey !== todayKey || onBreak) return result;
     for (const habit of habits) {
-      const days = habitDaysLate(habit, merged, todayKey, timeZone, dateKeyFromTimestamp(habit.created_at, timeZone), breakSet);
+      const days = habitDaysLate(habit, history, todayKey, timeZone, dateKeyFromTimestamp(habit.created_at, timeZone), breakSet);
       if (days > 0) result.set(habit.id, days);
     }
     return result;
-  }, [lateHistory, localCompletions, habits, dateKey, todayKey, timeZone, onBreak, breakSet]);
-  const groups = useMemo(() => {
-    const map = new Map<string, { id: string; name: string; color: string; habits: HabitWithCategory[] }>();
+  }, [history, habits, dateKey, todayKey, timeZone, onBreak, breakSet]);
+  // On-time streaks as of the viewed date, from the same loaded history (capped at its start: "5+").
+  const streakByHabit = useMemo(() => {
+    const result = new Map<string, OnTimeStreak>();
+    if (!history || !todayKey || planningOnly) return result;
+    const windowStartKey = habitLatenessHistoryStart(todayKey);
+    if (dateKey < windowStartKey) return result;
     for (const habit of [...dueHabits, ...weeklyHabits]) {
-      const key = habit.category_id ?? 'uncategorized';
-      const group = map.get(key) ?? { id: key, name: habit.categories?.name ?? 'Uncategorized', color: habit.categories?.color ?? 'var(--muted-foreground)', habits: [] };
-      if (!group.habits.some((item) => item.id === habit.id)) group.habits.push(habit);
-      map.set(key, group);
+      const streak = currentOnTimeStreak(habit, history, dateKey, timeZone, breakSet, windowStartKey, todayKey);
+      if (streak.count >= 2) result.set(habit.id, streak);
     }
+    return result;
+  }, [history, todayKey, planningOnly, dateKey, dueHabits, weeklyHabits, timeZone, breakSet]);
+  const carried = useMemo(() => {
+    if (!carriedRows?.length || !todayKey || dateKey !== todayKey || onBreak) return [];
+    const byId = new Map(habits.map((habit) => [habit.id, habit]));
+    // Only the habit's current carry-over day M: a habit due today, or a stale M, never gets a second row.
+    return carriedRows.flatMap((row) => {
+      const habit = byId.get(row.habitId);
+      return habit && getCarryOverDateKey(habit, todayKey, timeZone, breakSet) === row.dateKey ? [{ habit, dateKey: row.dateKey }] : [];
+    });
+  }, [carriedRows, todayKey, dateKey, onBreak, habits, timeZone, breakSet]);
+  const groups = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; color: string; habits: HabitWithCategory[]; carried: { habit: HabitWithCategory; dateKey: string }[] }>();
+    const groupFor = (habit: HabitWithCategory) => {
+      const key = habit.category_id ?? 'uncategorized';
+      const group = map.get(key) ?? { id: key, name: habit.categories?.name ?? 'Uncategorized', color: habit.categories?.color ?? 'var(--muted-foreground)', habits: [], carried: [] };
+      map.set(key, group);
+      return group;
+    };
+    for (const habit of [...dueHabits, ...weeklyHabits]) {
+      const group = groupFor(habit);
+      if (!group.habits.some((item) => item.id === habit.id)) group.habits.push(habit);
+    }
+    for (const row of carried) groupFor(row.habit).carried.push(row);
     return [...map.entries()].sort(([, a], [, b]) => a.name.localeCompare(b.name));
-  }, [dueHabits, weeklyHabits]);
+  }, [dueHabits, weeklyHabits, carried]);
 
   // Groups open by default when the day is light to read at a glance (≤2 groups or ≤8 due habits);
   // a denser day starts collapsed. Either way, each group's open/closed state is remembered per
   // category id in localStorage.
-  const dueCount = dueHabits.length + weeklyHabits.length;
+  const dueCount = dueHabits.length + weeklyHabits.length + carried.length;
   const defaultOpen = groups.length <= 2 || dueCount <= 8;
 
-  const update = (completion?: HabitCompletion) => updateCompletion(completion, setLocalCompletions, onUpdate);
-  const renderHabit = (habit: HabitWithCategory) => {
-    const key = `${habit.id}:${dateKey}`;
+  const update = (completion?: HabitCompletion) => { if (completion) store.updateNote(completion); };
+  const renderHabit = (habit: HabitWithCategory, rowDateKey: string = dateKey, isCarried = false) => {
+    const key = `${habit.id}:${rowDateKey}`;
     if (planningOnly) return <PlannedHabit key={key} habit={habit} />;
-    const completion = completionMap.get(habit.id) ?? null;
-    const props = { habit, completion, dateKey, onUpdate: update, flat: true as const };
+    const completion = completionFor(habit.id, rowDateKey);
+    const props = { habit, completion, dateKey: rowDateKey, onUpdate: update, flat: true as const, late: isCarried };
     let control;
     switch (habit.type) {
       case 'yes_no': control = <YesNoHabit {...props} />; break;
@@ -91,41 +149,65 @@ export function TodayHabitList({ habits, completions, dateKey, todayKey, timeZon
       case 'time': control = <TimeHabit {...props} />; break;
       case 'input': control = <InputHabit {...props} userId={userId} />; break;
     }
+    // One slot above the row: Late wins over everything. A carried row shows only Late, counted from M (the day it
+    // records), then Done late once ticked.
     const lateDays = lateDaysByHabit.get(habit.id) ?? 0;
-    return <div key={key} data-habit-row={habit.id}>{lateDays > 0 && <div className="flex flex-wrap px-2 pt-1"><LateBadge days={lateDays} /></div>}{control}</div>;
+    const doneLate = isHabitCompletionComplete(habit, completion) && completion?.completed_late === true;
+    const streak = streakByHabit.get(habit.id);
+    let badge: ReactNode = null;
+    if (isCarried && todayKey) {
+      badge = <>
+        {doneLate ? <DoneLateLabel /> : <LateBadge days={breakAwareDaysLate(rowDateKey, todayKey, breakSet)} />}
+        <span className="text-xs font-medium text-[var(--muted-foreground)]">from {shortDayLabel(rowDateKey, todayKey)}</span>
+      </>;
+    } else if (lateDays > 0) badge = <LateBadge days={lateDays} />;
+    else if (doneLate) badge = <DoneLateLabel tickedDateKey={completion?.completed_at ? dateKeyFromTimestamp(completion.completed_at, timeZone) : null} dateKey={rowDateKey} />;
+    else if (streak) badge = <StreakChip count={streak.count} unit={streak.unit} capped={streak.capped} />;
+    return <div key={key} data-habit-row={habit.id} data-carried-from={isCarried ? rowDateKey : undefined}>{badge && <div className="flex flex-wrap items-center gap-2 px-2 pt-1">{badge}</div>}{control}</div>;
   };
 
   const pausedLine = <p className="mb-3 rounded-xl bg-[var(--secondary)] px-3 py-2 text-sm text-[var(--muted-foreground)]">{BREAK_PAUSED_LINE}</p>;
-  if (groups.length === 0) return onBreak
-    ? <div data-testid="today-habits">{pausedLine}</div>
-    : <div data-testid="today-habits" className="py-8 text-center text-[var(--muted-foreground)]"><p>No habits scheduled for this day.</p><p className="mt-1 text-sm">Add some habits to get started.</p></div>;
+  if (groups.length === 0) {
+    if (onBreak) return <div data-testid="today-habits">{pausedLine}</div>;
+    const allMetLine = hiddenWeeklyCount > 0 && !planningOnly;
+    return <div data-testid="today-habits" className="py-8 text-center text-[var(--muted-foreground)]">
+      {allMetLine
+        ? <><p>Weekly goals already met.</p><p className="mt-1 text-sm">Nice work. They&apos;ll be back next week.</p></>
+        : <><p>No habits scheduled for this day.</p><p className="mt-1 text-sm">Add some habits to get started.</p></>}
+    </div>;
+  }
 
-  return <div data-testid="today-habits">
+  return <HabitCompletionContext.Provider value={store}><div data-testid="today-habits">
     <h2 className="sr-only">{heading}</h2>
     {onBreak ? pausedLine : planningOnly && <p className="mb-3 rounded-xl bg-[var(--secondary)] px-3 py-2 text-sm text-[var(--muted-foreground)]">Future habits are shown for planning. Results can be recorded on or after the scheduled day.</p>}
     {groups.map(([key, group]) => {
-      const daily = group.habits.filter((habit) => habit.schedule_type !== 'times_per_week');
+      // Carried rows count and sort with the day's own rows; keys are habitId:date, so they never clash with them.
+      const daily: HabitRow[] = [
+        ...group.habits.filter((habit) => habit.schedule_type !== 'times_per_week').map((habit) => ({ key: `${habit.id}:${dateKey}`, habit, dateKey, carried: false })),
+        ...group.carried.map((row) => ({ key: `${row.habit.id}:${row.dateKey}`, habit: row.habit, dateKey: row.dateKey, carried: true })),
+      ];
       const weekly = group.habits.filter((habit) => habit.schedule_type === 'times_per_week');
-      const dailyComplete = daily.filter((habit) => isHabitCompletionComplete(habit, completionMap.get(habit.id))).length;
+      const isDone = (row: HabitRow) => isHabitCompletionComplete(row.habit, completionFor(row.habit.id, row.dateKey));
+      const dailyComplete = daily.filter(isDone).length;
       const weeklyProgress = weekly.flatMap((habit) => {
         const progress = getWeeklyQuotaProgress(habit, localCompletions, dateKey, timeZone, breakSet);
         return progress && !progress.isBreakWeek ? [progress] : [];
       });
       const weeklyDone = weeklyProgress.reduce((sum, item) => sum + item.completed, 0);
       const weeklyTarget = weeklyProgress.reduce((sum, item) => sum + item.target, 0);
-      const incomplete = daily.filter((habit) => !isHabitCompletionComplete(habit, completionMap.get(habit.id)));
-      const completed = daily.filter((habit) => isHabitCompletionComplete(habit, completionMap.get(habit.id)));
-      const dailyById = new Map(daily.map((habit) => [habit.id, habit]));
+      const incomplete = daily.filter((row) => !isDone(row));
+      const completed = daily.filter(isDone);
+      const dailyByKey = new Map(daily.map((row) => [row.key, row]));
       const dailyCount = onBreak ? 'Paused today' : `${dailyComplete} of ${daily.length} today`;
       const count = `${daily.length ? dailyCount : ''}${daily.length && weeklyTarget ? ' · ' : ''}${weeklyTarget ? `${weeklyDone} of ${weeklyTarget} this week` : ''}`;
-      return <HabitGroup key={key} id={group.id} name={group.name} color={group.color} count={count} defaultOpen={defaultOpen} dailyOrder={[...incomplete, ...completed].map((habit) => habit.id)} renderDaily={(id) => renderHabit(dailyById.get(id)!)}>
+      return <HabitGroup key={key} id={group.id} name={group.name} color={group.color} count={count} defaultOpen={defaultOpen} dailyOrder={[...incomplete, ...completed].map((row) => row.key)} renderDaily={(rowKey) => { const row = dailyByKey.get(rowKey)!; return renderHabit(row.habit, row.dateKey, row.carried); }}>
         {weekly.length > 0 && <><div className="flex items-center gap-2 pt-2"><span className="h-px flex-1 bg-[var(--border)]" /><span className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Weekly quota</span><span className="h-px flex-1 bg-[var(--border)]" /></div>{weekly.map((habit) => {
           const progress = getWeeklyQuotaProgress(habit, localCompletions, dateKey, timeZone, breakSet)!;
           return <div key={`weekly:${habit.id}`}><p className="mb-1 px-1 text-xs font-medium text-[var(--muted-foreground)] tabular-nums">{progress.isBreakWeek ? 'On break this week' : `${progress.completed} / ${progress.target} this week`}</p>{renderHabit(habit)}</div>;
         })}</>}
       </HabitGroup>;
     })}
-  </div>;
+  </div></HabitCompletionContext.Provider>;
 }
 
 /**
@@ -191,11 +273,22 @@ function sameOrder(a: string[] | null, b: string[] | null) {
   return a.length === b.length && a.every((id, index) => id === b[index]);
 }
 
-function PlannedHabit({ habit }: { habit: HabitWithCategory }) {
-  return <article className="flex items-center gap-2 rounded-xl px-2 py-3"><div className="flex min-w-0 flex-1 items-center gap-2">{habit.categories && <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: habit.categories.color }} />}<div className="min-w-0"><p className="min-w-0 truncate font-medium">{habit.name}</p>{habit.description && <p className="truncate text-sm text-[var(--muted-foreground)]">{habit.description}</p>}</div></div><span className="shrink-0 rounded-full border border-[var(--border)] px-2.5 py-1 text-xs font-semibold text-[var(--muted-foreground)]">Planned</span></article>;
+/** "Mon" for a day within the last week of `referenceKey`, else a short date ("12 Nov"). */
+function shortDayLabel(dayKey: string, referenceKey: string) {
+  return Math.abs(calendarDaysBetween(dayKey, referenceKey)) > 6
+    ? formatCalendarDateKey(dayKey, { day: 'numeric', month: 'short' })
+    : formatCalendarDateKey(dayKey, { weekday: 'short' });
 }
 
-function updateCompletion(completion: HabitCompletion | undefined, setCompletions: Dispatch<SetStateAction<HabitCompletion[]>>, onUpdate?: (completion?: HabitCompletion) => void) {
-  if (completion) setCompletions((items) => [...items.filter((item) => item.id !== completion.id && !(item.habit_id === completion.habit_id && item.completed_date === completion.completed_date)), completion]);
-  onUpdate?.(completion);
+/**
+ * A done entry recorded late (a hollow variant of the done style), with the day it was ticked when known. The dashed
+ * border is the shape cue, so it is mixed from --done (at least 3:1 on the card in every theme); --done-border is 1.74:1 in light.
+ */
+function DoneLateLabel({ tickedDateKey, dateKey }: { tickedDateKey?: string | null; dateKey?: string }) {
+  const ticked = tickedDateKey && dateKey && tickedDateKey > dateKey ? ` · ticked ${shortDayLabel(tickedDateKey, dateKey)}` : '';
+  return <span data-done-late="" title="Done late" className="inline-flex items-center rounded-full border border-dashed border-[color-mix(in_srgb,var(--done)_70%,transparent)] px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-[var(--done-muted-foreground)]">Done late{ticked}</span>;
+}
+
+function PlannedHabit({ habit }: { habit: HabitWithCategory }) {
+  return <article className="flex items-center gap-2 rounded-xl px-2 py-3"><div className="flex min-w-0 flex-1 items-center gap-2">{habit.categories && <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: habit.categories.color }} />}<div className="min-w-0"><p className="min-w-0 truncate font-medium">{habit.name}</p>{habit.description && <p className="truncate text-sm text-[var(--muted-foreground)]">{habit.description}</p>}</div></div><span className="shrink-0 rounded-full border border-[var(--border)] px-2.5 py-1 text-xs font-semibold text-[var(--muted-foreground)]">Planned</span></article>;
 }

@@ -1,36 +1,27 @@
+import { getCurrentProfile, getCurrentUserClaims } from '@/lib/auth/current';
+import { withServerTimingPage } from '@/lib/server-timing';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { dateKeyFromDate } from '@/lib/calendar-date';
-import type { Category, Habit, HabitCompletion, Profile } from '@/types/database';
+import { loadUserBreaks } from '@/lib/breaks/server';
+import { habitLatenessHistoryStart } from '@/lib/habits/lateness';
+import { loadHabitLatenessHistory } from '@/lib/habits/lateness-history';
+import { streakChipsAsOf } from '@/lib/habits/streak-chips';
+import type { Category, Habit, HabitCompletion } from '@/types/database';
 import { HabitList } from '@/components/habits';
 
 export const dynamic = 'force-dynamic';
 interface HabitWithCategory extends Habit { categories: Category | null; }
 const PAGE_SIZE = 100;
 
-export default async function HabitsPage({ searchParams }: { searchParams: Promise<{ page?: string; category?: string }> }) {
-  const params = await searchParams;
-  const supabase = await createClient();
-  const { data: claimsData } = await supabase.auth.getClaims();
+async function HabitsPage({ searchParams }: { searchParams: Promise<{ page?: string; category?: string }> }) {
+  const [params, supabase, { data: claimsData }] = await Promise.all([searchParams, createClient(), getCurrentUserClaims()]);
   const userId = claimsData?.claims.sub;
   if (!userId) redirect('/login');
 
-  const [categoriesResult, countRowsResult] = await Promise.all([
-    supabase.from('categories').select('*').eq('user_id', userId).order('name'),
-    supabase.from('habits').select('id, category_id').eq('user_id', userId).eq('is_active', true).eq('is_private', false),
-  ]);
-  const categories = (categoriesResult.data ?? []) as Category[];
-  const countRows = (countRowsResult.data ?? []) as Array<Pick<Habit, 'id' | 'category_id'>>;
-
   // No category param now behaves like `?category=all`: the full active, non-private list.
   const selectedCategory = params.category ?? 'all';
-  const validCategory = selectedCategory === 'all' || selectedCategory === 'uncategorized' || categories.some((category) => category.id === selectedCategory);
-  if (!validCategory) redirect('/habits');
-
-  const counts = new Map<string, number>();
-  for (const habit of countRows) counts.set(habit.category_id ?? 'uncategorized', (counts.get(habit.category_id ?? 'uncategorized') ?? 0) + 1);
-
   const requestedPage = Number(params.page);
   const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   const from = (page - 1) * PAGE_SIZE;
@@ -38,18 +29,37 @@ export default async function HabitsPage({ searchParams }: { searchParams: Promi
   if (selectedCategory === 'uncategorized') habitsQuery = habitsQuery.is('category_id', null);
   else if (selectedCategory !== 'all') habitsQuery = habitsQuery.eq('category_id', selectedCategory);
 
-  const { data: profileData } = await supabase
-    .from('profiles')
-    .select('timezone')
-    .eq('id', userId)
-    .maybeSingle();
-  const timeZone = (profileData as Pick<Profile, 'timezone'> | null)?.timezone ?? 'UTC';
-  const today = dateKeyFromDate(new Date(), timeZone);
-  const [habitsResult, completionsResult] = await Promise.all([
+  // One wave: the page's habits are read alongside the category check; an unknown category redirects below.
+  // Today's entries, plus the bounded lateness history and its break days for the streak chips, start as soon as
+  // the profile's time zone is known, still inside this wave.
+  const [categoriesResult, countRowsResult, habitsResult, { timeZone, today, completionsResult, history, breaks }] = await Promise.all([
+    supabase.from('categories').select('*').eq('user_id', userId).order('name'),
+    supabase.from('habits').select('id, category_id').eq('user_id', userId).eq('is_active', true).eq('is_private', false),
     habitsQuery.order('created_at', { ascending: false }).range(from, from + PAGE_SIZE),
-    supabase.from('habit_completions').select('*, habits!inner(user_id)').eq('habits.user_id', userId).eq('completed_date', today),
+    getCurrentProfile().then(async ({ data: profileData }) => {
+      const timeZone = profileData?.timezone ?? 'UTC';
+      const today = dateKeyFromDate(new Date(), timeZone);
+      const [completionsResult, history, breaks] = await Promise.all([
+        supabase.from('habit_completions').select('*, habits!inner(user_id)').eq('habits.user_id', userId).eq('completed_date', today),
+        loadHabitLatenessHistory(supabase, userId, today),
+        loadUserBreaks(supabase, userId, habitLatenessHistoryStart(today), today),
+      ]);
+      return { timeZone, today, completionsResult, history, breaks };
+    }),
   ]);
+  const categories = (categoriesResult.data ?? []) as Category[];
+  const countRows = (countRowsResult.data ?? []) as Array<Pick<Habit, 'id' | 'category_id'>>;
+
+  const validCategory = selectedCategory === 'all' || selectedCategory === 'uncategorized' || categories.some((category) => category.id === selectedCategory);
+  if (!validCategory) redirect('/habits');
+
+  const counts = new Map<string, number>();
+  for (const habit of countRows) counts.set(habit.category_id ?? 'uncategorized', (counts.get(habit.category_id ?? 'uncategorized') ?? 0) + 1);
+
   const fetchedHabits = (habitsResult.data ?? []) as HabitWithCategory[];
+  const shownHabits = fetchedHabits.slice(0, PAGE_SIZE);
+  // A failed history read shows no chips rather than guessing.
+  const streaks = history ? streakChipsAsOf(shownHabits, history, today, timeZone, breaks.days) : {};
 
   const categoryChips = categories
     .map((category) => ({ id: category.id, name: category.name, color: category.color, count: counts.get(category.id) ?? 0 }))
@@ -66,8 +76,9 @@ export default async function HabitsPage({ searchParams }: { searchParams: Promi
       </Link>
     </div>
     <HabitList
-      habits={fetchedHabits.slice(0, PAGE_SIZE)}
+      habits={shownHabits}
       completions={(completionsResult.data ?? []) as HabitCompletion[]}
+      streaks={streaks}
       page={page}
       hasNextPage={fetchedHabits.length > PAGE_SIZE}
       categoryKey={selectedCategory}
@@ -76,3 +87,5 @@ export default async function HabitsPage({ searchParams }: { searchParams: Promi
     />
   </div>;
 }
+
+export default withServerTimingPage('page:/habits', HabitsPage);

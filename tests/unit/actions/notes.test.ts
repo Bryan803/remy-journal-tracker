@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { deleteNote, getNotes, saveNote, setNotePinned, setNoteStatus, updateNoteContent } from '@/actions/notes';
 
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+
 const from = vi.fn();
 let user: { id: string } | null = { id: 'user-1' };
 vi.mock('@/lib/supabase/server', () => ({

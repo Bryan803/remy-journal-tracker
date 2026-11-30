@@ -1,6 +1,7 @@
+import { getCurrentProfile, getCurrentUserClaims } from '@/lib/auth/current';
+import { createClient } from '@/lib/supabase/server';
 import { redirect, notFound } from 'next/navigation';
 import Link from 'next/link';
-import { createClient } from '@/lib/supabase/server';
 import { getHabitById } from '@/actions/habits';
 import { calculateHabitStats } from '@/lib/stats';
 import { addCalendarDays, dateKeyFromDate } from '@/lib/calendar-date';
@@ -25,17 +26,17 @@ interface HabitWithDetails extends Habit {
 export default async function HabitDetailPage({ params }: PageProps) {
   const { id } = await params;
 
-  const supabase = await createClient();
-  const { data: claims } = await supabase.auth.getClaims();
+  const [supabase, { data: claims }] = await Promise.all([createClient(), getCurrentUserClaims()]);
   const userId = claims?.claims.sub;
 
   if (!userId) {
     redirect('/login');
   }
 
-  const [{ data: habit, error }, { data: profileData }] = await Promise.all([
+  const [{ data: habit, error }, { data: profileData }, privacyUnlocked] = await Promise.all([
     getHabitById(id),
-    supabase.from('profiles').select('timezone').eq('id', userId).maybeSingle(),
+    getCurrentProfile(),
+    isPrivacyUnlocked(),
   ]);
 
   if (error || !habit) {
@@ -43,7 +44,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
   }
 
   const habitData = habit as HabitWithDetails;
-  if (habitData.is_private && !(await isPrivacyUnlocked())) {
+  if (habitData.is_private && !privacyUnlocked) {
     redirect('/private');
   }
   const completions = habitData.habit_completions || [];

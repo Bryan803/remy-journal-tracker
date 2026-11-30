@@ -7,7 +7,7 @@ import type { PlannerBlock, PlannerBlockException } from '@/types/planner';
 const habit = (id: string, name: string, extra: Partial<Habit> = {}): Habit => ({
   id, user_id: 'user', category_id: null, name, description: null, type: 'yes_no',
   target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {},
-  is_active: true, created_at: '2026-08-01T00:00:00Z', updated_at: '', ...extra,
+  is_active: true, carry_over: false, created_at: '2026-08-01T00:00:00Z', updated_at: '', ...extra,
 });
 
 const habitBlock = (id: string, habitId: string, startDate = '2026-08-24'): PlannerBlock => ({

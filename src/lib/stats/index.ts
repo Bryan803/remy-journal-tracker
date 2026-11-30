@@ -1,6 +1,8 @@
 export {
   calculateCompletionRate,
   calculateStreak,
+  currentOnTimeStreak,
+  isOnTimeDone,
   calculateHabitStats,
   calculateDailyStats,
   calculateWeeklyStats,

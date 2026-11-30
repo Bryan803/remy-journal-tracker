@@ -1,6 +1,6 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidateViews } from '@/lib/revalidate-views';
 import { createClient } from '@/lib/supabase/server';
 import { cleanName } from '@/lib/tasks/fields';
 import type { TaskItem } from '@/types/database';
@@ -12,9 +12,7 @@ async function authenticatedClient() {
 }
 
 function refreshTasks() {
-  revalidatePath('/');
-  revalidatePath('/tasks');
-  revalidatePath('/tasks/history');
+  revalidateViews('tasks');
 }
 
 export async function addTaskItem(taskId: string, name: string) {

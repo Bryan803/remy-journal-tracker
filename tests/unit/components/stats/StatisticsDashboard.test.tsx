@@ -8,12 +8,12 @@ import type { StatisticsAnalyticsModel, StatisticsHabit } from '@/lib/stats';
 const habit: StatisticsHabit = {
   id: 'habit-1', user_id: 'user-1', category_id: null, name: 'Walk', description: null,
   type: 'count', target_value: 10, target_unit: 'steps', schedule_type: 'daily', schedule_config: {},
-  is_active: true, is_private: false, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', category: null,
+  is_active: true, carry_over: false, is_private: false, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', category: null,
 };
 
 const entry: HabitCompletion = {
   id: 'entry-1', habit_id: habit.id, completed_date: '2026-09-24', completed: true,
-  value: 42, input_text: null, input_image_url: null, note: 'Steady pace',
+  value: 42, input_text: null, input_image_url: null, completed_late: false, note: 'Steady pace',
   completed_at: '2026-09-24T15:30:00Z', created_at: '2026-09-24T15:30:00Z',
 };
 

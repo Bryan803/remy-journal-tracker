@@ -1,5 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { addAttachment } from '@/actions/journal';
+
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 const insert = vi.hoisted(() => vi.fn(() => ({ select: () => ({ single: async () => ({ data: { id: 'attachment' }, error: null }) }) })));
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: 'owner' } } }) }, from: (table: string) => table === 'journal_entries' ? { select: () => ({ eq: () => ({ eq: () => ({ single: async () => ({ data: { entry_date: '2026-09-30' }, error: null }) }) }) }) } : { select: () => ({ eq: () => ({ order: () => ({ limit: async () => ({ data: [], error: null }) }) }) }), insert } }) }));
 it('persists original file metadata with the owned parent entry date', async () => {

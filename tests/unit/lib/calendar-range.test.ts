@@ -8,7 +8,7 @@ const task = (overrides: Partial<DayTask> = {}): DayTask => ({
 });
 const habit = (overrides: Partial<Habit> = {}): Habit => ({
   id: 'habit-1', user_id: 'user-1', category_id: null, name: 'Habit', description: null, type: 'yes_no', target_value: null, target_unit: null,
-  schedule_type: 'daily', schedule_config: {}, is_active: true, created_at: '2026-08-01T00:00:00.000Z', updated_at: '', ...overrides,
+  schedule_type: 'daily', schedule_config: {}, is_active: true, carry_over: false, created_at: '2026-08-01T00:00:00.000Z', updated_at: '', ...overrides,
 });
 
 describe('calendar range normalization', () => {

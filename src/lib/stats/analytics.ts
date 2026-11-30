@@ -5,6 +5,7 @@ import {
   calculateDailyStats,
   calculateDayTaskStats,
   calculateHabitStats,
+  calculateStreak,
   calculateWeekdayStats,
   comparePeriods,
   getHabitsNeedingAttention,
@@ -99,6 +100,7 @@ export function buildStatisticsAnalyticsModel({
   listTasks,
 }: {
   habits: readonly StatisticsHabit[];
+  /** Through the range end. Rows before the previous period's start only feed the current streak. */
   completions: readonly HabitCompletion[];
   dayTasks: readonly DayTask[];
   range: StatisticsRange;
@@ -113,6 +115,7 @@ export function buildStatisticsAnalyticsModel({
   const scopedHabits = filterHabitsForScope(habits, scope);
   const scopedHabitIds = new Set(scopedHabits.map((habit) => habit.id));
   const scopedCompletions = completions.filter((completion) => scopedHabitIds.has(completion.habit_id));
+  const periodCompletions = scopedCompletions.filter((completion) => completion.completed_date >= previousRange.startDateKey);
   const currentCompletions = scopedCompletions.filter(
     (completion) => completion.completed_date >= range.startDateKey && completion.completed_date <= range.endDateKey
   );
@@ -127,7 +130,7 @@ export function buildStatisticsAnalyticsModel({
   );
   const previousDaily = calculateDailyStats(
     scopedHabits,
-    scopedCompletions,
+    periodCompletions,
     previousRange.startDateKey,
     previousRange.endDateKey,
     timeZone,
@@ -139,7 +142,7 @@ export function buildStatisticsAnalyticsModel({
   const completionRate = totalScheduled === 0 ? null : Math.round((totalCompleted / totalScheduled) * 100);
 
   const habitRows = scopedHabits
-    .map((habit) => toHabitRow(habit, currentCompletions, range, timeZone, breakDays))
+    .map((habit) => toHabitRow(habit, currentCompletions, scopedCompletions, range, timeZone, breakDays))
     .filter((habit) => habit.totalScheduled > 0 || (habit.loggedDays ?? 0) > 0)
     .sort((a, b) => b.completionRate - a.completionRate || a.habitName.localeCompare(b.habitName));
   const lookbackDays = previousDaily.slice(-6);
@@ -206,13 +209,18 @@ export function filterHabitsForScope(
 function toHabitRow(
   habit: StatisticsHabit,
   completions: readonly HabitCompletion[],
+  history: readonly HabitCompletion[],
   range: StatisticsRange,
   timeZone: string,
   breakDays?: ReadonlySet<string>
 ): AnalyticsHabitRow {
   const stats = calculateHabitStats(habit, completions as HabitCompletion[], range.startDateKey, range.endDateKey, timeZone, breakDays);
+  // The current streak reaches back before the range so it matches the Home and Habits streak chips.
+  const currentStreak = calculateStreak(habit, history.filter((completion) => completion.habit_id === habit.id), range.endDateKey, timeZone, breakDays).current;
   return {
     ...stats,
+    currentStreak,
+    longestStreak: Math.max(stats.longestStreak, currentStreak),
     category: habit.category,
     type: habit.type,
     scheduleType: habit.schedule_type,

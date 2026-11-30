@@ -82,6 +82,25 @@ export function getWeeklyQuotaProgress(
   return { weekStart, weekEnd, target, completed, remaining: Math.max(0, target - completed), isMet: completed >= target, isBreakWeek };
 }
 
+/**
+ * Home hides a weekly quota habit once completions dated strictly before `dateKey` already met its quota for that
+ * week, so the day the quota is reached keeps the row (a mistaken tick can be undone) and it returns the next week.
+ * Uses the same target, break and counting rules as getWeeklyQuotaProgress; a break week (target 0) is never hidden,
+ * and `allow_over_target` habits are never hidden.
+ */
+export function isWeeklyQuotaHiddenOn(
+  habit: Habit,
+  completions: readonly HabitCompletion[],
+  dateKey: string,
+  timeZone: string,
+  breakDays?: ReadonlySet<string>,
+): boolean {
+  if (habit.schedule_type !== 'times_per_week' || habit.allow_over_target) return false;
+  const earlier = completions.filter((completion) => completion.completed_date < dateKey);
+  const progress = getWeeklyQuotaProgress(habit, earlier, dateKey, timeZone, breakDays);
+  return Boolean(progress && !progress.isBreakWeek && progress.isMet);
+}
+
 export function getHabitsDueOnDate(habits: readonly Habit[], dateKey: string, timeZone: string, breakDays?: ReadonlySet<string>): Habit[] {
   return habits.filter((habit) => isHabitDueOnDate(habit, dateKey, timeZone, breakDays));
 }

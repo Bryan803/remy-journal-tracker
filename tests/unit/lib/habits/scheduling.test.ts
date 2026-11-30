@@ -26,6 +26,7 @@ describe('Habit Scheduling Logic', () => {
       schedule_type: 'daily',
       schedule_config: {},
       is_active: true,
+      carry_over: false,
       created_at: '2024-01-01T00:00:00Z',
       updated_at: '2024-01-01T00:00:00Z',
     };
@@ -193,6 +194,7 @@ describe('Habit Scheduling Logic', () => {
         schedule_type: 'daily',
         schedule_config: {},
         is_active: true,
+        carry_over: false,
         created_at: '2024-01-01T00:00:00Z',
         updated_at: '2024-01-01T00:00:00Z',
       },
@@ -208,6 +210,7 @@ describe('Habit Scheduling Logic', () => {
         schedule_type: 'specific_days',
         schedule_config: { days: [1, 2, 3, 4, 5] }, // Mon-Fri
         is_active: true,
+        carry_over: false,
         created_at: '2024-01-01T00:00:00Z',
         updated_at: '2024-01-01T00:00:00Z',
       },
@@ -223,6 +226,7 @@ describe('Habit Scheduling Logic', () => {
         schedule_type: 'every_x_days',
         schedule_config: { interval: 3, start_date: '2024-01-01' },
         is_active: true,
+        carry_over: false,
         created_at: '2024-01-01T00:00:00Z',
         updated_at: '2024-01-01T00:00:00Z',
       },
@@ -269,6 +273,7 @@ describe('Habit Scheduling Logic', () => {
       schedule_type: 'daily',
       schedule_config: {},
       is_active: true,
+      carry_over: false,
       created_at: '2024-01-01T00:00:00Z',
       updated_at: '2024-01-01T00:00:00Z',
     };
@@ -285,6 +290,7 @@ describe('Habit Scheduling Logic', () => {
       schedule_type: 'times_per_week',
       schedule_config: { times: 3 },
       is_active: true,
+      carry_over: false,
       created_at: '2024-01-01T00:00:00Z',
       updated_at: '2024-01-01T00:00:00Z',
     };
@@ -300,6 +306,7 @@ describe('Habit Scheduling Logic', () => {
           value: null,
           input_text: null,
           input_image_url: null,
+          completed_late: false,
           created_at: '2024-01-15T12:00:00Z',
         },
       ];
@@ -333,6 +340,7 @@ describe('Habit Scheduling Logic', () => {
           value: null,
           input_text: null,
           input_image_url: null,
+          completed_late: false,
           created_at: '2024-01-15T12:00:00Z',
         },
       ];
@@ -357,6 +365,7 @@ describe('Habit Scheduling Logic', () => {
         value: null,
         input_text: null,
         input_image_url: null,
+        completed_late: false,
         created_at: '2024-01-15T12:00:00Z',
       }));
 
@@ -383,6 +392,7 @@ describe('Habit Scheduling Logic', () => {
           value: 8,
           input_text: null,
           input_image_url: null,
+          completed_late: false,
           created_at: '2024-01-15T12:00:00Z',
         },
         {
@@ -393,6 +403,7 @@ describe('Habit Scheduling Logic', () => {
           value: 8,
           input_text: null,
           input_image_url: null,
+          completed_late: false,
           created_at: '2024-01-16T12:00:00Z',
         },
       ];
@@ -438,6 +449,7 @@ describe('Habit Scheduling Logic', () => {
           value: 8,
           input_text: null,
           input_image_url: null,
+          completed_late: false,
           created_at: '2024-01-17T12:00:00Z',
         },
       ];
@@ -453,7 +465,7 @@ describe('Habit Scheduling Logic', () => {
 });
 
 describe('break days', () => {
-  const daily: Habit = { id: 'b', user_id: 'user-1', category_id: null, name: 'Read', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, created_at: '2026-08-01T00:00:00Z', updated_at: '' };
+  const daily: Habit = { id: 'b', user_id: 'user-1', category_id: null, name: 'Read', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, carry_over: false, created_at: '2026-08-01T00:00:00Z', updated_at: '' };
   const breaks = new Set(['2026-08-10']);
 
   it('habit not due on a break day', () => {

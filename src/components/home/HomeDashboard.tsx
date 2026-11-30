@@ -2,9 +2,12 @@
 
 import { useEffect, useId, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
+import { HOME_REMINDER_LIMIT } from '@/lib/notes/home';
 import { format } from 'date-fns';
 import { HabitCalendar } from '@/components/calendar';
 import { TodayHabitList } from '@/components/habits';
+import { useHabitCompletionStore } from '@/components/habits/useHabitCompletionStore';
+import { useCarriedHabitRows } from '@/components/habits/useCarriedHabitRows';
 import { Button, Card, ConfirmModal, LateBadge, buttonClass, useToast } from '@/components/ui';
 import { endBreakToday } from '@/actions/breaks';
 import { DayTaskList } from '@/components/day-tasks';
@@ -57,7 +60,7 @@ export function HomeDashboard({
   dateKey,
   todayKey,
   timeZone,
-  quote,
+  quote: initialQuote,
   plannerCues = [],
   listTasks = [],
   listTasksError = false,
@@ -65,7 +68,7 @@ export function HomeDashboard({
   activeBreak = null,
   breakDays,
 }: HomeDashboardProps) {
-  const [completions, setCompletions] = useState(initialCompletions);
+  const { store: completionStore, completions } = useHabitCompletionStore(initialCompletions);
   const [homeDayTasks, setHomeDayTasks] = useState(dayTasks);
   const [activeDate, setActiveDate] = useState(dateKey);
   const [homeRange, setHomeRange] = useState(initialCalendarRange);
@@ -128,20 +131,25 @@ export function HomeDashboard({
     () => getHabitsDueOnDate(homeRange.habits, activeDate, timeZone, breakSet),
     [homeRange.habits, activeDate, timeZone, breakSet]
   );
+  // A carried row (a carry-over habit's missed day, today only) is one more item to do today.
+  const carriedRows = useCarriedHabitRows({ habits: homeRange.habits, lateHistory, completions, viewedDateKey: activeDate, todayKey, timeZone, breakSet });
+  const dueCount = dueToday.length + carriedRows.length;
   const completedToday = useMemo(() => {
-    const completionByHabit = new Map(
-      completions
-        .filter((completion) => completion.completed_date === activeDate)
-        .map((completion) => [completion.habit_id, completion])
-    );
-    return dueToday.filter((habit) => isHabitCompletionComplete(habit, completionByHabit.get(habit.id))).length;
-  }, [dueToday, completions, activeDate]);
+    const completionByKey = new Map(completions.map((completion) => [`${completion.habit_id}:${completion.completed_date}`, completion]));
+    const habitById = new Map(homeRange.habits.map((habit) => [habit.id, habit]));
+    const doneDue = dueToday.filter((habit) => isHabitCompletionComplete(habit, completionByKey.get(`${habit.id}:${activeDate}`))).length;
+    const doneCarried = carriedRows.filter((row) => {
+      const habit = habitById.get(row.habitId);
+      return habit && isHabitCompletionComplete(habit, completionByKey.get(`${row.habitId}:${row.dateKey}`));
+    }).length;
+    return doneDue + doneCarried;
+  }, [dueToday, carriedRows, completions, activeDate, homeRange.habits]);
 
   const completionLabel = onBreakDay
     ? 'On break · habits are paused'
-    : dueToday.length === 0
+    : dueCount === 0
       ? 'A slow day, by design'
-      : `${completedToday} of ${dueToday.length} habits complete`;
+      : `${completedToday} of ${dueCount} habits complete`;
   const welcomeMessage = [
     'Make a little room for yourself today.',
     'Small steps still make a day feel like yours.',
@@ -151,6 +159,7 @@ export function HomeDashboard({
 
   // The hero title is the day's quote when there is one; otherwise the welcome line. A quote also
   // shows a caption (author/source) and, when long, a Show more toggle that releases the clamp.
+  const [quote] = useState(initialQuote);
   const heroQuote = quote?.excerpt ? quote : null;
   const [quoteExpanded, setQuoteExpanded] = useState(false);
   const heroText = heroQuote ? heroQuote.excerpt : isToday ? welcomeMessage : 'A clear view of this day.';
@@ -177,7 +186,7 @@ export function HomeDashboard({
           <span className="rounded-full bg-[var(--secondary)] px-2.5 py-1 text-xs font-semibold text-[var(--muted-foreground)]">On break</span>
         ) : (
           <span className="rounded-full bg-[var(--primary-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--success)] tabular-nums">
-            {dueToday.length === 0 ? 'Open day' : `${completedToday}/${dueToday.length}`}
+            {dueCount === 0 ? 'Open day' : `${completedToday}/${dueCount}`}
           </span>
         )}
       </div>
@@ -191,10 +200,9 @@ export function HomeDashboard({
         userId={userId}
         lateHistory={lateHistory}
         breakDays={homeBreakDays}
-        onUpdate={(completion) => {
-          if (!completion) return;
-          setCompletions((items) => [...items.filter((item) => item.id !== completion.id && !(item.habit_id === completion.habit_id && item.completed_date === completion.completed_date)), completion]);
-        }}
+        completionStore={completionStore}
+        hideMetWeeklyQuotas
+        carriedRows={carriedRows}
       />
       {!currentBreak && (
         <div className="mt-1 px-1">
@@ -224,10 +232,7 @@ export function HomeDashboard({
         onDateSelect={(nextDate, nextRange) => {
           setActiveDate(nextDate);
           setHomeRange(nextRange);
-          setCompletions((items) => {
-            const incomingKeys = new Set(nextRange.completions.map((item) => `${item.habit_id}:${item.completed_date}`));
-            return [...items.filter((item) => !incomingKeys.has(`${item.habit_id}:${item.completed_date}`)), ...nextRange.completions];
-          });
+          completionStore.mergeServerRows(nextRange.completions);
           setHomeDayTasks(nextRange.signalsByDate[nextDate]?.assignedTasks ?? []);
           setCarryoverTasks(nextRange.signalsByDate[nextDate]?.carryoverTasks ?? []);
         }}
@@ -254,7 +259,7 @@ export function HomeDashboard({
     <Card padding="lg"><DayTaskList key={`carryover:${activeDate}`} initialTasks={carryoverTasks} date={activeDate} todayKey={todayKey} heading="From earlier days" showAdd={false} showAssignment lateAsOf={activeDate} breakDays={homeBreakDays} onTasksChange={(tasks) => { setCarryoverTasks(tasks); setCalendarRefreshKey((value) => value + 1); }} /></Card>
   ) : null;
 
-  const slimEmptyRight = !reminderCards && dueToday.length === 0 ? (
+  const slimEmptyRight = !reminderCards && dueCount === 0 ? (
     <Card padding="lg"><p className="text-sm text-[var(--muted-foreground)]">Nothing coming up. Enjoy the quiet, or add a task below.</p></Card>
   ) : null;
 
@@ -362,7 +367,7 @@ function HomeBreakCard({ activeBreak, todayKey, onEnded }: { activeBreak: Active
 }
 
 function RemindersCard({ reminders, asOfDate, timeZone, breakDays }: { reminders: Note[]; asOfDate: string; timeZone: string; breakDays: ReadonlySet<string> }) {
-  return <Card padding="lg"><p className="text-sm font-medium text-[var(--warning)]">Reminders</p><h2 className="mt-1 text-xl font-semibold">Keep in mind</h2><div className="mt-4 space-y-3">{reminders.slice(0, 5).map((reminder) => <Link key={reminder.id} href="/notes" className="block rounded-xl bg-[var(--secondary)] p-3"><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="min-w-0 font-medium">{reminder.title}</p>{reminder.reminder_at && <LateBadge days={breakAwareDaysLate(dateKeyFromTimestamp(reminder.reminder_at, timeZone), asOfDate, breakDays)} className="shrink-0" />}</div><p className="mt-1 text-xs text-[var(--muted-foreground)]">{reminder.reminder_at && format(new Date(reminder.reminder_at), 'd MMMM yyyy, HH:mm')}</p></Link>)}</div></Card>;
+  return <Card padding="lg"><p className="text-sm font-medium text-[var(--warning)]">Reminders</p><h2 className="mt-1 text-xl font-semibold">Keep in mind</h2><div className="mt-4 space-y-3">{reminders.slice(0, HOME_REMINDER_LIMIT).map((reminder) => <Link key={reminder.id} href="/notes" className="block rounded-xl bg-[var(--secondary)] p-3"><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="min-w-0 font-medium">{reminder.title}</p>{reminder.reminder_at && <LateBadge days={breakAwareDaysLate(dateKeyFromTimestamp(reminder.reminder_at, timeZone), asOfDate, breakDays)} className="shrink-0" />}</div><p className="mt-1 text-xs text-[var(--muted-foreground)]">{reminder.reminder_at && format(new Date(reminder.reminder_at), 'd MMMM yyyy, HH:mm')}</p></Link>)}</div></Card>;
 }
 
 function PencilIcon({ className }: { className?: string }) {

@@ -1,21 +1,25 @@
+import { timeServerStage, timingFetch } from '@/lib/server-timing'
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import type { Database } from '@/types/database'
+import { cache } from 'react'
 
 /**
  * Creates a Supabase client for server-side use (Server Components, Route Handlers).
  * Manages sessions via Next.js cookies API.
  * 
- * This creates a NEW client instance per call.
+ * Shares a client only within a React server render pass. Actions and route
+ * handlers create their own client; this is not a persistent session cache.
  * Use in Server Components, Server Actions, and Route Handlers only.
  */
-export async function createClient() {
+export const createClient = cache(async function createClient() {
   const cookieStore = await cookies()
 
-  return createServerClient<Database>(
+  const supabase = createServerClient<Database>(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      ...(process.env.REMY_SERVER_TIMING === '1' ? { global: { fetch: timingFetch } } : {}),
       cookies: {
         getAll() {
           return cookieStore.getAll()
@@ -33,4 +37,10 @@ export async function createClient() {
       },
     }
   )
-}
+  const getClaims = supabase.auth.getClaims.bind(supabase.auth)
+  supabase.auth.getClaims = cache((...args: Parameters<typeof getClaims>) =>
+    process.env.REMY_SERVER_TIMING === '1'
+      ? timeServerStage('auth:getClaims', () => getClaims(...args))
+      : getClaims(...args))
+  return supabase
+})

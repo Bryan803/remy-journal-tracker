@@ -1,0 +1,48 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  claims: vi.fn(), profile: vi.fn(), privacy: vi.fn(), load: vi.fn(),
+  redirect: vi.fn((path: string) => { throw new Error(`redirect:${path}`); }),
+  client: { from: () => { throw new Error('the page must not query directly'); } },
+}));
+vi.mock('next/navigation', () => ({ redirect: mocks.redirect }));
+vi.mock('@/lib/auth/current', () => ({ getCurrentUserClaims: mocks.claims, getCurrentProfile: mocks.profile }));
+vi.mock('@/lib/supabase/server', () => ({ createClient: async () => mocks.client }));
+vi.mock('@/lib/privacy', () => ({ isPrivacyUnlocked: mocks.privacy }));
+vi.mock('@/lib/planner/load-week', () => ({ loadPlannerWeekForUser: mocks.load }));
+vi.mock('@/components/planner/PlannerWorkspace', () => ({ PlannerWorkspace: () => null }));
+
+import PlannerPage from '@/app/planner/page';
+
+const week = { occurrences: [], timeZone: 'Asia/Jakarta' };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-30T03:00:00.000Z'));
+  mocks.profile.mockResolvedValue({ data: { timezone: 'Asia/Jakarta', calendar_failure_threshold: 65 }, error: null });
+  mocks.privacy.mockResolvedValue(false);
+  mocks.load.mockResolvedValue(week);
+});
+
+describe('Planner page loading', () => {
+  it('loads the week once for the verified subject with the profile time zone and privacy state', async () => {
+    mocks.claims.mockResolvedValue({ data: { claims: { sub: 'verified-owner' } }, error: null });
+    await PlannerPage({ searchParams: Promise.resolve({ date: '2026-12-02' }) });
+    expect(mocks.load).toHaveBeenCalledTimes(1);
+    expect(mocks.load).toHaveBeenCalledWith({ supabase: mocks.client, userId: 'verified-owner', timeZone: 'Asia/Jakarta', includePrivate: false }, '2026-11-30', '2026-12-02');
+  });
+
+  it('passes an unlocked privacy state through and defaults the date to today in the profile zone', async () => {
+    mocks.claims.mockResolvedValue({ data: { claims: { sub: 'verified-owner' } }, error: null });
+    mocks.privacy.mockResolvedValue(true);
+    await PlannerPage({ searchParams: Promise.resolve({}) });
+    expect(mocks.load).toHaveBeenCalledWith(expect.objectContaining({ includePrivate: true }), '2026-11-30', '2026-11-30');
+  });
+
+  it('redirects to login without loading anything when there is no verified subject', async () => {
+    mocks.claims.mockResolvedValue({ data: null, error: new Error('expired') });
+    await expect(PlannerPage({ searchParams: Promise.resolve({}) })).rejects.toThrow('redirect:/login');
+    expect(mocks.load).not.toHaveBeenCalled();
+  });
+});

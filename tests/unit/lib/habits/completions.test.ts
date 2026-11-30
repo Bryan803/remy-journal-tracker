@@ -7,6 +7,8 @@ import {
   isHabitCompletedOnDate,
 } from '@/lib/habits/completions';
 
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+
 vi.mock('@/lib/supabase/server', () => ({
   createClient: () => ({
     auth: { getClaims: () => ({ data: { claims: { sub: 'user-1' } }, error: null }) },

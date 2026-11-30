@@ -13,6 +13,7 @@ import type {
   TrackerMode,
 } from '@/types/database';
 import { createHabit, updateHabit } from '@/actions/habits';
+import { scheduleSupportsCarryOver } from '@/lib/habits/carry-over';
 import { createCategory } from '@/actions/categories';
 import { DEFAULT_CATEGORY_COLORS } from '@/lib/categories';
 import { Button } from '@/components/ui';
@@ -29,6 +30,7 @@ interface HabitFormProps {
     target_unit: string | null;
     increment_step?: number | null;
     allow_over_target?: boolean;
+    carry_over?: boolean;
     target_time?: string | null;
     tracker_positive_label?: string;
     tracker_negative_label?: string;
@@ -126,6 +128,7 @@ export function HabitForm({
   const [targetUnit, setTargetUnit] = useState(habit?.target_unit ?? '');
   const [incrementStep, setIncrementStep] = useState(habit?.increment_step ?? 1);
   const [allowOverTarget, setAllowOverTarget] = useState(habit?.allow_over_target ?? false);
+  const [carryOver, setCarryOver] = useState(habit?.carry_over ?? false);
   const [targetTime, setTargetTime] = useState(
     habit?.target_time?.slice(0, 5) ?? ''
   );
@@ -211,6 +214,7 @@ export function HabitForm({
           target_unit: type === 'count' ? targetUnit || null : type === 'tracker' && trackerMode === 'number' ? trackerUnit.trim() || null : null,
           increment_step: type === 'count' ? incrementStep : null,
           allow_over_target: type === 'count' || scheduleType === 'times_per_week' ? allowOverTarget : false,
+          carry_over: scheduleSupportsCarryOver(scheduleType) ? carryOver : false,
           target_time: type === 'time' ? targetTime : null,
           tracker_positive_label: type === 'tracker' ? trackerPositiveLabel.trim() : null,
           tracker_negative_label: type === 'tracker' ? trackerNegativeLabel.trim() : null,
@@ -591,7 +595,7 @@ export function HabitForm({
             />
             <label className="mt-3 flex items-start gap-3 rounded-xl border border-[var(--border)] p-3">
               <input type="checkbox" checked={allowOverTarget} onChange={(event) => setAllowOverTarget(event.target.checked)} className="mt-1" />
-              <span><span className="block text-sm font-medium">Count sessions beyond the weekly target</span><span className="mt-1 block text-sm text-[var(--muted-foreground)]">Keep logging past the quota and show the extra (e.g. 4 / 3 this week) instead of stopping at the target.</span></span>
+              <span><span className="block text-sm font-medium">Count sessions beyond the weekly target</span><span className="mt-1 block text-sm text-[var(--muted-foreground)]">Keep logging past the quota and show the extra (e.g. 4 / 3 this week). The habit stays on Home after you reach the target.</span></span>
             </label>
           </div>
         )}
@@ -608,6 +612,13 @@ export function HabitForm({
               className={fieldClass}
             />
           </div>
+        )}
+
+        {scheduleSupportsCarryOver(scheduleType) && (
+          <label className="flex items-start gap-3 rounded-xl border border-[var(--border)] p-3">
+            <input type="checkbox" checked={carryOver} onChange={(event) => setCarryOver(event.target.checked)} aria-describedby="habit-carry-over-help" className="mt-1" />
+            <span><span className="block text-sm font-medium">Keep showing until done</span><span id="habit-carry-over-help" className="mt-1 block text-sm text-[var(--muted-foreground)]">If you miss a scheduled day, it stays on Home until you tick it or the next scheduled day comes. Ticking it late marks that day as done late.</span></span>
+          </label>
         )}
       </Section>
 

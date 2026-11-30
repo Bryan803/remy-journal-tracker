@@ -1,6 +1,6 @@
+import { getCurrentUserClaims } from '@/lib/auth/current';
 import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
-import { createClient } from '@/lib/supabase/server';
 import { getHabitById } from '@/actions/habits';
 import { getCategories } from '@/actions/categories';
 import { HabitForm, DeleteHabitButton } from '@/components/habits';
@@ -14,8 +14,7 @@ interface EditHabitPageProps {
 
 export default async function EditHabitPage({ params }: EditHabitPageProps) {
   const { id } = await params;
-  const supabase = await createClient();
-  const { data: claims } = await supabase.auth.getClaims();
+  const { data: claims } = await getCurrentUserClaims();
 
   if (!claims?.claims.sub) redirect('/login');
 

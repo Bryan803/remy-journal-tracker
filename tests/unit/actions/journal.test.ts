@@ -9,6 +9,8 @@ import {
   reorderAttachments,
 } from '@/actions/journal';
 
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+
 // Mock Supabase client
 vi.mock('@/lib/supabase/server', () => ({
   createClient: () => {

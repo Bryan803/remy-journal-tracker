@@ -1,3 +1,6 @@
+import { getCurrentProfile, getCurrentUserClaims } from '@/lib/auth/current';
+import { createClient } from '@/lib/supabase/server';
+import { withServerTimingPage } from '@/lib/server-timing';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { SignOutButton } from '@/components/settings/SignOutButton';
@@ -6,12 +9,10 @@ import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { CalendarThresholdSetting } from '@/components/settings/CalendarThresholdSetting';
 import { TimezoneSetting } from '@/components/settings/TimezoneSetting';
 import { PushNotificationSetting } from '@/components/settings/PushNotificationSetting';
-import { createClient } from '@/lib/supabase/server';
 import type { PrivacySettings as PrivacySettingsRow, Profile } from '@/types/database';
 
-export default async function SettingsPage() {
-  const supabase = await createClient();
-  const { data: claimsData } = await supabase.auth.getClaims();
+async function SettingsPage() {
+  const [supabase, { data: claimsData }] = await Promise.all([createClient(), getCurrentUserClaims()]);
   const userId = claimsData?.claims.sub;
   if (!userId) redirect('/login');
 
@@ -21,11 +22,7 @@ export default async function SettingsPage() {
       .select('pin_hash, unlock_duration_minutes')
       .eq('user_id', userId)
       .maybeSingle(),
-    supabase
-      .from('profiles')
-      .select('calendar_failure_threshold, timezone')
-      .eq('id', userId)
-      .maybeSingle(),
+    getCurrentProfile(),
   ]);
   const privacy = privacyResult.data as Pick<PrivacySettingsRow, 'pin_hash' | 'unlock_duration_minutes'> | null;
   const profile = profileResult.data as Pick<Profile, 'calendar_failure_threshold' | 'timezone'> | null;
@@ -215,3 +212,5 @@ function CalendarPlannerIcon({ className }: { className?: string }) {
 function BreakIcon({ className }: { className?: string }) {
   return <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" /></svg>;
 }
+
+export default withServerTimingPage('page:/settings', SettingsPage);

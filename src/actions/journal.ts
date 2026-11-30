@@ -1,6 +1,7 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
+import { revalidateViews } from '@/lib/revalidate-views';
 import type { AttachmentType, Database, JournalListItem } from '@/types/database';
 
 type JournalEntryInsert =
@@ -95,6 +96,7 @@ export async function upsertJournalEntry(
     .select()
     .single();
 
+  if (!error) revalidateViews('journal');
   return { data, error };
 }
 
@@ -152,6 +154,7 @@ export async function deleteJournalEntry(id: string): Promise<DeleteResult> {
     .eq('id', id)
     .eq('user_id', user.id);
 
+  if (!error) revalidateViews('journal');
   return { error };
 }
 
@@ -205,6 +208,7 @@ export async function addAttachment(
     .select()
     .single();
 
+  if (!error) revalidateViews('journal');
   return { data, error };
 }
 
@@ -227,6 +231,7 @@ export async function removeAttachment(
     .delete()
     .eq('id', attachmentId);
 
+  if (!error) revalidateViews('journal');
   return { error };
 }
 
@@ -255,6 +260,7 @@ export async function reorderAttachments(
 
   try {
     await Promise.all(updatePromises);
+    revalidateViews('journal');
     return { error: null };
   } catch (error) {
     return {

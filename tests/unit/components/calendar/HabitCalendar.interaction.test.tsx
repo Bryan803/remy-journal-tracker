@@ -134,3 +134,42 @@ describe('HabitCalendar day view weekly target', () => {
     expect(await screen.findByText(/Weekly 0\/3/)).toBeInTheDocument();
   });
 });
+
+describe('HabitCalendar done late', () => {
+  const habit = { id: 'mon', user_id: 'u', category_id: null, name: 'Monday run', description: null, type: 'yes_no' as const, target_value: null, target_unit: null, schedule_type: 'specific_days' as const, schedule_config: { days: [1] }, is_active: true, carry_over: true, created_at: '2026-08-01T00:00:00Z', updated_at: '' };
+  const entry = (overrides: Record<string, unknown> = {}) => ({ id: 'c1', habit_id: 'mon', completed_date: '2026-08-17', completed: true, value: null, input_text: null, input_image_url: null, completed_late: true, created_at: '', ...overrides });
+  const range = (completions: ReturnType<typeof entry>[]): CalendarRangeData => ({ ...monthRange, habits: [habit], completions });
+
+  beforeEach(() => {
+    query = 'view=month&date=2026-08-19';
+    window.history.replaceState(null, '', `/?${query}`);
+    vi.mocked(loadCalendarRange).mockReset();
+    vi.mocked(loadCalendarRange).mockResolvedValue(monthRange);
+  });
+
+  it('marks a done-late day with a hollow done mark and the label "Done late"', () => {
+    render(<HabitCalendar initialRangeData={range([entry()])} todayKey="2026-08-19" completionUpdates={[]} />);
+    const day = screen.getByRole('gridcell', { name: /^Monday 17 August\./ });
+    expect(day).toHaveAccessibleName(expect.stringContaining('Done late'));
+    expect(day).toHaveClass('calendar-month__day--late');
+    expect(day.querySelector('.calendar-late-mark')).toHaveAttribute('title', 'Done late');
+    expect(screen.getByRole('gridcell', { name: /^Monday 10 August\./ })).not.toHaveAccessibleName(expect.stringContaining('Done late'));
+    expect(screen.getByText('Done late')).toBeInTheDocument();
+  });
+
+  it('does not mark an on-time or unticked entry', () => {
+    render(<HabitCalendar initialRangeData={range([entry({ completed_late: false }), entry({ id: 'c2', completed_date: '2026-08-10', completed: false })])} todayKey="2026-08-19" completionUpdates={[]} />);
+    expect(screen.queryByText('Done late')).toBeNull();
+    expect(document.querySelector('.calendar-late-mark')).toBeNull();
+  });
+
+  it('follows live completion updates and shows the state in the week view', () => {
+    query = 'view=week&date=2026-08-19';
+    window.history.replaceState(null, '', `/?${query}`);
+    const week = { ...range([]), startDateKey: '2026-08-17', endDateKey: '2026-08-23' };
+    render(<HabitCalendar initialRangeData={week} todayKey="2026-08-19" completionUpdates={[entry()]} />);
+    const monday = screen.getByText(/Mon 17 Aug/).closest('a') as HTMLElement;
+    expect(monday).toHaveTextContent('Done late');
+    expect(monday.querySelector('[title="Done late"]')).not.toBeNull();
+  });
+});

@@ -1,6 +1,8 @@
+import { getCurrentUserClaims } from '@/lib/auth/current';
+import { createClient } from '@/lib/supabase/server';
+import { withServerTimingPage } from '@/lib/server-timing';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
-import { createClient } from '@/lib/supabase/server';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 import { PrivacySettings } from '@/components/settings/PrivacySettings';
 import { buttonClass } from '@/components/ui';
@@ -14,9 +16,8 @@ import type { PrivacySettings as PrivacySettingsRow } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
-export default async function PrivatePage() {
-  const supabase = await createClient();
-  const { data: claims } = await supabase.auth.getClaims();
+async function PrivatePage() {
+  const [supabase, { data: claims }] = await Promise.all([createClient(), getCurrentUserClaims()]);
   const userId = claims?.claims.sub;
   if (!userId) redirect('/login');
 
@@ -88,3 +89,5 @@ export default async function PrivatePage() {
     </div>
   );
 }
+
+export default withServerTimingPage('page:/private', PrivatePage);

@@ -1,12 +1,12 @@
-import { expect, it } from 'vitest';
-import { backupSections, backupTables, chunkRows, tableColumns, parseBackup, stringifyBackup, type Backup } from '@/lib/backup/schema';
+import { describe, expect, it } from 'vitest';
+import { backupSections, backupTables, chunkRows, tableColumns, parseBackup, stringifyBackup, withImportDefaults, type Backup } from '@/lib/backup/schema';
 
 const id = '00000000-0000-4000-8000-000000000001';
 const date = '2026-09-30';
 const fixtures: Record<string, Record<string, unknown>> = {
   profiles: { timezone: 'Asia/Jakarta' }, categories: { name: 'Life', color: '#fff' },
-  habits: { name: 'Read', type: 'count', schedule_type: 'daily', schedule_config: {}, category_id: id },
-  habit_completions: { habit_id: id, completed_date: date, completed: true, value: 1.5 },
+  habits: { name: 'Read', type: 'count', schedule_type: 'specific_days', schedule_config: { days: [1] }, category_id: id, allow_over_target: true, carry_over: true },
+  habit_completions: { habit_id: id, completed_date: date, completed: true, value: 1.5, completed_late: true },
   day_tasks: { name: 'Read', task_date: date, type: 'track', target_value: 3.5, source_task_id: id },
   day_task_states: { task_id: id, state_date: date, current_value: 1.5, note: 'A note\nWith lines' },
   day_task_assignment_events: { task_id: id, assigned_date: date, effective_at: `${date}T00:00:00Z` },
@@ -62,4 +62,43 @@ it('rejects malformed tags and priority', () => {
   const mk = (extra: object) => ({ version: 1, app: 're;my', exported_at: new Date().toISOString(), sections: { backlog: { tasks: [{ id, name: 'T', rank: 1, ...extra }] } } }) as unknown as Backup;
   expect(() => stringifyBackup(mk({ tags: 'x' }))).toThrow(/tags/);
   expect(() => stringifyBackup(mk({ priority: 'urgent' }))).toThrow(/priority/);
+});
+
+describe('habit carry-over fields', () => {
+  it('exports and round-trips carry_over, allow_over_target and completed_late', () => {
+    expect(tableColumns('habits')).toEqual(expect.arrayContaining(['carry_over', 'allow_over_target']));
+    expect(tableColumns('habit_completions')).toContain('completed_late');
+    const backup: Backup = { version: 1, app: 're;my', exported_at: new Date().toISOString(), sections: {
+      habits: { habits: [{ id, name: 'Gym', type: 'yes_no', schedule_type: 'every_x_days', schedule_config: { interval: 2, start_date: date }, carry_over: true, allow_over_target: false }] },
+      habit_completions: { habit_completions: [{ id, habit_id: id, completed_date: date, completed: true, completed_late: true }] },
+    } };
+    const parsed = parseBackup(stringifyBackup(backup));
+    expect(parsed).toEqual(backup);
+    expect(parsed.sections.habits!.habits[0]).toMatchObject({ carry_over: true, allow_over_target: false });
+    expect(parsed.sections.habit_completions!.habit_completions[0].completed_late).toBe(true);
+  });
+  it('accepts an old backup without the fields and imports them as false', () => {
+    const habit = { id, name: 'Old', type: 'yes_no', schedule_type: 'daily', schedule_config: {} };
+    const completion = { id, habit_id: id, completed_date: date, completed: true };
+    const backup = { version: 1, app: 're;my', exported_at: new Date().toISOString(), sections: { habits: { habits: [habit] }, habit_completions: { habit_completions: [completion] } } } as unknown as Backup;
+    expect(parseBackup(stringifyBackup(backup))).toEqual(backup);
+    expect(withImportDefaults('habits', habit)).toEqual({ ...habit, carry_over: false });
+    expect(withImportDefaults('habit_completions', { ...completion, completed_late: null })).toEqual({ ...completion, completed_late: false });
+    // allow_over_target was never exported before: absent or null leaves the live column alone.
+    expect(withImportDefaults('habits', { ...habit, allow_over_target: null })).not.toHaveProperty('allow_over_target');
+    expect(withImportDefaults('habits', { ...habit, allow_over_target: true })).toMatchObject({ allow_over_target: true });
+    expect(withImportDefaults('notes', { id })).toEqual({ id });
+  });
+  it('applies the carry-over schedule rule on import', () => {
+    const row = (schedule_type: string) => ({ id, name: 'H', type: 'yes_no', schedule_type, schedule_config: {}, carry_over: true });
+    expect(withImportDefaults('habits', row('specific_days')).carry_over).toBe(true);
+    expect(withImportDefaults('habits', row('every_x_days')).carry_over).toBe(true);
+    expect(withImportDefaults('habits', row('daily')).carry_over).toBe(false);
+    expect(withImportDefaults('habits', row('times_per_week')).carry_over).toBe(false);
+  });
+  it('rejects non-boolean flag values', () => {
+    const mk = (extra: object) => ({ version: 1, app: 're;my', exported_at: new Date().toISOString(), sections: { habits: { habits: [{ id, name: 'H', type: 'yes_no', schedule_type: 'daily', schedule_config: {}, ...extra }] } } }) as unknown as Backup;
+    expect(() => stringifyBackup(mk({ carry_over: 'yes' }))).toThrow(/carry_over: Expected boolean/);
+    expect(() => stringifyBackup(mk({ allow_over_target: 1 }))).toThrow(/allow_over_target: Expected boolean/);
+  });
 });

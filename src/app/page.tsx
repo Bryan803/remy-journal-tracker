@@ -1,6 +1,7 @@
+import { getCurrentProfile, getCurrentUserClaims } from '@/lib/auth/current';
+import { withServerTimingPage } from '@/lib/server-timing';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
-import { loadUpcomingPlannerReminderCues } from '@/actions/planner';
 import { HomeDashboard } from '@/components/home/HomeDashboard';
 import { activeBreak } from '@/lib/breaks';
 import { breakLookbackStart, loadUserBreaks } from '@/lib/breaks/server';
@@ -8,29 +9,25 @@ import { dateKeyFromDate } from '@/lib/calendar-date';
 import { loadCalendarRangeForUser } from '@/lib/calendar-loader';
 import { getCalendarVisibleRange, parseCalendarUrlState } from '@/lib/calendar-view';
 import { loadHabitLatenessHistory } from '@/lib/habits/lateness-history';
+import { loadHomeReminders } from '@/lib/notes/home';
+import { loadUpcomingPlannerReminderCuesForUser } from '@/lib/planner/load-week';
+import { isPrivacyUnlocked } from '@/lib/privacy';
 import { pickRandomItem } from '@/lib/quotes';
 import { loadHomeListTasks } from '@/lib/tasks/load';
 import type { Note, Profile, Quote } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ view?: string; date?: string }> }) {
-  const supabase = await createClient();
-  const { data: claimsData } = await supabase.auth.getClaims();
+async function Home({ searchParams }: { searchParams: Promise<{ view?: string; date?: string }> }) {
+  const [supabase, { data: claimsData }, profileResult, urlState, includePrivate] = await Promise.all([
+    createClient(), getCurrentUserClaims(), getCurrentProfile(), searchParams, isPrivacyUnlocked(),
+  ]);
   const userId = claimsData?.claims.sub;
 
   if (!userId) {
     redirect('/login');
   }
 
-  const [profileResult, urlState] = await Promise.all([
-    supabase
-      .from('profiles')
-      .select('timezone, calendar_failure_threshold')
-      .eq('id', userId)
-      .maybeSingle(),
-    searchParams,
-  ]);
   const profileData = profileResult.data;
   const profile = profileData as Pick<Profile, 'timezone' | 'calendar_failure_threshold'> | null;
   const timeZone = profile?.timezone ?? 'UTC';
@@ -38,8 +35,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ v
   const calendarState = parseCalendarUrlState(urlState.view, urlState.date, todayKey);
   const selectedDateKey = calendarState.dateKey;
   const calendarRange = getCalendarVisibleRange(calendarState.dateKey, calendarState.view);
-
-  const remindersQuery = supabase.from('notes').select('*').eq('user_id', userId).eq('type', 'reminder').eq('is_completed', false).eq('is_private', false);
 
   const [initialCalendarRange, notesResult, quotesResult, plannerCues, listTasks, lateHistoryRows, lookbackBreaks] = await Promise.all([
     loadCalendarRangeForUser({
@@ -51,10 +46,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ v
         timeZone,
         failureThreshold: profile?.calendar_failure_threshold ?? 65,
       },
+      includePrivateOverride: includePrivate,
     }),
-    remindersQuery.order('reminder_at'),
+    loadHomeReminders(supabase, userId),
     supabase.from('quotes').select('*').eq('user_id', userId).eq('is_enabled', true),
-    loadUpcomingPlannerReminderCues(),
+    loadUpcomingPlannerReminderCuesForUser({ supabase, userId, timeZone, includePrivate }, new Date()),
     // The first open tasks for the Home tasks card (bounded); a failed read is flagged on the card rather than breaking Home.
     loadHomeListTasks(supabase, userId, todayKey).then(
       (tasks) => ({ tasks, error: false }),
@@ -98,3 +94,5 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ v
     />
   );
 }
+
+export default withServerTimingPage('page:/', Home);

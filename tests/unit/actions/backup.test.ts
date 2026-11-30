@@ -108,3 +108,36 @@ it('skips task_items whose task is absent and counts them', async () => {
   expect(await importBackupChunk({ section: 'backlog', table: 'task_items', rows: [keep, drop], mode: 'merge' })).toEqual({ imported: 1, skipped: 1, error: null });
   expect(mocks.insert).toHaveBeenCalledWith([{ ...keep, user_id: mocks.user }]);
 });
+
+it('exports habit carry-over fields and imports an old backup with them defaulted to false', async () => {
+  mocks.rows.habits = [{ id, user_id: mocks.user, name: 'Gym', type: 'yes_no', schedule_type: 'specific_days', schedule_config: { days: [1] }, carry_over: true, allow_over_target: false }];
+  mocks.rows.habit_completions = [{ id, habit_id: id, completed_date: '2026-09-28', completed: true, completed_late: true }];
+  const built = parseBackup((await buildBackup({ sections: ['habits', 'habit_completions'], includePrivate: false })).data!);
+  expect(built.sections.habits!.habits[0]).toMatchObject({ carry_over: true, allow_over_target: false });
+  expect(built.sections.habit_completions!.habit_completions[0]).toMatchObject({ completed_late: true });
+  const selects = mocks.from.mock.results.map((result) => result.value.select.mock.calls[0]?.[0]).filter(Boolean).join(' ');
+  expect(selects).toContain('carry_over'); expect(selects).toContain('completed_late');
+
+  mocks.rows = { habits: [{ id }] };
+  const habitId = '00000000-0000-4000-8000-000000000003';
+  const oldHabit = { id: habitId, name: 'Old', type: 'yes_no', schedule_type: 'daily', schedule_config: {} };
+  expect((await importBackupChunk({ section: 'habits', table: 'habits', rows: [oldHabit], mode: 'merge' })).error).toBeNull();
+  expect(mocks.insert).toHaveBeenLastCalledWith([{ ...oldHabit, user_id: mocks.user, carry_over: false }]);
+  const oldCompletion = { id: habitId, habit_id: id, completed_date: '2026-09-30', completed: true };
+  expect((await importBackupChunk({ section: 'habit_completions', table: 'habit_completions', rows: [oldCompletion], mode: 'replace', confirmation: 'habit_completions' })).error).toBeNull();
+  expect(mocks.upsert).toHaveBeenLastCalledWith([{ ...oldCompletion, completed_late: false }], { onConflict: 'id' });
+});
+
+it('a Replace restore of an old habit leaves allow_over_target alone and applies the carry-over schedule rule', async () => {
+  mocks.rows = { habits: [{ id, user_id: mocks.user, name: 'Live', type: 'count', schedule_type: 'daily', schedule_config: {}, allow_over_target: true }] };
+  const oldHabit = { id, name: 'Old', type: 'count', schedule_type: 'daily', schedule_config: {} };
+  expect((await importBackupChunk({ section: 'habits', table: 'habits', rows: [oldHabit], mode: 'replace', confirmation: 'habits' })).error).toBeNull();
+  const sent = mocks.upsert.mock.calls.at(-1)![0][0];
+  expect(sent).not.toHaveProperty('allow_over_target');
+  expect(sent).toEqual({ ...oldHabit, user_id: mocks.user, carry_over: false });
+  await importBackupChunk({ section: 'habits', table: 'habits', rows: [{ ...oldHabit, carry_over: true }], mode: 'replace', confirmation: 'habits' });
+  expect(mocks.upsert.mock.calls.at(-1)![0][0]).toMatchObject({ carry_over: false });
+  const specific = { ...oldHabit, schedule_type: 'specific_days', schedule_config: { days: [1] }, carry_over: true };
+  await importBackupChunk({ section: 'habits', table: 'habits', rows: [specific], mode: 'replace', confirmation: 'habits' });
+  expect(mocks.upsert.mock.calls.at(-1)![0][0]).toMatchObject({ carry_over: true });
+});

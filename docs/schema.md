@@ -62,6 +62,8 @@ Main habits table with type, schedule configuration, and target values.
 | tracker_negative_label | TEXT | NOT NULL, default 'No' | Negative choice label |
 | schedule_type | schedule_type | NOT NULL, default 'daily' | Schedule type (see below) |
 | schedule_config | JSONB | NOT NULL, default '{}' | Schedule configuration (see below) |
+| allow_over_target | BOOLEAN | NOT NULL, default FALSE | When true, `count` and `times_per_week` habits keep counting past `target_value` and show the overflow instead of capping at the target |
+| carry_over | BOOLEAN | NOT NULL, default FALSE | `specific_days` and `every_x_days` only (the server forces FALSE otherwise). A missed scheduled day stays on Home until it is ticked or the next scheduled day arrives |
 | is_active | BOOLEAN | NOT NULL, default TRUE | Whether habit is active |
 | is_private | BOOLEAN | NOT NULL, default FALSE | Private visibility flag |
 | created_at | TIMESTAMPTZ | NOT NULL, default NOW() | Creation timestamp |
@@ -90,6 +92,7 @@ Daily completion records for habits.
 | completed_time | TIME | nullable | Clock time recorded for a `time` habit |
 | tracker_response | BOOLEAN | nullable | Choice-tracker answer, independent of scoring |
 | note | TEXT | nullable, maximum 600 characters | Per-date entry note |
+| completed_late | BOOLEAN | NOT NULL, default FALSE | TRUE when a missed day is ticked later through carry-over. Counts as completed but not toward streaks |
 
 **Constraints**:
 - UNIQUE(habit_id, completed_date) - One completion record per habit per day
@@ -292,6 +295,10 @@ Specifies a recurring interval starting from a specific date.
 - `interval`: Number of days between occurrences
 - `start_date`: ISO date string (YYYY-MM-DD) for the first occurrence
 - Example: `{ "interval": 3, "start_date": "2024-01-01" }` = every 3 days starting Jan 1, 2024
+
+### Home visibility
+
+`times_per_week` habits are hidden from Home once the weekly quota is met; Home shows "Weekly goals already met." when nothing else is due.
 
 ## Row Level Security (RLS)
 

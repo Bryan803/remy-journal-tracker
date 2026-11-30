@@ -1,9 +1,11 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
+import { revalidateApp } from '@/lib/revalidate-views';
 import type { Database } from '@/types/database';
 import type { HabitType, ScheduleType, ScheduleConfig, TrackerMode } from '@/types/database';
 import { HABIT_NAME_MAX, HABIT_DESCRIPTION_MAX, TRACKER_LABEL_MAX } from '@/lib/text-limits';
+import { scheduleSupportsCarryOver } from '@/lib/habits/carry-over';
 
 type HabitInsert = Database['public']['Tables']['habits']['Insert'];
 type HabitUpdate = Database['public']['Tables']['habits']['Update'];
@@ -33,6 +35,8 @@ interface CreateHabitParams {
   target_unit?: string | null;
   increment_step?: number | null;
   allow_over_target?: boolean;
+  /** Saved only for specific_days and every_x_days; forced false for other schedules. */
+  carry_over?: boolean;
   target_time?: string | null;
   tracker_positive_label?: string | null;
   tracker_negative_label?: string | null;
@@ -78,6 +82,7 @@ export async function createHabit(params: CreateHabitParams) {
     target_unit: params.target_unit ?? null,
     increment_step: params.type === 'count' ? params.increment_step ?? 1 : null,
     allow_over_target: params.type === 'count' || params.schedule_type === 'times_per_week' ? params.allow_over_target ?? false : false,
+    carry_over: scheduleSupportsCarryOver(params.schedule_type) ? params.carry_over === true : false,
     target_time: params.type === 'time' ? params.target_time : null,
     tracker_positive_label: params.type === 'tracker' ? positiveLabel : 'Yes',
     tracker_negative_label: params.type === 'tracker' ? negativeLabel : 'No',
@@ -96,6 +101,7 @@ export async function createHabit(params: CreateHabitParams) {
     .select()
     .single();
 
+  if (!error) revalidateApp();
   return { data, error };
 }
 
@@ -128,6 +134,17 @@ export async function updateHabit(
   const positiveLabel = params.tracker_positive_label?.trim() || 'Yes';
   const negativeLabel = params.tracker_negative_label?.trim() || 'No';
 
+  // carry_over follows the schedule being saved; without one, enabling it checks the stored schedule.
+  // If that read fails, carry_over is left out of the update rather than written as false.
+  let scheduleType = params.schedule_type;
+  if (scheduleType === undefined && params.carry_over === true) {
+    const { data: stored } = await (supabase as any).from('habits').select('schedule_type').eq('id', id).eq('user_id', user.id).maybeSingle();
+    scheduleType = (stored as { schedule_type?: ScheduleType } | null)?.schedule_type;
+  }
+  const carryOver = scheduleType === undefined
+    ? (params.carry_over === true ? undefined : params.carry_over)
+    : scheduleSupportsCarryOver(scheduleType) ? params.carry_over : false;
+
   const habitUpdate: HabitUpdate = {
     name,
     description,
@@ -136,6 +153,7 @@ export async function updateHabit(
     target_unit: params.target_unit,
     increment_step: params.type === undefined ? params.increment_step : params.type === 'count' ? params.increment_step ?? 1 : null,
     allow_over_target: params.allow_over_target,
+    carry_over: carryOver,
     target_time: params.type === 'time' ? params.target_time : null,
     tracker_positive_label: params.type === 'tracker' ? positiveLabel : undefined,
     tracker_negative_label: params.type === 'tracker' ? negativeLabel : undefined,
@@ -153,6 +171,7 @@ export async function updateHabit(
     .select()
     .single();
 
+  if (!result.error) revalidateApp();
   return { data: result.data, error: result.error };
 }
 
@@ -174,6 +193,7 @@ export async function deleteHabit(id: string) {
     .eq('id', id)
     .eq('user_id', user.id);
 
+  if (!error) revalidateApp();
   return { error };
 }
 
@@ -192,6 +212,7 @@ export async function deleteHabits(ids: string[]) {
     .in('id', uniqueIds)
     .select('id');
 
+  if (!error) revalidateApp();
   return { deletedCount: data?.length ?? 0, error };
 }
 

@@ -18,7 +18,7 @@ async function currentUser() {
 }
 
 function revalidateBreakPages() {
-  for (const path of ['/', '/settings/breaks', '/stats', '/planner']) revalidatePath(path);
+  for (const path of ['/', '/habits', '/settings/breaks', '/stats', '/planner', '/tasks', '/notes']) revalidatePath(path);
   revalidatePath('/day/[date]', 'page');
   revalidatePath('/habits/[id]', 'page');
 }

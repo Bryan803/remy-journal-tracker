@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { TodayHabitList } from '@/components/habits';
+import { useHabitCompletionStore } from '@/components/habits/useHabitCompletionStore';
 import { DayTaskList } from '@/components/day-tasks';
 import { DayBreakControls } from './DayBreakControls';
 import { Card, LateBadge, buttonClass } from '@/components/ui';
@@ -12,7 +13,7 @@ import { breakAwareDaysLate } from '@/lib/breaks';
 import type { DayDetailData } from '@/lib/day-detail';
 
 export function DayDetailWorkspace({ detail, userId }: { detail: DayDetailData; userId: string }) {
-  const [completions, setCompletions] = useState(detail.completions);
+  const { store: completionStore, completions } = useHabitCompletionStore(detail.completions);
   const [assignedTasks, setAssignedTasks] = useState(detail.assignedTasks);
   const breakSet = useMemo(() => new Set(detail.breakDays ?? []), [detail.breakDays]);
   const progress = useMemo(() => calculateDailyProgress({ dateKey: detail.dateKey, timeZone: detail.timeZone, habits: detail.habits, completions, dayTasks: assignedTasks, breakDays: breakSet }), [assignedTasks, breakSet, completions, detail.dateKey, detail.habits, detail.timeZone]);
@@ -26,7 +27,7 @@ export function DayDetailWorkspace({ detail, userId }: { detail: DayDetailData; 
       <div className="mt-4 flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-2xl font-semibold text-[var(--card-foreground)] sm:text-3xl">{formatCalendarDateKey(detail.dateKey, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</h1><p className="mt-1 text-sm text-[var(--muted-foreground)]">{detail.dateKey === detail.todayKey ? 'Today' : 'Selected date'}</p></div>{detail.dateKey !== detail.todayKey && <Link href={`/day/${detail.todayKey}`} className={buttonClass('ghost', 'sm')}>Jump to today</Link>}</div>
     </header>
     <Card padding="lg" className="mb-6 bg-[var(--hero)] text-[var(--hero-foreground)]"><p className="text-sm font-medium text-[var(--hero-muted)]">Daily progress</p>{onBreak ? <div className="mt-3"><p className="text-3xl font-semibold">On break</p><p className="mt-1 text-sm text-[var(--hero-muted)]">Nothing is due this day. You can still log what you did.</p></div> : <div className="mt-3 flex flex-wrap items-end gap-x-6 gap-y-2"><p className="text-3xl font-semibold tabular-nums">{progress.completed} / {progress.scheduled}</p><p className="text-xl font-semibold tabular-nums text-[var(--hero-muted)]">{percentage}</p><p className="text-sm text-[var(--hero-muted)]">{status}</p></div>}<DayBreakControls dateKey={detail.dateKey} todayKey={detail.todayKey} breakRecord={detail.breakRecord ?? null} onBreak={onBreak} /></Card>
-    <Card padding="lg" className="mb-6"><TodayHabitList habits={detail.habits} completions={completions} dateKey={detail.dateKey} todayKey={detail.todayKey} timeZone={detail.timeZone} userId={userId} heading={onBreak ? 'Habits (paused)' : `Applicable habits (${progress.habitsScheduled})`} breakDays={detail.breakDays} onUpdate={(completion) => completion && setCompletions((items) => [...items.filter((item) => item.id !== completion.id && !(item.habit_id === completion.habit_id && item.completed_date === completion.completed_date)), completion])} /></Card>
+    <Card padding="lg" className="mb-6"><TodayHabitList habits={detail.habits} completions={completions} dateKey={detail.dateKey} todayKey={detail.todayKey} timeZone={detail.timeZone} userId={userId} heading={onBreak ? 'Habits (paused)' : `Applicable habits (${progress.habitsScheduled})`} lateHistory={detail.lateHistory} breakDays={detail.breakDays} completionStore={completionStore} /></Card>
     <Card padding="lg" className="mb-6"><DayTaskList initialTasks={assignedTasks} date={detail.dateKey} todayKey={detail.todayKey} onTasksChange={setAssignedTasks} /></Card>
     <Card padding="lg" className="mb-6">{detail.carryoverTasks.length ? <DayTaskList initialTasks={detail.carryoverTasks} date={detail.dateKey} todayKey={detail.todayKey} heading={`Carryover tasks (${detail.carryoverTasks.length})`} showAdd={false} showAssignment lateAsOf={detail.dateKey} breakDays={detail.breakDays} /> : <><SectionHeading title="Carryover tasks (0)" /><p className="mt-3 text-sm text-[var(--muted-foreground)]">Nothing unfinished is carrying into this date.</p></>}</Card>
     <Card padding="lg" className="mb-6"><SectionHeading title="Reminders" />{detail.overdueReminders.length > 0 && <ReminderGroup title="Overdue" items={detail.overdueReminders} lateAsOf={detail.dateKey} timeZone={detail.timeZone} breakDays={breakSet} />}{detail.reminders.length > 0 ? <ReminderGroup title="This day" items={detail.reminders} /> : detail.overdueReminders.length === 0 && <p className="mt-3 text-sm text-[var(--muted-foreground)]">No reminders scheduled.</p>}</Card>

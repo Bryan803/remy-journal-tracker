@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect, useRef, useTransition } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import type { Habit, HabitCompletion, Category } from '@/types/database';
-import { recordCompletion } from '@/lib/habits/completions';
+import { useHabitCompletion } from './useHabitCompletionStore';
+import { isHabitCompletionComplete } from '@/lib/habits/status';
 import { PlayIcon, PauseIcon, StopIcon } from './icons';
 import { StatusMark } from '@/components/ui/StatusMark';
 import { HabitEntryNote } from '@/components/entry-notes/HabitEntryNote';
@@ -14,6 +15,8 @@ interface TimedHabitProps {
   onUpdate?: (completion?: HabitCompletion) => void;
   /** Flat row (Home / day list): no bordered card; done rows get a soft wash. */
   flat?: boolean;
+  /** Carried row: saves for `dateKey` (the missed day) through the late path. */
+  late?: boolean;
 }
 
 type TimerState = 'idle' | 'running' | 'paused';
@@ -28,21 +31,21 @@ interface StoredTimerState {
 
 export function TimedHabit({
   habit,
-  completion,
+  completion: suppliedCompletion,
   dateKey,
   onUpdate,
   flat = false,
+  late = false,
 }: TimedHabitProps) {
-  const [isPending, startTransition] = useTransition();
+  const { completion, isPending, saveError, save, retry, updateNote } = useHabitCompletion(habit, suppliedCompletion, dateKey, onUpdate, late);
   const [timerState, setTimerState] = useState<TimerState>('idle');
   const [elapsedSeconds, setElapsedSeconds] = useState(completion?.value ?? 0);
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
 
   const targetSeconds = habit.target_value ?? 0;
-  const reachedTarget = elapsedSeconds >= targetSeconds;
-  // A session counts as complete once it reaches target, or when the user has stopped and saved it
-  // (the saved completion flag allows a shorter-than-target session to still count).
-  const isCompleted = reachedTarget || Boolean(completion?.completed);
+  const activeTargetReached = targetSeconds > 0 && elapsedSeconds >= targetSeconds &&
+    (timerState === 'running' || timerState === 'paused' && !saveError);
+  const isCompleted = isHabitCompletionComplete(habit, completion) || activeTargetReached;
   const percentage =
     targetSeconds > 0
       ? Math.min((elapsedSeconds / targetSeconds) * 100, 100)
@@ -51,35 +54,33 @@ export function TimedHabit({
   const storageKey = `${STORAGE_KEY_PREFIX}${habit.id}_${dateKey}`;
 
   useEffect(() => {
-    const stored = localStorage.getItem(storageKey);
-    let nextElapsed = completion?.value ?? 0;
-    let nextState: TimerState = 'idle';
-
-    if (stored) {
-      try {
-        const { elapsed, state, lastTick }: StoredTimerState =
-          JSON.parse(stored);
-        if (state === 'running') {
-          const now = Date.now();
-          const additionalSeconds = Math.floor((now - lastTick) / 1000);
-          nextElapsed = elapsed + additionalSeconds;
-          nextState = 'running';
-        } else {
-          nextElapsed = elapsed;
-          nextState = state;
-        }
-      } catch {
-        localStorage.removeItem(storageKey);
-      }
-    }
-
     const hydrationTimer = window.setTimeout(() => {
+      const stored = localStorage.getItem(storageKey);
+      let nextElapsed = completion?.value ?? 0;
+      let nextState: TimerState = 'idle';
+
+      if (stored) {
+        try {
+          const { elapsed, state, lastTick }: StoredTimerState = JSON.parse(stored);
+          if (state === 'running') {
+            const additionalSeconds = Math.floor((Date.now() - lastTick) / 1000);
+            nextElapsed = elapsed + additionalSeconds;
+            nextState = 'running';
+          } else {
+            nextElapsed = elapsed;
+            nextState = state;
+          }
+        } catch {
+          localStorage.removeItem(storageKey);
+        }
+      }
+
       setElapsedSeconds(nextElapsed);
       setTimerState(nextState);
     }, 0);
 
     return () => window.clearTimeout(hydrationTimer);
-  }, [storageKey, completion?.value]);
+  }, [storageKey, completion?.value, isPending]);
 
   useEffect(() => {
     if (timerState === 'running') {
@@ -151,24 +152,7 @@ export function TimedHabit({
       })
     );
 
-    startTransition(async () => {
-      try {
-        const result = await recordCompletion({
-          habitId: habit.id,
-          dateKey,
-          completed: elapsedAtStop > 0,
-          value: elapsedAtStop,
-        });
-        if (result.error) {
-          throw result.error;
-        }
-        localStorage.removeItem(storageKey);
-        setTimerState('idle');
-        onUpdate?.(result.data as HabitCompletion);
-      } catch (error) {
-        console.error('Failed to save timer:', error);
-      }
-    });
+    save({ completed: elapsedAtStop > 0, value: elapsedAtStop });
   };
 
   const formatTime = (seconds: number) => {
@@ -279,7 +263,8 @@ export function TimedHabit({
         />
       </div>
 
-      <div className="mt-3"><HabitEntryNote habitId={habit.id} habitName={habit.name} dateKey={dateKey} completion={completion} onUpdate={onUpdate} /></div>
+      {saveError && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">Could not save. <button type="button" className="interaction-target min-h-11 font-semibold underline" onClick={retry}>Retry</button></p>}
+      <div className="mt-3"><HabitEntryNote habitId={habit.id} habitName={habit.name} dateKey={dateKey} completion={completion} onUpdate={updateNote} /></div>
     </div>
   );
 }

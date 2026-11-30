@@ -1,6 +1,7 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
+import { revalidateApp } from '@/lib/revalidate-views';
 import type { HabitType, ScheduleType, ScheduleConfig, TrackerMode } from '@/types/database';
 
 interface ImportResult {
@@ -295,6 +296,7 @@ export async function importHabits(jsonData: string): Promise<ImportResult> {
     }
   }
 
+  if (imported > 0) revalidateApp();
   return {
     success: errors.length === 0,
     imported,

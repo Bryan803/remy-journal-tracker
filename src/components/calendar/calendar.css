@@ -66,6 +66,24 @@
   background: currentColor;
 }
 .calendar-month__day--neighbor { opacity: 0.48; }
+/* Done late: a hollow variant of the done mark (an outlined ring), never colour alone; the label says "Done late". */
+.calendar-late-mark {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 0.45rem;
+  height: 0.45rem;
+  border: 1.5px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+}
+/* Centred on the same inset as the today dot (top-right). Smaller on phone-width cells so it clears two-digit numbers. */
+.calendar-month__day .calendar-late-mark {
+  position: absolute;
+  top: 0.22rem;
+  left: 0.22rem;
+  width: 0.375rem;
+  height: 0.375rem;
+}
 .calendar-month__number { font-size: 0.75rem; font-weight: 750; }
 .calendar-month__percent { margin-top: 0.2rem; font-size: 0.625rem; font-weight: 650; }
 .calendar-month__markers { position: absolute; bottom: 0.15rem; font-size: 0.5rem; font-weight: 800; }
@@ -133,6 +151,7 @@
   .calendar-month__weekdays,
   .calendar-month { gap: 0.4rem; }
   .calendar-month__day { min-height: 52px; }
+  .calendar-month__day .calendar-late-mark { top: 0.25rem; left: 0.25rem; width: 0.45rem; height: 0.45rem; }
   .calendar-month__number { font-size: 0.8125rem; }
 }
 
