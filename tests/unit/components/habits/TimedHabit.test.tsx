@@ -81,6 +81,6 @@ describe('TimedHabit', () => {
     });
 
     await waitFor(() => expect(localStorage.getItem(storageKey)).toBeNull());
-    expect(screen.getByRole('button', { name: 'Start timer' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Start timer' })).toBeEnabled();
   });
 });
