@@ -1,5 +1,6 @@
 import { LineCounter, parseDocument, stringify } from 'yaml';
 import { scheduleSupportsCarryOver } from '@/lib/habits/carry-over';
+import { validateWorkingHours } from '@/lib/planner/working-hours';
 import type { ScheduleType } from '@/types/database';
 
 // Table order is also import order: parents before children.
@@ -21,7 +22,7 @@ export interface Backup { version: 1; exported_at: string; app: 're;my'; section
 
 const common = 'id user_id created_at updated_at';
 const columns: Record<string, string> = {
-  profiles: 'id display_name avatar_url timezone calendar_failure_threshold created_at updated_at',
+  profiles: 'id display_name avatar_url timezone calendar_failure_threshold planner_work_start planner_work_end planner_auto_resolve created_at updated_at',
   categories: 'id user_id name color created_at',
   habits: `${common} category_id name description type target_value target_unit increment_step target_time tracker_positive_label tracker_negative_label tracker_mode schedule_type schedule_config is_active is_private allow_over_target carry_over`,
   habit_completions: 'id habit_id completed_date completed value input_text input_image_url created_at submitted_at completed_at completed_time tracker_response note completed_late',
@@ -38,7 +39,7 @@ const columns: Record<string, string> = {
   planner_events: `${common} calendar_id title is_all_day start_date start_time duration_minutes all_day_duration_days location notes recurrence recurrence_until reminder_offsets`,
   planner_event_exceptions: `${common} event_id original_date is_cancelled override_data moved_date`,
   planner_blocks: `${common} source_type task_id habit_id start_date start_time duration_minutes reminder_offsets quota_weekdays is_enabled`,
-  planner_block_exceptions: `${common} block_id original_date is_skipped moved_date start_time duration_minutes`,
+  planner_block_exceptions: `${common} block_id original_date is_skipped moved_date start_time duration_minutes keep_in_place`,
   planner_log_templates: `${common} name fields`,
   planner_log_weekday_defaults: `${common} weekday template_id`,
   planner_day_logs: `${common} log_date template_id template_name template_snapshot values is_private`,
@@ -63,19 +64,22 @@ export const references: Record<string, Record<string, string>> = {
 export const importDefaults: Record<string, Record<string, unknown>> = {
   habits: { carry_over: false },
   habit_completions: { completed_late: false },
+  planner_block_exceptions: { keep_in_place: false },
 };
 /** Optional columns old exports never had: dropped when absent or null, so a Replace keeps the live value. */
-const keepWhenMissing: Record<string, string[]> = { habits: ['allow_over_target'] };
+const keepWhenMissing: Record<string, string[]> = { habits: ['allow_over_target'], profiles: ['planner_work_start', 'planner_work_end', 'planner_auto_resolve'] };
 export function withImportDefaults(table: string, row: BackupRow): BackupRow {
   const copy = { ...row };
   for (const [field, value] of Object.entries(importDefaults[table] ?? {})) if (copy[field] == null) copy[field] = value;
   for (const field of keepWhenMissing[table] ?? []) if (copy[field] == null) delete copy[field];
+  // The working window is one unit (the database checks end > start): a half-present pair keeps the live window.
+  if (table === 'profiles' && (copy.planner_work_start == null || copy.planner_work_end == null)) { delete copy.planner_work_start; delete copy.planner_work_end; }
   // Same rule as saving a habit: carry-over only applies to specific_days and every_x_days.
   if (table === 'habits' && !scheduleSupportsCarryOver(copy.schedule_type as ScheduleType)) copy.carry_over = false;
   return copy;
 }
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
-const booleans = new Set('completed tracker_response allow_over_target carry_over completed_late'.split(' '));
+const booleans = new Set('completed tracker_response allow_over_target carry_over completed_late planner_auto_resolve keep_in_place'.split(' '));
 const numeric = new Set('target_value increment_step value current_value effort rank position duration_minutes all_day_duration_days weekday file_size_bytes calendar_failure_threshold'.split(' '));
 const json = new Set('tags schedule_config snapshot recurrence override_data reminder_offsets quota_weekdays fields template_snapshot values'.split(' '));
 const enums: Record<string, Record<string, string[]>> = {
@@ -121,6 +125,12 @@ export function validateBackup(value: unknown, fail: (path: (string | number)[],
         for (const field of ['id', ...required[table].split(' ')]) if (row[field] == null) fail([...at, field], 'Required field');
         if (ids.has(row.id)) fail([...at, 'id'], 'Duplicate id');
         ids.add(row.id);
+        if (table === 'profiles') {
+          // Postgres exports time as HH:MM:SS; the window rules are the same ones the settings form uses.
+          const [start, end] = [row.planner_work_start, row.planner_work_end].map((time) => (typeof time === 'string' && /^\d{2}:\d{2}:00$/.test(time) ? time.slice(0, 5) : time));
+          if (start != null && end != null) { const problem = validateWorkingHours(start, end); if (problem) fail([...at, 'planner_work_start'], problem); }
+          else for (const [field, time] of [['planner_work_start', start], ['planner_work_end', end]] as const) { const problem = time == null ? null : validateWorkingHours(time, time); if (problem && problem !== 'End must be after start.') fail([...at, field], problem); }
+        }
         for (const [field, item] of Object.entries(row)) {
           const where = [...at, field];
           if (!tableColumns(table).includes(field)) fail(where, 'Unknown field');

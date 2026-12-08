@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  claims: vi.fn(), profile: vi.fn(), privacy: vi.fn(), load: vi.fn(),
+  claims: vi.fn(), profile: vi.fn(), privacy: vi.fn(), load: vi.fn(), preferences: vi.fn(),
   redirect: vi.fn((path: string) => { throw new Error(`redirect:${path}`); }),
   client: { from: () => { throw new Error('the page must not query directly'); } },
 }));
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }));
-vi.mock('@/lib/auth/current', () => ({ getCurrentUserClaims: mocks.claims, getCurrentProfile: mocks.profile }));
+vi.mock('@/lib/auth/current', () => ({ getCurrentUserClaims: mocks.claims, getCurrentProfile: mocks.profile, loadPlannerPreferencesForUser: mocks.preferences }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => mocks.client }));
 vi.mock('@/lib/privacy', () => ({ isPrivacyUnlocked: mocks.privacy }));
 vi.mock('@/lib/planner/load-week', () => ({ loadPlannerWeekForUser: mocks.load }));
@@ -23,6 +23,7 @@ beforeEach(() => {
   mocks.profile.mockResolvedValue({ data: { timezone: 'Asia/Jakarta', calendar_failure_threshold: 65 }, error: null });
   mocks.privacy.mockResolvedValue(false);
   mocks.load.mockResolvedValue(week);
+  mocks.preferences.mockResolvedValue({ data: { workStart: '08:30', workEnd: '18:00', autoResolve: false }, error: null });
 });
 
 describe('Planner page loading', () => {
@@ -40,9 +41,24 @@ describe('Planner page loading', () => {
     expect(mocks.load).toHaveBeenCalledWith(expect.objectContaining({ includePrivate: true }), '2026-11-30', '2026-11-30');
   });
 
+  it('passes the user\'s working hours to the workspace for free-slot search', async () => {
+    mocks.claims.mockResolvedValue({ data: { claims: { sub: 'verified-owner' } }, error: null });
+    const page = await PlannerPage({ searchParams: Promise.resolve({}) }) as { props: Record<string, unknown> };
+    expect(mocks.preferences).toHaveBeenCalledWith(mocks.client, 'verified-owner');
+    expect(page.props.workingHours).toEqual({ start: '08:30', end: '18:00' });
+  });
+
+  it('passes the auto-resolve setting to the workspace', async () => {
+    mocks.claims.mockResolvedValue({ data: { claims: { sub: 'verified-owner' } }, error: null });
+    mocks.preferences.mockResolvedValue({ data: { workStart: '07:00', workEnd: '22:00', autoResolve: true }, error: null });
+    const page = await PlannerPage({ searchParams: Promise.resolve({}) }) as { props: Record<string, unknown> };
+    expect(page.props.autoResolve).toBe(true);
+  });
+
   it('redirects to login without loading anything when there is no verified subject', async () => {
     mocks.claims.mockResolvedValue({ data: null, error: new Error('expired') });
     await expect(PlannerPage({ searchParams: Promise.resolve({}) })).rejects.toThrow('redirect:/login');
     expect(mocks.load).not.toHaveBeenCalled();
+    expect(mocks.preferences).not.toHaveBeenCalled();
   });
 });

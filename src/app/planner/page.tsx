@@ -1,4 +1,4 @@
-import { getCurrentProfile, getCurrentUserClaims } from '@/lib/auth/current';
+import { getCurrentProfile, getCurrentUserClaims, loadPlannerPreferencesForUser } from '@/lib/auth/current';
 import { withServerTimingPage } from '@/lib/server-timing';
 import { redirect } from 'next/navigation';
 import { PlannerWorkspace } from '@/components/planner/PlannerWorkspace';
@@ -27,9 +27,12 @@ async function PlannerPage({ searchParams }: { searchParams: Promise<{ date?: st
   const selectedDate = safeDateKey(params.date, todayKey);
   const orientation = params.orientation === 'horizontal' ? 'horizontal' : 'vertical';
   const view = params.view === 'day' ? 'day' : 'week';
-  const data = await loadPlannerWeekForUser({ supabase, userId, timeZone, includePrivate }, startOfCalendarWeek(selectedDate), selectedDate);
+  const [data, { data: preferences }] = await Promise.all([
+    loadPlannerWeekForUser({ supabase, userId, timeZone, includePrivate }, startOfCalendarWeek(selectedDate), selectedDate),
+    loadPlannerPreferencesForUser(supabase, userId),
+  ]);
   const reminderCues = buildPlannerReminderCues(data.occurrences, data.timeZone);
-  return <PlannerWorkspace initialData={data} reminderCues={reminderCues} todayKey={todayKey} initialOrientation={orientation} initialView={view} />;
+  return <PlannerWorkspace initialData={data} reminderCues={reminderCues} todayKey={todayKey} initialOrientation={orientation} initialView={view} workingHours={{ start: preferences.workStart, end: preferences.workEnd }} autoResolve={preferences.autoResolve} />;
 }
 
 export default withServerTimingPage('page:/planner', PlannerPage);

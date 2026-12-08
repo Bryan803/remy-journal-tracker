@@ -27,6 +27,17 @@ export function validateDate(value: unknown) {
   return value;
 }
 
+export const PLANNER_DURATION_STEP_MINUTES = 5;
+
+/** Planner durations: whole minutes in 5-minute steps, from 5 up to `maxMinutes`. Mirrors the database CHECKs. */
+export function validateDurationMinutes(value: unknown, maxMinutes: number) {
+  const duration = Number(value);
+  if (!Number.isInteger(duration) || duration < PLANNER_DURATION_STEP_MINUTES || duration > maxMinutes || duration % PLANNER_DURATION_STEP_MINUTES !== 0) {
+    throw new Error('Duration must use 5-minute steps.');
+  }
+  return duration;
+}
+
 export function validateReminderOffsets(value: unknown) {
   if (!Array.isArray(value)) throw new Error('Reminder offsets must be a list.');
   const offsets = [...new Set(value.map(Number))];

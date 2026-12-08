@@ -98,6 +98,8 @@ export interface PlannerBlockException {
   moved_date: string | null;
   start_time: string | null;
   duration_minutes: number | null;
+  /** Pinned for this day: Planner auto-resolve never moves the occurrence. */
+  keep_in_place: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -246,9 +248,14 @@ export interface PlannerOccurrence {
   href?: string;
   provider?: CalendarIntegrationProvider;
   providerLabel?: string;
+  /**
+   * Set (true) only on items the privacy lock hides: events in a private calendar, private external events or calendars,
+   * blocks of private habits, private note reminders. Absent on everything else.
+   */
+  isPrivate?: boolean;
   hasConflict?: boolean;
-  lane?: number;
-  laneCount?: number;
+  /** occurrenceKeys of the items this one clashes with (see findPlannerConflicts). */
+  conflictsWith?: string[];
 }
 
 /** A planned habit's habit_completions row for one date, with `done` from isHabitCompletionComplete (same rule as Home). */

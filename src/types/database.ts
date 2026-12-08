@@ -54,6 +54,11 @@ export interface Profile {
   avatar_url: string | null;
   timezone: string;
   calendar_failure_threshold: number;
+  /** Postgres `time`, read back as `HH:MM:SS`. */
+  planner_work_start: string;
+  /** Postgres `time`, read back as `HH:MM:SS`; always after `planner_work_start`. */
+  planner_work_end: string;
+  planner_auto_resolve: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -322,10 +327,13 @@ export interface Database {
       };
       profiles: {
         Row: Profile;
-        Insert: Omit<Profile, 'created_at' | 'updated_at' | 'calendar_failure_threshold'> & {
+        Insert: Omit<Profile, 'created_at' | 'updated_at' | 'calendar_failure_threshold' | 'planner_work_start' | 'planner_work_end' | 'planner_auto_resolve'> & {
           created_at?: string;
           updated_at?: string;
           calendar_failure_threshold?: number;
+          planner_work_start?: string;
+          planner_work_end?: string;
+          planner_auto_resolve?: boolean;
         };
         Update: Partial<Omit<Profile, 'id' | 'created_at'>>;
         Relationships: [];
@@ -473,7 +481,7 @@ export interface Database {
       };
       planner_block_exceptions: {
         Row: PlannerBlockException;
-        Insert: Omit<PlannerBlockException, 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
+        Insert: Omit<PlannerBlockException, 'id' | 'keep_in_place' | 'created_at' | 'updated_at'> & { id?: string; keep_in_place?: boolean; created_at?: string; updated_at?: string };
         Update: Partial<Omit<PlannerBlockException, 'id' | 'user_id' | 'block_id' | 'created_at'>>;
         Relationships: [];
       };

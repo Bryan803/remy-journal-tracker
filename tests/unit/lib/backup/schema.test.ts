@@ -102,3 +102,46 @@ describe('habit carry-over fields', () => {
     expect(() => stringifyBackup(mk({ allow_over_target: 1 }))).toThrow(/allow_over_target: Expected boolean/);
   });
 });
+
+describe('planner settings', () => {
+  const backupOf = (section: 'settings' | 'planner', table: string, row: object) => ({ version: 1, app: 're;my', exported_at: new Date().toISOString(), sections: { [section]: { [table]: [{ id, ...row }] } } }) as unknown as Backup;
+  const profile = (extra: object) => backupOf('settings', 'profiles', { timezone: 'Asia/Jakarta', ...extra });
+  it('exports the working hours, auto-resolve and keep_in_place columns', () => {
+    expect(tableColumns('profiles')).toEqual(expect.arrayContaining(['planner_work_start', 'planner_work_end', 'planner_auto_resolve']));
+    expect(tableColumns('planner_block_exceptions')).toContain('keep_in_place');
+  });
+  it('round-trips valid values, including Postgres HH:MM:SS times', () => {
+    const backup = profile({ planner_work_start: '08:30:00', planner_work_end: '23:55', planner_auto_resolve: true });
+    expect(parseBackup(stringifyBackup(backup))).toEqual(backup);
+    const exception = backupOf('planner', 'planner_block_exceptions', { block_id: id, original_date: date, keep_in_place: true });
+    expect(parseBackup(stringifyBackup(exception))).toEqual(exception);
+  });
+  it('accepts an old backup and keeps the live values for missing columns', () => {
+    expect(() => stringifyBackup(profile({}))).not.toThrow();
+    const row = { id, timezone: 'Asia/Jakarta' };
+    expect(withImportDefaults('profiles', row)).toEqual(row);
+    expect(withImportDefaults('profiles', { ...row, planner_work_start: null, planner_work_end: null, planner_auto_resolve: null })).toEqual(row);
+    // A lone start or end would break the end-after-start check against the live value, so both are kept live.
+    expect(withImportDefaults('profiles', { ...row, planner_work_start: '09:00', planner_auto_resolve: true })).toEqual({ ...row, planner_auto_resolve: true });
+    expect(withImportDefaults('profiles', { ...row, planner_work_start: '09:00', planner_work_end: '17:00' })).toMatchObject({ planner_work_start: '09:00', planner_work_end: '17:00' });
+  });
+  it('defaults keep_in_place to false for old planner exceptions', () => {
+    const row = { id, block_id: id, original_date: date };
+    expect(withImportDefaults('planner_block_exceptions', row)).toEqual({ ...row, keep_in_place: false });
+    expect(withImportDefaults('planner_block_exceptions', { ...row, keep_in_place: true }).keep_in_place).toBe(true);
+    expect(() => stringifyBackup(backupOf('planner', 'planner_block_exceptions', { ...row, keep_in_place: 'yes' }))).toThrow(/keep_in_place: Expected boolean/);
+  });
+  it('rejects invalid times and flags like other invalid fields', () => {
+    const bad = (extra: object) => () => stringifyBackup(profile(extra));
+    expect(bad({ planner_work_start: '7am', planner_work_end: '22:00' })).toThrow(/Enter a valid time/);
+    expect(bad({ planner_work_start: '07:03', planner_work_end: '22:00' })).toThrow(/5-minute steps/);
+    expect(bad({ planner_work_start: '09:00', planner_work_end: '09:00' })).toThrow(/End must be after start/);
+    expect(bad({ planner_work_start: '09:00', planner_work_end: '24:00' })).toThrow(/Enter a valid time/);
+    expect(bad({ planner_work_start: '07:00', planner_work_end: '23:59' })).toThrow(/5-minute steps/);
+    expect(bad({ planner_work_start: '07:00:30', planner_work_end: '22:00' })).toThrow(/Enter a valid time/);
+    expect(bad({ planner_work_end: '25:00' })).toThrow(/Enter a valid time/);
+    expect(bad({ planner_work_start: '07:03' })).toThrow(/5-minute steps/);
+    expect(bad({ planner_work_start: '07:00' })).not.toThrow();
+    expect(bad({ planner_auto_resolve: 'yes' })).toThrow(/planner_auto_resolve: Expected boolean/);
+  });
+});
