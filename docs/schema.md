@@ -21,6 +21,9 @@ Extended user profile information that references Supabase's `auth.users` table.
 | avatar_url | TEXT | nullable | URL to user's avatar image |
 | timezone | TEXT | NOT NULL, default 'UTC' | User's timezone for date calculations |
 | calendar_failure_threshold | SMALLINT | NOT NULL, default 65, range 1–100 | Completion calendar color threshold |
+| planner_work_start | TIME | NOT NULL, default '07:00', 5-minute mark | Start of the daily Planner working window |
+| planner_work_end | TIME | NOT NULL, default '22:00', 5-minute mark, after start | End of the daily Planner working window |
+| planner_auto_resolve | BOOLEAN | NOT NULL, default FALSE | Move tasks and habits out of clashing events automatically |
 | created_at | TIMESTAMPTZ | NOT NULL, default NOW() | Profile creation timestamp |
 | updated_at | TIMESTAMPTZ | NOT NULL, default NOW() | Last update timestamp |
 
@@ -201,6 +204,8 @@ Migration `20260825101319_planner_v1.sql` adds the owner-scoped Planner model:
 | `planner_day_logs` | One per-date log with an immutable template snapshot, typed JSON values, and privacy state |
 
 Planner `DATE` and `TIME` columns are profile-local wall values. Recurrence expands over date keys before times are attached, so changing a profile timezone does not move an 08:00 event. Supported recurrence frequencies are daily, weekly, monthly, and yearly; hourly and smaller units are intentionally excluded.
+
+Migration `20261208095243_planner_five_minute_durations.sql` relaxes the block and event duration checks to 5-minute steps with a 5-minute minimum. Migration `20261208104539_planner_working_hours.sql` adds the `profiles.planner_*` working-hours and auto-resolve columns. Migration `20261208165427_planner_keep_in_place.sql` adds `planner_block_exceptions.keep_in_place`, which pins an occurrence so auto-resolve does not move it again.
 
 Every Planner table has RLS enabled and a direct `user_id`. Child-table insert/update policies also verify ownership through their calendar, event, block, task, habit, or template foreign key. API roles cannot execute the default-selection and seed trigger helpers. A public `Personal` calendar and customizable `Daily log` template are seeded for existing users and after future profile creation.
 

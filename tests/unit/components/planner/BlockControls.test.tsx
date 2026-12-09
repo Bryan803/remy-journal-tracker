@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HabitBlockControl, TaskBlockControl } from '@/components/planner/BlockControls';
 import type { PlannerBlockTaskStatus, PlannerHabitCompletion } from '@/types/planner';
@@ -28,34 +28,41 @@ const status = (overrides: Partial<PlannerBlockTaskStatus> = {}): PlannerBlockTa
 });
 const mark = () => document.querySelector('.status-mark') as HTMLElement;
 const isDone = () => mark().classList.contains('status-mark--done');
+/** The one-tap toggle keeps the name "Mark done" and reports its state with aria-pressed. */
+const toggle = () => screen.getByRole('button', { name: 'Mark done' });
+const pressedSoon = (pressed: boolean) => waitFor(() => expect(toggle()).toHaveAttribute('aria-pressed', String(pressed)));
+/** A button that opens a log popover is named by its visible text: "Mark done", or "Done" once done. */
+const logButton = () => screen.getByRole('button', { name: /^(Mark done|Done)$/ });
 
 beforeEach(() => vi.clearAllMocks());
 
-describe('HabitBlockControl', () => {
+describe('HabitBlockControl (block editor)', () => {
   const renderHabit = (props: { habit?: Habit; completion?: PlannerHabitCompletion; dateKey?: string; onDone?: () => void } = {}) => {
     const onDone = props.onDone ?? vi.fn();
     const view = render(<HabitBlockControl habit={props.habit ?? habit()} dateKey={props.dateKey ?? TODAY} todayKey={TODAY} completion={props.completion} onDone={onDone} />);
     return { ...view, onDone };
   };
 
-  it('shows a seeded done completion as done', () => {
+  it('shows a seeded done completion as a pressed "Done" button', () => {
     renderHabit({ completion: completion() });
-    expect(screen.getByRole('button', { name: 'Mark Read incomplete' })).toHaveAttribute('aria-pressed', 'true');
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
+    expect(toggle()).toHaveTextContent('Done');
     expect(isDone()).toBe(true);
   });
 
-  it('shows no completion as not done', () => {
+  it('shows no completion as a "Mark done" button, not pressed', () => {
     renderHabit();
-    expect(screen.getByRole('button', { name: 'Mark Read complete' })).toHaveAttribute('aria-pressed', 'false');
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
+    expect(toggle()).toHaveTextContent('Mark done');
     expect(isDone()).toBe(false);
   });
 
   it('unticks a done habit after reload by sending completed: false', async () => {
     completions.recordCompletion.mockResolvedValue({ data: completion({ completed: false, done: false }), error: null });
     const { onDone } = renderHabit({ completion: completion() });
-    fireEvent.click(screen.getByRole('button', { name: 'Mark Read incomplete' }));
+    fireEvent.click(toggle());
     expect(completions.recordCompletion).toHaveBeenCalledWith(expect.objectContaining({ habitId: 'h1', dateKey: TODAY, completed: false }));
-    await screen.findByRole('button', { name: 'Mark Read complete' });
+    await pressedSoon(false);
     expect(onDone).toHaveBeenCalled();
   });
 
@@ -63,8 +70,8 @@ describe('HabitBlockControl', () => {
     completions.recordCompletion.mockResolvedValue({ data: completion(), error: null });
     renderHabit();
     const before = mark();
-    fireEvent.click(screen.getByRole('button', { name: 'Mark Read complete' }));
-    await screen.findByRole('button', { name: 'Mark Read incomplete' });
+    fireEvent.click(toggle());
+    await pressedSoon(true);
     expect(mark()).toBe(before);
     expect(isDone()).toBe(true);
   });
@@ -72,37 +79,48 @@ describe('HabitBlockControl', () => {
   it('shows a partial count as not done and opens the stepper at the logged value', () => {
     renderHabit({ habit: habit({ type: 'count', target_value: 8, target_unit: 'glasses' }), completion: completion({ value: 3, done: false }) });
     expect(isDone()).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: /^Log Read/ }));
+    expect(logButton()).toHaveTextContent('Mark done');
+    expect(logButton()).toHaveAttribute('aria-haspopup', 'dialog');
+    fireEvent.click(logButton());
+    expect(logButton()).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('dialog', { name: 'Log Read' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Read value' })).toHaveValue('3');
   });
 
   it('opens the stepper at 0, not the target, when nothing is logged', () => {
     renderHabit({ habit: habit({ type: 'count', target_value: 8 }) });
-    fireEvent.click(screen.getByRole('button', { name: /^Log Read/ }));
+    fireEvent.click(logButton());
     expect(screen.getByRole('textbox', { name: 'Read value' })).toHaveValue('0');
+  });
+
+  it('layers the popover above the editor dialog', () => {
+    renderHabit({ habit: habit({ type: 'count', target_value: 8 }) });
+    fireEvent.click(logButton());
+    // The editor Modal sits at z-50; the portalled popover must paint above it.
+    expect(screen.getByRole('dialog', { name: 'Log Read' }).parentElement).toHaveClass('z-[60]');
   });
 
   it('logs a count and is done only at target', async () => {
     const countHabit = habit({ type: 'count', target_value: 2 });
     completions.recordCompletion.mockResolvedValue({ data: completion({ value: 2, done: false }), error: null });
     renderHabit({ habit: countHabit, completion: completion({ value: 1, done: false }) });
-    fireEvent.click(screen.getByRole('button', { name: /^Log Read/ }));
+    fireEvent.click(logButton());
     fireEvent.click(screen.getByRole('button', { name: 'Increase Read value' }));
     fireEvent.click(screen.getByRole('button', { name: 'Log' }));
     expect(completions.recordCompletion).toHaveBeenCalledWith(expect.objectContaining({ habitId: 'h1', completed: true, value: 2 }));
-    await screen.findByRole('button', { name: 'Log Read, done' });
+    await screen.findByRole('button', { name: 'Done' });
     expect(isDone()).toBe(true);
   });
 
   it('logging a count below target sends completed: false, like Home', async () => {
     completions.recordCompletion.mockResolvedValue({ data: completion({ completed: false, value: 3, done: false }), error: null });
     renderHabit({ habit: habit({ type: 'count', target_value: 8 }), completion: completion({ completed: false, value: 2, done: false }) });
-    fireEvent.click(screen.getByRole('button', { name: /^Log Read/ }));
+    fireEvent.click(logButton());
     fireEvent.click(screen.getByRole('button', { name: 'Increase Read value' }));
     fireEvent.click(screen.getByRole('button', { name: 'Log' }));
     expect(completions.recordCompletion).toHaveBeenCalledWith(expect.objectContaining({ habitId: 'h1', completed: false, value: 3 }));
-    await screen.findByRole('button', { name: 'Log Read' });
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(logButton()).toHaveTextContent('Mark done');
     expect(isDone()).toBe(false);
   });
 
@@ -110,24 +128,24 @@ describe('HabitBlockControl', () => {
     const { rerender, onDone } = renderHabit();
     expect(isDone()).toBe(false);
     rerender(<HabitBlockControl habit={habit()} dateKey={TODAY} todayKey={TODAY} completion={completion()} onDone={onDone} />);
-    expect(screen.getByRole('button', { name: 'Mark Read incomplete' })).toBeInTheDocument();
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
     rerender(<HabitBlockControl habit={habit()} dateKey={TODAY} todayKey={TODAY} completion={completion({ completed: false, done: false })} onDone={onDone} />);
-    expect(screen.getByRole('button', { name: 'Mark Read complete' })).toBeInTheDocument();
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('shows a visible error beside the mark when a save fails, and clears it on the next attempt', async () => {
+  it('shows a visible error beside the button when a save fails, and clears it on the next attempt', async () => {
     completions.recordCompletion.mockResolvedValueOnce({ data: null, error: new Error('Nope') });
     const { onDone } = renderHabit({ completion: completion() });
-    fireEvent.click(screen.getByRole('button', { name: 'Mark Read incomplete' }));
+    fireEvent.click(toggle());
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Nope');
     expect(alert).not.toHaveClass('sr-only');
-    expect(alert).toHaveClass('planner-occurrence-error');
-    expect(screen.getByRole('button', { name: 'Mark Read incomplete' })).toBeInTheDocument();
+    expect(alert).toHaveClass('planner-done-error');
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
     expect(onDone).not.toHaveBeenCalled();
     const retry = deferred<{ data: unknown; error: null }>();
     completions.recordCompletion.mockReturnValueOnce(retry.promise);
-    fireEvent.click(screen.getByRole('button', { name: 'Mark Read incomplete' }));
+    fireEvent.click(toggle());
     expect(screen.queryByRole('alert')).toBeNull();
     await act(async () => retry.resolve({ data: completion({ completed: false, done: false }), error: null }));
   });
@@ -136,11 +154,11 @@ describe('HabitBlockControl', () => {
     const onDone = vi.fn();
     completions.recordCompletion.mockResolvedValueOnce({ data: completion(), error: null });
     const { rerender } = render(<HabitBlockControl habit={habit()} dateKey={TODAY} todayKey={TODAY} completion={undefined} onDone={onDone} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Mark Read complete' }));
-    await screen.findByRole('button', { name: 'Mark Read incomplete' });
+    fireEvent.click(toggle());
+    await pressedSoon(true);
     const untick = deferred<{ data: unknown; error: null }>();
     completions.recordCompletion.mockReturnValueOnce(untick.promise);
-    fireEvent.click(screen.getByRole('button', { name: 'Mark Read incomplete' }));
+    fireEvent.click(toggle());
     // Refresh 1 (the tick) lands while the untick is still saving.
     rerender(<HabitBlockControl habit={habit()} dateKey={TODAY} todayKey={TODAY} completion={completion()} onDone={onDone} />);
     await act(async () => untick.resolve({ data: completion({ completed: false, done: false }), error: null }));
@@ -154,22 +172,22 @@ describe('HabitBlockControl', () => {
   it('a stepper failure keeps the popover open with the error, and reopening clears it', async () => {
     completions.recordCompletion.mockResolvedValue({ data: null, error: new Error('Not applicable') });
     renderHabit({ habit: habit({ type: 'count', target_value: 3 }), completion: completion({ value: 1, done: false }) });
-    fireEvent.click(screen.getByRole('button', { name: /^Log Read/ }));
+    fireEvent.click(logButton());
     fireEvent.click(screen.getByRole('button', { name: 'Increase Read value' }));
     fireEvent.click(screen.getByRole('button', { name: 'Log' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Not applicable');
     expect(screen.getByRole('dialog', { name: 'Log Read' })).toBeInTheDocument();
     expect(isDone()).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: /^Log Read/ }));
+    fireEvent.click(logButton());
     expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /^Log Read/ }));
+    fireEvent.click(logButton());
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Read value' })).toHaveValue('1');
   });
 
-  it('moves focus into the popover on open; Escape closes it and returns focus to the mark', () => {
+  it('moves focus into the popover on open; Escape closes it and returns focus to the button', () => {
     renderHabit({ habit: habit({ type: 'count', target_value: 3 }) });
-    const anchor = screen.getByRole('button', { name: /^Log Read/ });
+    const anchor = logButton();
     fireEvent.click(anchor);
     const input = screen.getByRole('textbox', { name: 'Read value' });
     expect(input).toHaveFocus();
@@ -179,16 +197,30 @@ describe('HabitBlockControl', () => {
     document.removeEventListener('keydown', onDocumentKey);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(anchor).toHaveFocus();
-    // Escape is used up by the popover; nothing else on the page reacts to it.
+    // Escape is used up by the popover; the editor dialog (listening on document) does not close.
     expect(onDocumentKey).not.toHaveBeenCalled();
+  });
+
+  it('Tab cycles inside the popover and never reaches the editor dialog focus trap', () => {
+    renderHabit({ habit: habit({ type: 'count', target_value: 3 }) });
+    fireEvent.click(logButton());
+    const save = screen.getByRole('button', { name: 'Log' });
+    save.focus();
+    const onDocumentKey = vi.fn();
+    document.addEventListener('keydown', onDocumentKey);
+    fireEvent.keyDown(save, { key: 'Tab' });
+    document.removeEventListener('keydown', onDocumentKey);
+    expect(onDocumentKey).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Log Read' }).contains(document.activeElement)).toBe(true);
+    expect(save).not.toHaveFocus();
   });
 
   it('a press anywhere outside closes the popover, even where propagation is stopped', () => {
     render(<>
       <HabitBlockControl habit={habit({ type: 'count', target_value: 3 })} dateKey={TODAY} todayKey={TODAY} completion={undefined} onDone={vi.fn()} />
-      <div data-testid="other" onPointerDown={(event) => event.stopPropagation()}>other block</div>
+      <div data-testid="other" onPointerDown={(event) => event.stopPropagation()}>other field</div>
     </>);
-    fireEvent.click(screen.getByRole('button', { name: /^Log Read/ }));
+    fireEvent.click(logButton());
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Increase Read value' }));
     expect(screen.getByRole('dialog', { name: 'Log Read' })).toBeInTheDocument();
     fireEvent.pointerDown(screen.getByTestId('other'));
@@ -203,12 +235,13 @@ describe('HabitBlockControl', () => {
   ])('a %s habit shows its seeded status read-only, with no button and no write', (_label, item) => {
     const { rerender, onDone } = renderHabit({ habit: item, completion: completion() });
     const before = mark();
-    expect(screen.getByRole('img', { name: 'Read complete' })).toBeInTheDocument();
+    expect(screen.getByText('Done')).toBeInTheDocument();
+    expect(screen.getByText('Log this habit from Home or Habits.')).toBeInTheDocument();
     expect(isDone()).toBe(true);
     expect(screen.queryByRole('button')).toBeNull();
     fireEvent.click(before);
     rerender(<HabitBlockControl habit={item} dateKey={TODAY} todayKey={TODAY} completion={completion({ completed: false, done: false })} onDone={onDone} />);
-    expect(screen.getByRole('img', { name: 'Read not complete' })).toBeInTheDocument();
+    expect(screen.getByText('Not done yet')).toBeInTheDocument();
     expect(isDone()).toBe(false);
     expect(mark()).toBe(before);
     expect(completions.recordCompletion).not.toHaveBeenCalled();
@@ -217,18 +250,18 @@ describe('HabitBlockControl', () => {
   it('a yes/no habit still toggles with one tap', () => {
     completions.recordCompletion.mockResolvedValue({ data: completion(), error: null });
     renderHabit();
-    fireEvent.click(screen.getByRole('button', { name: 'Mark Read complete' }));
+    fireEvent.click(toggle());
     expect(completions.recordCompletion).toHaveBeenCalledWith(expect.objectContaining({ habitId: 'h1', completed: true }));
   });
 
   it('keeps future days read-only', () => {
     renderHabit({ dateKey: '2026-08-28' });
-    expect(screen.getByText('Planned')).toBeInTheDocument();
+    expect(screen.getByText('Future days can’t be marked done yet.')).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
   });
 });
 
-describe('TaskBlockControl', () => {
+describe('TaskBlockControl (block editor)', () => {
   // Writes go to the profile's current day, worked out at save time.
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(`${TODAY}T12:00:00Z`)); });
   afterEach(() => vi.useRealTimers());
@@ -239,9 +272,10 @@ describe('TaskBlockControl', () => {
     dayTasks.setDayTaskCompleted.mockReturnValue(save.promise);
     renderTask(status());
     const before = mark();
-    fireEvent.click(screen.getByRole('button', { name: 'Mark Write report complete' }));
+    fireEvent.click(toggle());
     expect(dayTasks.setDayTaskCompleted).toHaveBeenCalledWith('t1', TODAY, true);
-    expect(screen.getByRole('button', { name: 'Mark Write report incomplete' })).toHaveAttribute('aria-pressed', 'true');
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
+    expect(toggle()).toHaveTextContent('Done');
     expect(mark()).toBe(before);
     expect(isDone()).toBe(true);
     await act(async () => save.resolve({ data: { completed_at: '2026-08-26T10:00:00Z' }, error: null }));
@@ -251,16 +285,16 @@ describe('TaskBlockControl', () => {
   it('yes/no unticks a done task for today', async () => {
     dayTasks.setDayTaskCompleted.mockResolvedValue({ data: { completed_at: null }, error: null });
     renderTask(status({ completed_at: '2026-08-25T10:00:00Z', done: true }));
-    fireEvent.click(screen.getByRole('button', { name: 'Mark Write report incomplete' }));
+    fireEvent.click(toggle());
     expect(dayTasks.setDayTaskCompleted).toHaveBeenCalledWith('t1', TODAY, false);
-    await screen.findByRole('button', { name: 'Mark Write report complete' });
+    await pressedSoon(false);
     expect(isDone()).toBe(false);
   });
 
   it('a linked list task ticks the same way', async () => {
     dayTasks.setDayTaskCompleted.mockResolvedValue({ data: { completed_at: '2026-08-26T10:00:00Z' }, error: null });
     renderTask(status({ source_task_id: 'list-1' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Mark Write report complete' }));
+    fireEvent.click(toggle());
     expect(dayTasks.setDayTaskCompleted).toHaveBeenCalledWith('t1', TODAY, true);
     await vi.waitFor(() => expect(isDone()).toBe(true));
   });
@@ -270,7 +304,7 @@ describe('TaskBlockControl', () => {
     // 18:00 UTC on the 26th is already 01:00 on the 27th in Jakarta (UTC+7).
     vi.setSystemTime(new Date(`${TODAY}T18:00:00Z`));
     renderTask(status(), 'Asia/Jakarta');
-    fireEvent.click(screen.getByRole('button', { name: 'Mark Write report complete' }));
+    fireEvent.click(toggle());
     expect(dayTasks.setDayTaskCompleted).toHaveBeenCalledWith('t1', '2026-08-27', true);
     await vi.waitFor(() => expect(isDone()).toBe(true));
   });
@@ -278,17 +312,17 @@ describe('TaskBlockControl', () => {
   it('reverts and shows a visible error when a tick fails', async () => {
     dayTasks.setDayTaskCompleted.mockResolvedValue({ data: null, error: new Error('Could not save') });
     renderTask(status());
-    fireEvent.click(screen.getByRole('button', { name: 'Mark Write report complete' }));
+    fireEvent.click(toggle());
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
     expect(screen.getByRole('alert')).not.toHaveClass('sr-only');
-    expect(screen.getByRole('button', { name: 'Mark Write report complete' })).toHaveAttribute('aria-pressed', 'false');
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
     expect(isDone()).toBe(false);
   });
 
   it('reverts when the action throws', async () => {
     dayTasks.setDayTaskCompleted.mockRejectedValue(new Error('offline'));
     renderTask(status());
-    fireEvent.click(screen.getByRole('button', { name: 'Mark Write report complete' }));
+    fireEvent.click(toggle());
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(isDone()).toBe(false);
   });
@@ -297,7 +331,7 @@ describe('TaskBlockControl', () => {
     dayTasks.updateDayTaskProgress.mockResolvedValue({ data: { current_value: 5 }, error: null });
     renderTask(status({ type: 'track', target_value: 5, target_unit: 'pages', current_value: 4 }));
     expect(isDone()).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: /^Log Write report/ }));
+    fireEvent.click(logButton());
     expect(screen.getByRole('dialog', { name: 'Log Write report' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Write report value' })).toHaveValue('4');
     fireEvent.click(screen.getByRole('button', { name: 'Increase Write report value' }));
@@ -305,14 +339,14 @@ describe('TaskBlockControl', () => {
     expect(dayTasks.updateDayTaskProgress).toHaveBeenCalledWith('t1', TODAY, 5);
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(isDone()).toBe(true);
-    expect(screen.getByRole('button', { name: 'Log Write report, done' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
   });
 
   it('track below target stays not done, and lowering a done value un-completes it', async () => {
     dayTasks.updateDayTaskProgress.mockResolvedValue({ data: { current_value: 4 }, error: null });
     renderTask(status({ type: 'track', target_value: 5, current_value: 5, done: true }));
     expect(isDone()).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: /^Log Write report/ }));
+    fireEvent.click(logButton());
     fireEvent.click(screen.getByRole('button', { name: 'Decrease Write report value' }));
     fireEvent.click(screen.getByRole('button', { name: 'Log' }));
     expect(dayTasks.updateDayTaskProgress).toHaveBeenCalledWith('t1', TODAY, 4);
@@ -322,7 +356,7 @@ describe('TaskBlockControl', () => {
   it('track failure reverts and keeps the popover open with the error', async () => {
     dayTasks.updateDayTaskProgress.mockResolvedValue({ data: null, error: new Error('Nope') });
     renderTask(status({ type: 'track', target_value: 1, current_value: 0 }));
-    fireEvent.click(screen.getByRole('button', { name: /^Log Write report/ }));
+    fireEvent.click(logButton());
     fireEvent.click(screen.getByRole('button', { name: 'Increase Write report value' }));
     fireEvent.click(screen.getByRole('button', { name: 'Log' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Nope');
@@ -334,7 +368,7 @@ describe('TaskBlockControl', () => {
     vi.setSystemTime(new Date('2026-08-26T14:05:00Z'));
     dayTasks.completeDayTaskAtTime.mockResolvedValue({ data: { completed_time: '14:05' }, error: null });
     renderTask(status({ type: 'time' }));
-    fireEvent.click(screen.getByRole('button', { name: /^Log Write report/ }));
+    fireEvent.click(logButton());
     const input = screen.getByLabelText('Completed time for Write report');
     expect(input).toHaveValue('14:05');
     expect(input).toHaveFocus();
@@ -350,7 +384,7 @@ describe('TaskBlockControl', () => {
 
   it('an open popover keeps its draft when fresh props arrive', () => {
     const { rerender } = renderTask(status({ type: 'track', target_value: 5, current_value: 1 }));
-    fireEvent.click(screen.getByRole('button', { name: /^Log Write report/ }));
+    fireEvent.click(logButton());
     fireEvent.click(screen.getByRole('button', { name: 'Increase Write report value' }));
     fireEvent.click(screen.getByRole('button', { name: 'Increase Write report value' }));
     rerender(<TaskBlockControl task={status({ type: 'track', target_value: 5, current_value: 2 })} timeZone="UTC" />);
@@ -362,7 +396,7 @@ describe('TaskBlockControl', () => {
     dayTasks.completeDayTaskAtTime.mockResolvedValue({ data: { completed_time: '08:15' }, error: null });
     renderTask(status({ type: 'time', completed_time: '07:30:00', done: true }));
     expect(isDone()).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Log Write report, done' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     const input = screen.getByLabelText('Completed time for Write report');
     expect(input).toHaveValue('07:30');
     fireEvent.change(input, { target: { value: '08:15' } });
@@ -374,19 +408,20 @@ describe('TaskBlockControl', () => {
   it('resyncs from new props', () => {
     const { rerender } = renderTask(status());
     rerender(<TaskBlockControl task={status({ completed_at: 'x', done: true })} timeZone="UTC" />);
-    expect(screen.getByRole('button', { name: 'Mark Write report incomplete' })).toBeInTheDocument();
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
     rerender(<TaskBlockControl task={status()} timeZone="UTC" />);
-    expect(screen.getByRole('button', { name: 'Mark Write report complete' })).toBeInTheDocument();
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('keeps the optimistic mark while a save is in flight, and never applies props that predate it', async () => {
     dayTasks.setDayTaskCompleted.mockResolvedValueOnce({ data: { completed_at: 'x' }, error: null });
     const { rerender } = renderTask(status());
-    fireEvent.click(screen.getByRole('button', { name: 'Mark Write report complete' }));
-    await screen.findByRole('button', { name: 'Mark Write report incomplete' });
+    fireEvent.click(toggle());
+    await vi.waitFor(() => expect(toggle()).not.toBeDisabled());
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
     const untick = deferred<{ data: unknown; error: null }>();
     dayTasks.setDayTaskCompleted.mockReturnValueOnce(untick.promise);
-    fireEvent.click(screen.getByRole('button', { name: 'Mark Write report incomplete' }));
+    fireEvent.click(toggle());
     expect(isDone()).toBe(false);
     // The tick's fresh data (a different key: done) lands while the untick is saving: held back.
     rerender(<TaskBlockControl task={status({ completed_at: 'x', done: true })} timeZone="UTC" />);

@@ -59,10 +59,25 @@ describe('buildPlannerOccurrences', () => {
     expect(datesOf('event')).toContain('2026-08-25');
   });
 
+  it('flags only real clashes with events and leaves lane layout to the grid', () => {
+    const single: PlannerEvent = { ...event, recurrence: null, start_date: '2026-08-25', start_time: '09:00', duration_minutes: 60, title: 'Team sync' };
+    const block = (id: string, source_type: 'task' | 'habit', start_time: string): PlannerBlock => ({ id, user_id: 'user', source_type, task_id: source_type === 'task' ? 'task' : null, habit_id: source_type === 'habit' ? 'habit' : null, start_date: '2026-08-25', start_time, duration_minutes: 60, reminder_offsets: [], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' });
+    const habit = { id: 'habit', user_id: 'user', category_id: null, name: 'Stretch', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, carry_over: false, created_at: '2026-08-01T00:00:00Z', updated_at: '' } satisfies Habit;
+    const items = buildPlannerOccurrences({
+      calendars: [calendar], events: [single], eventExceptions: [], blocks: [block('t', 'task', '09:30'), block('h', 'habit', '07:30')], blockExceptions: [], tasks: [], habits: [habit], notes: [],
+      rangeStart: '2026-08-25', rangeEnd: '2026-08-25', timeZone: 'UTC',
+    });
+    const byKind = (kind: string) => items.find((item) => item.kind === kind)!;
+    expect(byKind('event')).toMatchObject({ hasConflict: true, conflictsWith: ['task:t:2026-08-25'] });
+    expect(byKind('task')).toMatchObject({ hasConflict: true, conflictsWith: ['event:event:2026-08-25'] });
+    expect(byKind('habit')).toMatchObject({ hasConflict: false, conflictsWith: [] });
+    expect(items.every((item) => !('lane' in item) && !('laneCount' in item))).toBe(true);
+  });
+
   it('judges a moved habit block by its final date: moved onto a break day hides it, moved off one shows it (M8)', () => {
     const daily = { id: 'daily', user_id: 'user', category_id: null, name: 'Stretch', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, carry_over: false, created_at: '2026-08-01T00:00:00Z', updated_at: '' } satisfies Habit;
     const block: PlannerBlock = { id: 'd', user_id: 'user', source_type: 'habit', task_id: null, habit_id: 'daily', start_date: '2026-08-24', start_time: '07:00', duration_minutes: 30, reminder_offsets: [], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' };
-    const move = (id: string, original_date: string, moved_date: string) => ({ id, user_id: 'user', block_id: 'd', original_date, moved_date, start_time: null, duration_minutes: null, is_skipped: false, created_at: '', updated_at: '' });
+    const move = (id: string, original_date: string, moved_date: string) => ({ id, user_id: 'user', block_id: 'd', original_date, moved_date, start_time: null, duration_minutes: null, is_skipped: false, keep_in_place: false, created_at: '', updated_at: '' });
     const items = buildPlannerOccurrences({
       calendars: [], events: [], eventExceptions: [], blocks: [block],
       // 24 Aug (normal) moved onto 25 Aug (break); 26 Aug (break) moved off to 28 Aug.
@@ -71,5 +86,25 @@ describe('buildPlannerOccurrences', () => {
       rangeStart: '2026-08-24', rangeEnd: '2026-08-28', timeZone: 'UTC', breakDays: new Set(['2026-08-25', '2026-08-26']),
     });
     expect(items.map((item) => item.dateKey)).toEqual(['2026-08-27', '2026-08-28', '2026-08-28']);
+  });
+
+  it('marks items hidden by the privacy lock (private calendar, external event or calendar, habit, note) as isPrivate', () => {
+    const privateCalendar: PlannerCalendar = { ...calendar, id: 'private-calendar', is_private: true };
+    const single: PlannerEvent = { ...event, recurrence: null, start_date: '2026-08-25', start_time: '09:00', duration_minutes: 60 };
+    const habit = { id: 'habit', user_id: 'user', category_id: null, name: 'Therapy', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, carry_over: false, is_private: true, created_at: '2026-08-01T00:00:00Z', updated_at: '' } satisfies Habit;
+    const habitBlock: PlannerBlock = { id: 'hb', user_id: 'user', source_type: 'habit', task_id: null, habit_id: 'habit', start_date: '2026-08-25', start_time: '07:00', duration_minutes: 30, reminder_offsets: [], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' };
+    const externalCalendar = (id: string, isPrivate: boolean) => ({ id, user_id: 'user', connection_id: 'connection', provider_calendar_id: id, name: id, color_token: 'sky' as const, provider_color: null, calendar_timezone: 'UTC', is_visible: true, is_private: isPrivate, is_primary: false, is_read_only: true, created_at: '', updated_at: '' });
+    const externalEvent = (id: string, calendarId: string, isPrivate: boolean) => ({ id, user_id: 'user', connection_id: 'connection', external_calendar_id: calendarId, provider_event_id: id, title: id, is_all_day: false, start_at: '2026-08-25T12:00:00Z', end_at: '2026-08-25T13:00:00Z', start_date: null, end_date: null, location: null, notes: null, web_url: null, is_private: isPrivate, provider_updated_at: null, created_at: '', updated_at: '' });
+    const items = buildPlannerOccurrences({
+      calendars: [calendar, privateCalendar], events: [{ ...single, id: 'open' }, { ...single, id: 'secret', calendar_id: 'private-calendar' }], eventExceptions: [],
+      blocks: [habitBlock], blockExceptions: [], tasks: [], habits: [habit], notes: [],
+      externalConnections: [{ id: 'connection', user_id: 'user', provider: 'google', provider_account_id: 'account', account_email: null, account_name: null, token_expires_at: null, scopes: [], status: 'active', last_sync_at: null, last_error: null, created_at: '', updated_at: '' }],
+      externalCalendars: [externalCalendar('work', false), externalCalendar('secret-calendar', true)],
+      externalEvents: [externalEvent('ext-open', 'work', false), externalEvent('ext-private', 'work', true), externalEvent('ext-in-private-calendar', 'secret-calendar', false)],
+      rangeStart: '2026-08-25', rangeEnd: '2026-08-25', timeZone: 'UTC',
+    });
+    const privacy = Object.fromEntries(items.map((item) => [item.sourceId, item.isPrivate === true]));
+    expect(privacy).toEqual({ open: false, secret: true, hb: true, 'ext-open': false, 'ext-private': true, 'ext-in-private-calendar': true });
+    expect(items.find((item) => item.sourceId === 'open')).not.toHaveProperty('isPrivate');
   });
 });

@@ -39,7 +39,7 @@ describe('selectUnplannedDueHabits', () => {
     const habits = [clockIn];
     const blocks = [habitBlock('b1', 'h1')];
     const blockExceptions: PlannerBlockException[] = [
-      { id: 'x1', user_id: 'user', block_id: 'b1', original_date: selectedDateKey, is_skipped: true, moved_date: null, start_time: null, duration_minutes: null, created_at: '', updated_at: '' },
+      { id: 'x1', user_id: 'user', block_id: 'b1', original_date: selectedDateKey, is_skipped: true, moved_date: null, start_time: null, duration_minutes: null, keep_in_place: false, created_at: '', updated_at: '' },
     ];
     const occurrences = occurrencesFor(habits, blocks, blockExceptions);
     const result = selectUnplannedDueHabits({ habits, dueHabits: [clockIn], blocks, occurrences, selectedDateKey, weekday });

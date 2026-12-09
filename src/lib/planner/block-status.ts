@@ -2,7 +2,7 @@ import { isDayTaskComplete } from '@/lib/daily-progress';
 import { applyDayTaskStatesAsOf } from '@/lib/day-tasks/state';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
 import type { DayTask, DayTaskState, Habit, HabitCompletion } from '@/types/database';
-import type { PlannerBlockTaskStatus, PlannerHabitCompletion } from '@/types/planner';
+import type { PlannerBlockTaskStatus, PlannerHabitCompletion, PlannerOccurrence, PlannerWeekData } from '@/types/planner';
 
 export function plannerHabitCompletionKey(habitId: string, dateKey: string) {
   return `${habitId}:${dateKey}`;
@@ -42,4 +42,20 @@ export function buildPlannerBlockTaskStatus(
     };
   }
   return result;
+}
+
+/**
+ * Whether a block occurrence is done, from loaded week data (occurrence sourceId = block id): a task block when its day
+ * task is complete as of today (blockTaskStatus), a habit block when the habit's completion on the date the occurrence
+ * lands on is complete (habitCompletions). Anything else, or a status that was not loaded, is not done.
+ */
+export function plannerBlockDoneCheck(data: Pick<PlannerWeekData, 'blocks' | 'habitCompletions' | 'blockTaskStatus'>) {
+  const { habitCompletions, blockTaskStatus } = data;
+  const blockById = new Map(data.blocks.map((block) => [block.id, block]));
+  return (occurrence: PlannerOccurrence) => {
+    const block = blockById.get(occurrence.sourceId);
+    if (occurrence.kind === 'task') return Boolean(block?.task_id && blockTaskStatus?.[block.task_id]?.done);
+    if (occurrence.kind !== 'habit' || !block?.habit_id) return false;
+    return Boolean(habitCompletions?.[plannerHabitCompletionKey(block.habit_id, occurrence.dateKey)]?.done);
+  };
 }

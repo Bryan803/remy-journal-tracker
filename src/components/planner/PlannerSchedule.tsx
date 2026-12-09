@@ -1,15 +1,18 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { formatCalendarDateKey } from '@/lib/calendar-date';
-import { minutesFromTime, timeFromMinutes } from '@/lib/planner/time';
-import { dropTimeFromPointer, snapDeltaMinutes, snapMinutesFromOffset } from '@/lib/planner/drop';
+import { localPartsFromTimestamp, minutesFromTime, timeFromMinutes } from '@/lib/planner/time';
+import { dropTimeFromPointer, PLANNER_SNAP_MINUTES, snapDeltaMinutes, snapMinutesFromOffset, snapStartMinutes } from '@/lib/planner/drop';
+import { DEFAULT_PLANNER_HOUR_HEIGHT } from '@/lib/planner/zoom';
+import { layoutPlannerDay, type PlannerBlockSlot, type PlannerDayLayout } from '@/lib/planner/overlap';
+import { segmentForDate } from '@/lib/planner/segments';
 import type { PlannerOccurrence } from '@/types/planner';
 import { LateBadge } from '@/components/ui/LateBadge';
 import './planner.css';
 
-const HOUR_HEIGHT = 64;
-const DAY_MINUTES = 1440;
+/** Smallest block length in pixels along the time axis; the lane packing uses the same value so short blocks never draw over the next one. */
+const MIN_BLOCK_PX = { vertical: 28, horizontal: 34 } as const;
 
 interface PlannerScheduleProps {
   dates: string[];
@@ -22,51 +25,65 @@ interface PlannerScheduleProps {
   onOpen: (occurrence: PlannerOccurrence) => void;
   onDropItem?: (dateKey: string, startTime: string) => void;
   onReschedule?: (item: PlannerOccurrence, newStartTime: string) => void;
-  /** Optional per-occurrence completion control rendered inside habit and task blocks. */
-  renderBlockControl?: (item: PlannerOccurrence) => ReactNode;
+  /** Whether a habit or task block is done; done blocks are drawn muted with a struck-through title. */
+  isDone?: (item: PlannerOccurrence) => boolean;
   /** Whole days an occurrence is late (0 = not late); shown as a LateBadge on its card. */
   lateDaysFor?: (item: PlannerOccurrence) => number;
+  /** Pixels per hour on the time axis (the zoom level). Drives drawing, lane packing, drag, drop and drag-to-create. */
+  hourHeight?: number;
+  /** Blocks that were just moved (occurrenceKeys); they are outlined briefly. A new `seq` replays the outline. */
+  highlight?: { keys: ReadonlySet<string>; seq: number } | null;
+  /** Blocks auto-resolve moved this session (occurrenceKeys); they carry a MOVED tag. */
+  autoMovedKeys?: ReadonlySet<string>;
+  /** The profile time zone: places the Now line and the opening scroll. Without it the device clock is used. */
+  timeZone?: string;
 }
 
-function segmentForDate(item: PlannerOccurrence, dateKey: string) {
-  if (item.isAllDay || item.dateKey > dateKey || item.endDateKey < dateKey) return null;
-  const start = item.dateKey === dateKey ? minutesFromTime(item.startTime ?? '00:00') : 0;
-  const originalStart = minutesFromTime(item.startTime ?? '00:00');
-  const totalEnd = originalStart + (item.durationMinutes ?? 0);
-  const dayOffset = Math.round((Date.parse(`${dateKey}T00:00:00Z`) - Date.parse(`${item.dateKey}T00:00:00Z`)) / 86_400_000);
-  const end = Math.min(DAY_MINUTES, totalEnd - dayOffset * DAY_MINUTES);
-  return end > start ? { start, duration: end - start } : null;
+/** Minutes since midnight of `date` in `timeZone` (the device's zone when none is given). */
+function clockMinutes(date: Date, timeZone?: string) {
+  if (!timeZone) return date.getHours() * 60 + date.getMinutes();
+  return minutesFromTime(localPartsFromTimestamp(date.toISOString(), timeZone).time);
 }
 
-function HourLabels({ horizontal = false }: { horizontal?: boolean }) {
-  return <>{Array.from({ length: 24 }, (_, hour) => <span key={hour} className={horizontal ? 'planner-hour-horizontal' : 'planner-hour-label'} style={horizontal ? { left: `${hour * HOUR_HEIGHT}px` } : { top: `${hour * HOUR_HEIGHT}px` }}>{String(hour).padStart(2, '0')}:00</span>)}</>;
+/** Pointer travel (px) below which a press on the grid counts as a click rather than a drag-to-create. */
+const CLICK_SLOP_PX = 6;
+
+function HourLabels({ hourHeight, horizontal = false }: { hourHeight: number; horizontal?: boolean }) {
+  return <>{Array.from({ length: 24 }, (_, hour) => <span key={hour} className={horizontal ? 'planner-hour-horizontal' : 'planner-hour-label'} style={horizontal ? { left: `${hour * hourHeight}px` } : { top: `${hour * hourHeight}px` }}>{String(hour).padStart(2, '0')}:00</span>)}</>;
 }
 
-function OccurrenceCard({ item, dateKey, orientation, onOpen, onReschedule, renderBlockControl, lateDaysFor }: { item: PlannerOccurrence; dateKey: string; orientation: 'vertical' | 'horizontal'; onOpen: (item: PlannerOccurrence) => void; onReschedule?: (item: PlannerOccurrence, newStartTime: string) => void; renderBlockControl?: (item: PlannerOccurrence) => ReactNode; lateDaysFor?: (item: PlannerOccurrence) => number }) {
+function OccurrenceCard({ item, dateKey, slot, orientation, hourHeight, onOpen, onReschedule, isDone, lateDaysFor, movedSeq = null, autoMoved = false }: { item: PlannerOccurrence; dateKey: string; slot: PlannerBlockSlot; orientation: 'vertical' | 'horizontal'; hourHeight: number; onOpen: (item: PlannerOccurrence) => void; onReschedule?: (item: PlannerOccurrence, newStartTime: string) => void; isDone?: (item: PlannerOccurrence) => boolean; lateDaysFor?: (item: PlannerOccurrence) => number; movedSeq?: number | null; autoMoved?: boolean }) {
   const segment = segmentForDate(item, dateKey);
   const [dragMinutes, setDragMinutes] = useState<number | null>(null);
   const dragState = useRef<{ pointerId: number; startClient: number; moved: boolean } | null>(null);
   if (!segment) return null;
-  const laneCount = item.laneCount ?? 1;
-  const lane = item.lane ?? 0;
+  const { lane, laneSpan, laneCount } = slot;
+  const crossOffset = `calc(${lane / laneCount * 100}% + 2px)`;
+  const crossSize = `calc(${laneSpan / laneCount * 100}% - 4px)`;
+  const minLength = MIN_BLOCK_PX[orientation];
   // Rescheduling shifts the start minute of the block on its own day; only the first day of a multi-day item is draggable.
   const draggable = Boolean(onReschedule) && !item.isReadOnly && item.kind !== 'external' && dateKey === item.dateKey;
   const shownStart = dragMinutes ?? segment.start;
   const style = orientation === 'vertical'
-    ? { top: `${shownStart / 60 * HOUR_HEIGHT}px`, height: `${Math.max(28, segment.duration / 60 * HOUR_HEIGHT)}px`, left: `calc(${lane / laneCount * 100}% + 2px)`, width: `calc(${100 / laneCount}% - 4px)` }
-    : { left: `${shownStart / 60 * HOUR_HEIGHT}px`, width: `${Math.max(34, segment.duration / 60 * HOUR_HEIGHT)}px`, top: `calc(${lane / laneCount * 100}% + 2px)`, height: `calc(${100 / laneCount}% - 4px)` };
+    ? { top: `${shownStart / 60 * hourHeight}px`, height: `${Math.max(minLength, segment.duration / 60 * hourHeight)}px`, left: crossOffset, width: crossSize }
+    : { left: `${shownStart / 60 * hourHeight}px`, width: `${Math.max(minLength, segment.duration / 60 * hourHeight)}px`, top: crossOffset, height: crossSize };
   // Short blocks (< 30 min) have no room for the meta line; the time is kept in the aria-label and title.
   const showMeta = (item.durationMinutes ?? 60) >= 30;
-  const metaText = `${dateKey === item.dateKey ? item.startTime : 'Continued'}${item.providerLabel ? ` · ${item.provider === 'microsoft' ? 'Outlook' : 'Google'}` : ''}${item.hasConflict ? ' · Conflict' : ''}`;
+  const startLabel = timeFromMinutes(minutesFromTime(item.startTime ?? '00:00'));
+  const metaText = `${dateKey === item.dateKey ? startLabel : 'Continued'}${item.providerLabel ? ` · ${item.provider === 'microsoft' ? 'Outlook' : 'Google'}` : ''}${item.hasConflict ? ' · Conflict' : ''}`;
   const cancelDrag = () => { dragState.current = null; setDragMinutes(null); };
-  const clampStart = (minutes: number) => Math.max(0, Math.min(1440 - 15, Math.round(minutes / 15) * 15));
-  const blockControl = (item.kind === 'habit' || item.kind === 'task') && dateKey === item.dateKey ? renderBlockControl?.(item) : null;
+  const done = (item.kind === 'habit' || item.kind === 'task') && Boolean(isDone?.(item));
   const lateDays = dateKey === item.dateKey ? Math.floor(lateDaysFor?.(item) ?? 0) : 0;
+  const moved = movedSeq !== null;
+  // The tag needs the meta line's room; a short block keeps only the outline and the spoken label.
+  const showTag = autoMoved && showMeta && dateKey === item.dateKey;
   return <div
     role="button"
     tabIndex={0}
-    className={`planner-occurrence planner-${item.kind} ${dragMinutes !== null ? 'is-dragging' : ''}`}
+    className={`planner-occurrence planner-${item.kind} ${done ? 'is-done' : ''} ${moved ? 'is-moved' : ''} ${dragMinutes !== null ? 'is-dragging' : ''}`}
     data-color={item.colorToken}
+    // Alternates the outline animation so a second move of the same block replays it.
+    data-replay={moved ? movedSeq % 2 : undefined}
     style={style}
     title={metaText}
     onPointerDown={(event) => {
@@ -79,9 +96,9 @@ function OccurrenceCard({ item, dateKey, orientation, onOpen, onReschedule, rend
       const state = dragState.current;
       if (!state || state.pointerId !== event.pointerId) return;
       const delta = (orientation === 'vertical' ? event.clientY : event.clientX) - state.startClient;
-      const snapped = snapDeltaMinutes(delta);
+      const snapped = snapDeltaMinutes(delta, hourHeight);
       if (snapped !== 0) state.moved = true;
-      setDragMinutes(clampStart(segment.start + snapped));
+      setDragMinutes(snapStartMinutes(segment.start + snapped));
     }}
     onPointerUp={(event) => {
       const state = dragState.current;
@@ -101,22 +118,21 @@ function OccurrenceCard({ item, dateKey, orientation, onOpen, onReschedule, rend
       if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); event.stopPropagation(); onOpen(item); }
     }}
     onClick={(event) => { event.stopPropagation(); if (!draggable && event.target === event.currentTarget) onOpen(item); }}
-    aria-label={`${item.title}, ${dateKey} at ${item.startTime}${item.providerLabel ? `, from ${item.providerLabel}, read only` : ''}${item.hasConflict ? ', conflicts with another item' : ''}${lateDays > 0 ? `, late ${lateDays === 1 ? '1 day' : `${lateDays} days`}` : ''}${draggable ? ', drag to reschedule' : ''}`}
+    aria-label={`${item.title}, ${dateKey} at ${startLabel}${item.providerLabel ? `, from ${item.providerLabel}, read only` : ''}${item.hasConflict ? ', conflicts with another item' : ''}${done ? ', done' : ''}${autoMoved ? ', moved automatically' : ''}${lateDays > 0 ? `, late ${lateDays === 1 ? '1 day' : `${lateDays} days`}` : ''}${draggable ? ', drag to reschedule' : ''}`}
   >
-    <span className="planner-occurrence-title">{item.title}</span>
+    {showTag
+      ? <span className="planner-occurrence-heading"><span className="planner-occurrence-title">{item.title}</span><span className="planner-moved-tag" aria-hidden="true">Moved</span></span>
+      : <span className="planner-occurrence-title">{item.title}</span>}
     {lateDays > 0 && <span className="block max-w-full"><LateBadge days={lateDays} className="px-1.5 py-0 text-[0.6rem] leading-4" /></span>}
     {showMeta && <span className="planner-occurrence-meta">{dragMinutes !== null ? timeFromMinutes(dragMinutes) : metaText}</span>}
-    {/* Pointer and Enter/Space on the control (or inside its popover) stay out of the card and the timeline under it. */}
-    {blockControl && <span className="planner-occurrence-control" onPointerDown={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}>{blockControl}</span>}
   </div>;
 }
 
-function InteractiveTimeGrid({ dateKey, children, orientation, onCreate, onDropItem }: { dateKey: string; children: React.ReactNode; orientation: 'vertical' | 'horizontal'; onCreate: (dateKey: string, startTime: string, duration: number) => void; onDropItem?: (dateKey: string, startTime: string) => void }) {
+function InteractiveTimeGrid({ dateKey, children, orientation, hourHeight, onCreate, onDropItem }: { dateKey: string; children: React.ReactNode; orientation: 'vertical' | 'horizontal'; hourHeight: number; onCreate: (dateKey: string, startTime: string, duration: number) => void; onDropItem?: (dateKey: string, startTime: string) => void }) {
   const startRef = useRef<number | null>(null);
-  const offset = (event: React.PointerEvent<HTMLDivElement>) => {
+  const pixelOffset = (event: React.PointerEvent<HTMLDivElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect();
-    const pixels = orientation === 'vertical' ? event.clientY - bounds.top : event.clientX - bounds.left;
-    return snapMinutesFromOffset(pixels);
+    return orientation === 'vertical' ? event.clientY - bounds.top : event.clientX - bounds.left;
   };
   return <div
     className={orientation === 'vertical' ? 'planner-time-column' : 'planner-time-row'}
@@ -128,22 +144,25 @@ function InteractiveTimeGrid({ dateKey, children, orientation, onCreate, onDropI
     onDrop={onDropItem ? (event) => {
       event.preventDefault();
       const bounds = event.currentTarget.getBoundingClientRect();
-      const { startTime } = dropTimeFromPointer({ clientX: event.clientX, clientY: event.clientY }, { top: bounds.top, left: bounds.left }, orientation);
+      const { startTime } = dropTimeFromPointer({ clientX: event.clientX, clientY: event.clientY }, { top: bounds.top, left: bounds.left }, orientation, hourHeight);
       onDropItem(dateKey, startTime);
     } : undefined}
-    onPointerDown={(event) => { startRef.current = offset(event); event.currentTarget.setPointerCapture(event.pointerId); }}
+    onPointerDown={(event) => { startRef.current = pixelOffset(event); event.currentTarget.setPointerCapture(event.pointerId); }}
     onPointerUp={(event) => {
       if (startRef.current === null) return;
-      const end = offset(event);
-      const start = Math.min(startRef.current, end);
-      const moved = Math.abs(end - startRef.current);
-      onCreate(dateKey, timeFromMinutes(start), moved < 15 ? 60 : Math.max(15, moved + 15));
+      const startPixels = startRef.current;
+      const endPixels = pixelOffset(event);
       startRef.current = null;
+      const from = snapMinutesFromOffset(Math.min(startPixels, endPixels), hourHeight);
+      // A click (no real travel) opens the editor with the default hour; a drag covers every 5-minute mark it touched.
+      if (Math.abs(endPixels - startPixels) < CLICK_SLOP_PX) { onCreate(dateKey, timeFromMinutes(from), 60); return; }
+      const to = snapMinutesFromOffset(Math.max(startPixels, endPixels), hourHeight);
+      onCreate(dateKey, timeFromMinutes(from), Math.max(PLANNER_SNAP_MINUTES, to - from + PLANNER_SNAP_MINUTES));
     }}
   >{children}</div>;
 }
 
-export function PlannerSchedule({ dates, selectedDate, todayKey, orientation, occurrences, onSelectDate, onCreate, onOpen, onDropItem, onReschedule, renderBlockControl, lateDaysFor }: PlannerScheduleProps) {
+export function PlannerSchedule({ dates, selectedDate, todayKey, orientation, occurrences, onSelectDate, onCreate, onOpen, onDropItem, onReschedule, isDone, lateDaysFor, hourHeight = DEFAULT_PLANNER_HOUR_HEIGHT, highlight = null, autoMovedKeys, timeZone }: PlannerScheduleProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => new Date());
   const timed = useMemo(() => occurrences.filter((item) => !item.isAllDay), [occurrences]);
@@ -156,16 +175,46 @@ export function PlannerSchedule({ dates, selectedDate, todayKey, orientation, oc
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
+  // The time at the leading edge is tracked from scroll events, never read back after a zoom: when
+  // the canvas shrinks the browser clamps the live offset before layout effects run, so reading it
+  // there would rescale an already-clamped value.
+  const scrolledHourHeight = useRef(hourHeight);
+  const edgeHours = useRef(0);
+  const writeOffset = (scroller: HTMLDivElement, offset: number) => {
+    if (orientation === 'vertical') scroller.scrollTop = offset;
+    else scroller.scrollLeft = offset;
+  };
+  const trackScroll = (event: React.UIEvent<HTMLDivElement>) => {
+    const scroller = event.currentTarget;
+    edgeHours.current = (orientation === 'vertical' ? scroller.scrollTop : scroller.scrollLeft) / scrolledHourHeight.current;
+  };
   useEffect(() => {
-    const hour = selectedDate === todayKey ? Math.max(0, new Date().getHours() - 1) : 6;
-    if (scrollRef.current) {
-      if (orientation === 'vertical') scrollRef.current.scrollTop = hour * HOUR_HEIGHT;
-      else scrollRef.current.scrollLeft = hour * HOUR_HEIGHT;
-    }
-  }, [orientation, selectedDate, todayKey]);
-  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+    const hour = selectedDate === todayKey ? Math.max(0, Math.floor(clockMinutes(new Date(), timeZone) / 60) - 1) : 6;
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    edgeHours.current = hour;
+    writeOffset(scroller, hour * scrolledHourHeight.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orientation, selectedDate, todayKey, timeZone]);
+  useLayoutEffect(() => {
+    const from = scrolledHourHeight.current;
+    scrolledHourHeight.current = hourHeight;
+    const scroller = scrollRef.current;
+    if (!scroller || from === hourHeight) return;
+    writeOffset(scroller, edgeHours.current * hourHeight);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hourHeight, orientation]);
+  const nowMinutes = clockMinutes(now, timeZone);
+  const layouts = useMemo(() => {
+    const options = { hourHeight, minBlockPx: MIN_BLOCK_PX[orientation] };
+    return new Map<string, PlannerDayLayout>(dates.map((dateKey) => [dateKey, layoutPlannerDay(timed, dateKey, options)]));
+  }, [dates, hourHeight, orientation, timed]);
+  const cardsFor = (dateKey: string) => timed.map((item) => {
+    const slot = layouts.get(dateKey)?.get(item.occurrenceKey);
+    return slot ? <OccurrenceCard key={`${item.occurrenceKey}:${dateKey}`} item={item} dateKey={dateKey} slot={slot} orientation={orientation} hourHeight={hourHeight} onOpen={onOpen} onReschedule={onReschedule} isDone={isDone} lateDaysFor={lateDaysFor} movedSeq={highlight?.keys.has(item.occurrenceKey) ? highlight.seq : null} autoMoved={autoMovedKeys?.has(item.occurrenceKey) ?? false} /> : null;
+  });
 
-  return <section className="planner-schedule" style={{ '--planner-days': dates.length } as React.CSSProperties} aria-label={`${dates.length === 1 ? 'Day' : 'Weekly'} schedule, ${orientation} time axis`}>
+  return <section className="planner-schedule" style={{ '--planner-days': dates.length, '--planner-hour': `${hourHeight}px` } as React.CSSProperties} aria-label={`${dates.length === 1 ? 'Day' : 'Weekly'} schedule, ${orientation} time axis`}>
     <div className="planner-day-headings" role="row">
       <div className="planner-time-corner" />
       {dates.map((dateKey) => <button key={dateKey} type="button" onClick={() => onSelectDate(dateKey)} className={`planner-day-heading ${dateKey === selectedDate ? 'is-selected' : ''} ${dateKey === todayKey ? 'is-today' : ''}`} aria-current={dateKey === selectedDate ? 'date' : undefined}>
@@ -198,22 +247,22 @@ export function PlannerSchedule({ dates, selectedDate, todayKey, orientation, oc
         })}
       </div>
     </div>
-    <div ref={scrollRef} className={`planner-scroll planner-scroll-${orientation}`}>
+    <div ref={scrollRef} onScroll={trackScroll} className={`planner-scroll planner-scroll-${orientation}`}>
       {orientation === 'vertical' ? <div className="planner-vertical-canvas" role="grid">
-        <div className="planner-time-gutter"><HourLabels /></div>
+        <div className="planner-time-gutter"><HourLabels hourHeight={hourHeight} /></div>
         {dates.map((dateKey) => <div key={dateKey} className={`planner-date-column ${dateKey === selectedDate ? 'is-selected' : ''}`} data-date={dateKey}>
-          <InteractiveTimeGrid dateKey={dateKey} orientation="vertical" onCreate={onCreate} onDropItem={onDropItem}>
-            {timed.map((item) => <OccurrenceCard key={`${item.occurrenceKey}:${dateKey}`} item={item} dateKey={dateKey} orientation="vertical" onOpen={onOpen} onReschedule={onReschedule} renderBlockControl={renderBlockControl} lateDaysFor={lateDaysFor} />)}
-            {dateKey === todayKey && <div className="planner-now-line" style={{ top: `${nowMinutes / 60 * HOUR_HEIGHT}px` }}><span>Now</span></div>}
+          <InteractiveTimeGrid dateKey={dateKey} orientation="vertical" hourHeight={hourHeight} onCreate={onCreate} onDropItem={onDropItem}>
+            {cardsFor(dateKey)}
+            {dateKey === todayKey && <div className="planner-now-line" style={{ top: `${nowMinutes / 60 * hourHeight}px` }}><span>Now</span></div>}
           </InteractiveTimeGrid>
         </div>)}
       </div> : <div className="planner-horizontal-wrap">
-        <div className="planner-horizontal-hours"><HourLabels horizontal /></div>
+        <div className="planner-horizontal-hours"><HourLabels hourHeight={hourHeight} horizontal /></div>
         {dates.map((dateKey) => <div key={dateKey} className={`planner-horizontal-day ${dateKey === selectedDate ? 'is-selected' : ''}`}>
           <button type="button" className="planner-horizontal-label" onClick={() => onSelectDate(dateKey)}>{formatCalendarDateKey(dateKey, { weekday: 'short', day: '2-digit' })}</button>
-          <InteractiveTimeGrid dateKey={dateKey} orientation="horizontal" onCreate={onCreate} onDropItem={onDropItem}>
-            {timed.map((item) => <OccurrenceCard key={`${item.occurrenceKey}:${dateKey}`} item={item} dateKey={dateKey} orientation="horizontal" onOpen={onOpen} onReschedule={onReschedule} renderBlockControl={renderBlockControl} lateDaysFor={lateDaysFor} />)}
-            {dateKey === todayKey && <div className="planner-now-line-horizontal" style={{ left: `${nowMinutes / 60 * HOUR_HEIGHT}px` }}><span>Now</span></div>}
+          <InteractiveTimeGrid dateKey={dateKey} orientation="horizontal" hourHeight={hourHeight} onCreate={onCreate} onDropItem={onDropItem}>
+            {cardsFor(dateKey)}
+            {dateKey === todayKey && <div className="planner-now-line-horizontal" style={{ left: `${nowMinutes / 60 * hourHeight}px` }}><span>Now</span></div>}
           </InteractiveTimeGrid>
         </div>)}
       </div>}

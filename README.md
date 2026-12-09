@@ -69,7 +69,10 @@ private storage with short-lived signed URLs.
   completed" statistic, and a 30-day history with deleted-task restoration.
 - **Planner:** Day/Week views with vertical or horizontal timelines, recurring
   events, all-day spans, task sessions, habit blocks, drag-and-drop, in-app
-  reminders, and daily logs with reusable typed templates.
+  reminders, and daily logs with reusable typed templates. Overlapping items
+  sit side by side; durations use 5-minute steps; three zoom levels; tasks and
+  habits that clash with events can be moved (with Undo), or moved
+  automatically within working hours when auto-resolve is on.
 - **Journal and notes:** CodeMirror Markdown live preview, checklists, journal
   templates, autosave, image captions/reordering/downloads, and pinned or
   completed notes with reminders.
@@ -159,7 +162,7 @@ and saved browser sessions out of version control.
 | `/private` | PIN-protected habits, entries, and notes |
 | `/stats` | Statistics and scoped habit entry logs |
 | `/settings` | Time zone, themes, privacy, and settings links |
-| `/settings/planner` | External calendar accounts and daily-log templates |
+| `/settings/planner` | Working hours, auto-resolve, external calendar accounts, and daily-log templates |
 | `/settings/data` | YAML backup/restore and legacy data exports/import |
 | `/login` · `/forgot-password` · `/reset-password` | Authentication |
 

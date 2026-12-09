@@ -1,9 +1,13 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { loadProfileForUser } from '@/lib/auth/current';
+import { loadPlannerPreferencesForUser, loadProfileForUser } from '@/lib/auth/current';
 import { createClient } from '@/lib/supabase/server';
-import { addCalendarDays } from '@/lib/calendar-date';
+import { addCalendarDays, startOfCalendarWeek } from '@/lib/calendar-date';
+import { planPlannerAutoResolve } from '@/lib/planner/auto-resolve';
+import { plannerBlockDoneCheck } from '@/lib/planner/block-status';
+import { findDraftConflicts } from '@/lib/planner/conflicts';
+import type { PlannerFreeSlot } from '@/lib/planner/free-slots';
 import { assertPlannerWeek, loadPlannerWeekForUser, loadUpcomingPlannerReminderCuesForUser, type PlannerReadContext } from '@/lib/planner/load-week';
 import { expandPlannerRecurrence } from '@/lib/planner/recurrence';
 import {
@@ -11,6 +15,7 @@ import {
   optionalText,
   requireText,
   validateDate,
+  validateDurationMinutes,
   validateLogFields,
   validateLogValues,
   validateRecurrence,
@@ -29,6 +34,7 @@ import type {
   PlannerLogTemplate,
   PlannerLogValue,
   PlannerLogWeekdayDefault,
+  PlannerOccurrence,
   PlannerRecurrenceRule,
   PlannerWeekData,
 } from '@/types/planner';
@@ -61,13 +67,18 @@ function plannerRefresh() {
   revalidatePath('/');
 }
 
-/** Verified subject, profile time zone and privacy state for a client-callable planner read. */
-async function plannerReadContext(): Promise<PlannerReadContext> {
-  const { supabase, userId } = await authenticatedClient();
+/** Profile time zone and privacy state for an already verified subject. */
+async function readContextFor(supabase: Awaited<ReturnType<typeof createClient>>, userId: string): Promise<PlannerReadContext> {
   const [includePrivate, { data: profileData }] = await Promise.all([
     isPrivacyUnlocked(), loadProfileForUser(supabase, userId),
   ]);
   return { supabase, userId, timeZone: profileData?.timezone ?? 'UTC', includePrivate };
+}
+
+/** Verified subject, profile time zone and privacy state for a client-callable planner read. */
+async function plannerReadContext(): Promise<PlannerReadContext> {
+  const { supabase, userId } = await authenticatedClient();
+  return readContextFor(supabase, userId);
 }
 
 export async function loadPlannerWeek(startDateKey: string, selectedDateKey: string): Promise<PlannerWeekData> {
@@ -162,8 +173,7 @@ function validateEventInput(input: PlannerEventInput) {
   const startDate = validateDate(input.startDate);
   const recurrence = validateRecurrence(input.recurrence);
   if (recurrence) expandPlannerRecurrence(startDate, recurrence, startDate, startDate);
-  const duration = input.isAllDay ? null : Number(input.durationMinutes ?? 60);
-  if (duration !== null && (!Number.isInteger(duration) || duration < 15 || duration > 2880 || duration % 15 !== 0)) throw new Error('Duration must use 15-minute steps.');
+  const duration = input.isAllDay ? null : validateDurationMinutes(input.durationMinutes ?? 60, 2880);
   const allDayDuration = input.isAllDay ? Number(input.allDayDurationDays ?? 1) : 1;
   if (!Number.isInteger(allDayDuration) || allDayDuration < 1 || allDayDuration > 366) throw new Error('All-day duration must be between 1 and 366 days.');
   return {
@@ -294,8 +304,7 @@ export interface PlannerBlockInput {
 }
 
 function validateBlockInput(input: PlannerBlockInput) {
-  const duration = Number(input.durationMinutes);
-  if (!Number.isInteger(duration) || duration < 15 || duration > 1440 || duration % 15 !== 0) throw new Error('Duration must use 15-minute steps.');
+  const duration = validateDurationMinutes(input.durationMinutes, 1440);
   const quota = [...new Set(input.quotaWeekdays ?? [])].map(Number);
   if (quota.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) throw new Error('Preferred weekdays are invalid.');
   return {
@@ -364,26 +373,258 @@ export async function deletePlannerBlock(id: string): Promise<PlannerActionResul
   } catch (error) { return failure(error); }
 }
 
+type PlannerBlockPlacement = Pick<PlannerBlock, 'id' | 'source_type' | 'start_time' | 'duration_minutes'>;
+
+/**
+ * Whether a block occurrence placed at `dateKey`/`startTime` for `durationMinutes` overlaps an event (Remy or external),
+ * judged on fresh server data with the shared conflict rule. Private events always count, matching auto-resolve, so a
+ * block placed on a hidden private event is pinned rather than moved away later; only a boolean leaves this function.
+ * Any read failure counts as no clash: the move is then saved without a pin instead of failing.
+ */
+async function placementClashesWithEvent(supabase: Awaited<ReturnType<typeof createClient>>, userId: string, block: PlannerBlockPlacement, originalDate: string, dateKey: string, startTime: string, durationMinutes: number) {
+  try {
+    const context = await readContextFor(supabase, userId);
+    const week = await loadPlannerWeekForUser({ ...context, includePrivate: true }, startOfCalendarWeek(dateKey), dateKey);
+    return findDraftConflicts({
+      kind: block.source_type, dateKey, startTime, durationMinutes, excludeKey: `${block.source_type}:${block.id}:${originalDate}`,
+    }, week.occurrences).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Writes one day's block exception (skip, move, re-time, resize). A placement that clashes with an event also pins the
+ * occurrence (keep_in_place) so auto-resolve leaves it where the user put it. A pin is never cleared here: when the
+ * placement does not clash, keep_in_place is left out of the upsert so an existing pin survives.
+ */
 export async function setPlannerBlockException(blockId: string, originalDate: string, input: { skipped?: boolean; movedDate?: string | null; startTime?: string | null; durationMinutes?: number | null }): Promise<PlannerActionResult<PlannerBlockException>> {
   try {
     const { supabase, userId } = await authenticatedClient();
     const dateKey = validateDate(originalDate);
     const movedDate = input.movedDate ? validateDate(input.movedDate) : null;
     const startTime = input.startTime ? validateTime(input.startTime) : null;
-    const duration = input.durationMinutes == null ? null : Number(input.durationMinutes);
-    if (duration !== null && (!Number.isInteger(duration) || duration < 15 || duration > 1440 || duration % 15 !== 0)) throw new Error('Duration must use 15-minute steps.');
-    if (input.skipped) {
-      // Task sessions are deleted, never skipped: a skip record outside the bounded lateness reads would read as a
-      // missed task and nudge "Late 60 days".
-      const { data: block, error: blockError } = await supabase.from('planner_blocks').select('source_type').eq('id', blockId).eq('user_id', userId).maybeSingle();
-      if (blockError) throw blockError;
-      if (!block) throw new Error('Planner block not found.');
-      if ((block as Pick<PlannerBlock, 'source_type'>).source_type === 'task') throw new Error('Task blocks cannot be skipped; delete the session instead.');
-    }
-    const { data, error } = await plannerWriteClient(supabase).from('planner_block_exceptions').upsert({ user_id: userId, block_id: blockId, original_date: dateKey, is_skipped: Boolean(input.skipped), moved_date: movedDate, start_time: startTime, duration_minutes: duration }, { onConflict: 'block_id,original_date' }).select().single();
+    const duration = input.durationMinutes == null ? null : validateDurationMinutes(input.durationMinutes, 1440);
+    const { data: blockData, error: blockError } = await supabase.from('planner_blocks').select('id,source_type,start_time,duration_minutes').eq('id', blockId).eq('user_id', userId).maybeSingle();
+    if (blockError) throw blockError;
+    if (!blockData) throw new Error('Planner block not found.');
+    const block = blockData as PlannerBlockPlacement;
+    // Task sessions are deleted, never skipped: a skip record outside the bounded lateness reads would read as a
+    // missed task and nudge "Late 60 days".
+    if (input.skipped && block.source_type === 'task') throw new Error('Task blocks cannot be skipped; delete the session instead.');
+    const placedStart = startTime ?? block.start_time;
+    // The placement's effective day: the written moved_date, or the original day when none is written.
+    const pin = !input.skipped && Boolean(placedStart) && await placementClashesWithEvent(
+      supabase, userId, block, dateKey, movedDate ?? dateKey, placedStart, duration ?? block.duration_minutes,
+    );
+    const row = {
+      user_id: userId, block_id: blockId, original_date: dateKey, is_skipped: Boolean(input.skipped), moved_date: movedDate, start_time: startTime, duration_minutes: duration,
+      ...(pin ? { keep_in_place: true } : {}),
+    };
+    const { data, error } = await plannerWriteClient(supabase).from('planner_block_exceptions').upsert(row, { onConflict: 'block_id,original_date' }).select().single();
     if (error) throw error;
     plannerRefresh();
     return { data: data as PlannerBlockException, error: null };
+  } catch (error) { return failure(error); }
+}
+
+/** A block exception's stored values, as read before a change, so Undo can put them back. */
+export interface PlannerBlockExceptionSnapshot {
+  isSkipped: boolean;
+  movedDate: string | null;
+  startTime: string | null;
+  durationMinutes: number | null;
+  /** The stored keep_in_place. Leave it out only when unknown: the current pin is then kept as is. */
+  keepInPlace?: boolean;
+}
+
+function exceptionSnapshot(row: PlannerBlockException): PlannerBlockExceptionSnapshot {
+  return { isSkipped: row.is_skipped, movedDate: row.moved_date, startTime: row.start_time, durationMinutes: row.duration_minutes, keepInPlace: row.keep_in_place === true };
+}
+
+/**
+ * Undo for a one-day block change: `previous = null` removes that day's exception (the occurrence had none), otherwise
+ * the exception is written back with exactly the previous values. `keepInPlace` (Undo of an auto-resolve move) restores
+ * the same way and pins the occurrence so auto-resolve does not move it again; with `previous = null` that leaves a
+ * pin-only exception.
+ */
+export async function restorePlannerBlockException(blockId: string, originalDate: string, previous: PlannerBlockExceptionSnapshot | null, options: { keepInPlace?: boolean } = {}): Promise<PlannerActionResult> {
+  try {
+    const { supabase, userId } = await authenticatedClient();
+    const dateKey = validateDate(originalDate);
+    const pin = options?.keepInPlace === true;
+    const keepInPlace = pin ? true : typeof previous?.keepInPlace === 'boolean' ? previous.keepInPlace : undefined;
+    const row = previous
+      ? {
+        is_skipped: previous.isSkipped === true,
+        moved_date: previous.movedDate ? validateDate(previous.movedDate) : null,
+        start_time: previous.startTime ? validateTime(previous.startTime) : null,
+        duration_minutes: previous.durationMinutes == null ? null : validateDurationMinutes(previous.durationMinutes, 1440),
+        ...(keepInPlace === undefined ? {} : { keep_in_place: keepInPlace }),
+      }
+      : pin ? { is_skipped: false, moved_date: null, start_time: null, duration_minutes: null, keep_in_place: true } : null;
+    if (row && !row.is_skipped && !row.moved_date && !row.start_time && row.duration_minutes === null && !('keep_in_place' in row && row.keep_in_place)) throw new Error('Nothing to restore.');
+    const { data: block, error: blockError } = await supabase.from('planner_blocks').select('id,source_type').eq('id', blockId).eq('user_id', userId).maybeSingle();
+    if (blockError) throw blockError;
+    if (!block) throw new Error('Planner block not found.');
+    if (row?.is_skipped && (block as Pick<PlannerBlock, 'source_type'>).source_type === 'task') throw new Error('Task blocks cannot be skipped; delete the session instead.');
+    const { error } = row
+      ? await plannerWriteClient(supabase).from('planner_block_exceptions').upsert({ user_id: userId, block_id: blockId, original_date: dateKey, ...row }, { onConflict: 'block_id,original_date' })
+      : await supabase.from('planner_block_exceptions').delete().eq('block_id', blockId).eq('original_date', dateKey).eq('user_id', userId);
+    if (error) throw error;
+    plannerRefresh();
+    return { data: null, error: null };
+  } catch (error) { return failure(error); }
+}
+
+export interface PlannerAutoResolveMove {
+  blockId: string;
+  /** The occurrence's original date (the exception key); pass it to Undo. */
+  originalDate: string;
+  occurrenceKey: string;
+  title: string;
+  kind: PlannerBlock['source_type'];
+  from: PlannerFreeSlot;
+  /** Same date as `from`: auto-resolve never moves across days. */
+  to: PlannerFreeSlot;
+  /** Titles of the events it clashed with; a private event is 'Busy' while the privacy lock is on. */
+  because: string[];
+  /** The exception before the move (null = none). Undo: restorePlannerBlockException(blockId, originalDate, previous, { keepInPlace: true }). */
+  previous: PlannerBlockExceptionSnapshot | null;
+}
+
+export interface PlannerAutoResolveStuck {
+  blockId: string;
+  originalDate: string;
+  occurrenceKey: string;
+  title: string;
+  kind: PlannerBlock['source_type'];
+  /** Where it stays (still clashing). */
+  at: PlannerFreeSlot;
+  because: string[];
+}
+
+export interface PlannerAutoResolveResult {
+  moved: PlannerAutoResolveMove[];
+  /** "Couldn't move: no free time left today". Nothing was written for these. */
+  couldNotMove: PlannerAutoResolveStuck[];
+  /**
+   * Present (true) when another writer changed an occurrence first (a lost compare-and-set): the pass stopped there,
+   * because later moves were planned around the stale placement. `moved` and `couldNotMove` cover only the occurrences
+   * processed before it; the rest were neither moved nor judged. Reload and run again to continue.
+   */
+  stoppedEarly?: true;
+}
+
+/**
+ * Writes one auto-resolve move only if the occurrence's exception is still exactly what was read: insert-if-absent when
+ * there was none, otherwise an update matching every read value (and still unpinned). Returns false when another writer
+ * (a second tab, a drag, an Undo) changed it first, so the same occurrence is never moved twice.
+ */
+async function claimAutoMove(supabase: Awaited<ReturnType<typeof createClient>>, userId: string, blockId: string, originalDate: string, previous: PlannerBlockException | undefined, startTime: string) {
+  const table = plannerWriteClient(supabase).from('planner_block_exceptions');
+  if (!previous) {
+    const { data, error } = await table.upsert(
+      { user_id: userId, block_id: blockId, original_date: originalDate, is_skipped: false, moved_date: null, start_time: startTime, duration_minutes: null, keep_in_place: false },
+      { onConflict: 'block_id,original_date', ignoreDuplicates: true },
+    ).select('id');
+    if (error) throw new Error(error.message);
+    return (data ?? []).length > 0;
+  }
+  let query = table.update({ start_time: startTime }).eq('id', previous.id).eq('user_id', userId).eq('is_skipped', false).eq('keep_in_place', false);
+  for (const column of ['moved_date', 'start_time', 'duration_minutes'] as const) {
+    query = previous[column] === null ? query.is(column, null) : query.eq(column, previous[column]);
+  }
+  const { data, error } = await query.select('id');
+  if (error) throw new Error(error.message);
+  return (data ?? []).length > 0;
+}
+
+/**
+ * Opt-in auto-resolve (profile.planner_auto_resolve): moves task/habit block occurrences that clash with an event to the
+ * next free slot on the same day, from now onward on today and the later days of the week. Recomputed from fresh server
+ * data; pinned or done occurrences, past items, events and external items are never moved. Private items always count
+ * (the result is the same locked or unlocked); while the privacy lock is on they are busy-only: private blocks are not
+ * moved and private events are named 'Busy'. A block on the week's last day that runs past midnight is also checked
+ * against the next day's events. Safe to call repeatedly or from two tabs at once: each write is a compare-and-set; a
+ * lost one is not reported and stops the pass (stoppedEarly). A failed write stops the pass and returns the moves
+ * already made together with the error.
+ */
+export async function autoResolvePlannerConflicts(weekStart: string, selectedDate: string): Promise<PlannerActionResult<PlannerAutoResolveResult>> {
+  const result: PlannerAutoResolveResult = { moved: [], couldNotMove: [] };
+  try {
+    assertPlannerWeek(weekStart, selectedDate);
+    const { supabase, userId } = await authenticatedClient();
+    const { data: preferences } = await loadPlannerPreferencesForUser(supabase, userId);
+    if (!preferences.autoResolve) return { data: result, error: null };
+    const now = new Date();
+    const context = await readContextFor(supabase, userId);
+    // Private items are loaded whatever the lock state, so a block is never moved onto a hidden event.
+    const fullContext = { ...context, includePrivate: true };
+    const week = await loadPlannerWeekForUser(fullContext, weekStart, selectedDate);
+    const occurrences = [...week.occurrences];
+    if (occurrences.some((item) => (item.kind === 'task' || item.kind === 'habit') && item.endDateKey > week.endDateKey)) {
+      // A block running past Sunday midnight can clash with the next Monday's events (outside the loaded week).
+      const nextDay = addCalendarDays(week.endDateKey, 1);
+      const known = new Set(occurrences.map((item) => item.occurrenceKey));
+      const next = await loadPlannerWeekForUser(fullContext, nextDay, nextDay);
+      occurrences.push(...next.occurrences.filter((item) => (item.kind === 'event' || item.kind === 'external') && item.dateKey === nextDay && !known.has(item.occurrenceKey)));
+    }
+    const isDone = plannerBlockDoneCheck(week);
+    const sourceTypes = new Map(week.blocks.map((block) => [block.id, block.source_type]));
+    const exceptions = new Map(week.blockExceptions.map((row) => [`${row.block_id}:${row.original_date}`, row]));
+    const pinnedKeys = new Set(week.blockExceptions.filter((row) => row.keep_in_place === true && sourceTypes.has(row.block_id))
+      .map((row) => `${sourceTypes.get(row.block_id)}:${row.block_id}:${row.original_date}`));
+    const plan = planPlannerAutoResolve({
+      occurrences, pinnedKeys, now, timeZone: context.timeZone,
+      doneKeys: new Set(occurrences.filter(isDone).map((item) => item.occurrenceKey)),
+      privateKeys: new Set(context.includePrivate ? [] : occurrences.filter((item) => item.isPrivate).map((item) => item.occurrenceKey)),
+      workingHours: { start: preferences.workStart, end: preferences.workEnd }, rangeStart: week.startDateKey, rangeEnd: week.endDateKey,
+    });
+    const describe = (occurrence: PlannerOccurrence) => ({
+      blockId: occurrence.sourceId,
+      // Block occurrence ids are `${blockId}:${originalDate}`.
+      originalDate: occurrence.id.slice(occurrence.sourceId.length + 1),
+      occurrenceKey: occurrence.occurrenceKey,
+      title: occurrence.title,
+      kind: occurrence.kind as PlannerBlock['source_type'],
+    });
+    const stuck = plan.stuck.map(({ order, occurrence, because }) => ({
+      order, item: { ...describe(occurrence), at: { dateKey: occurrence.dateKey, startTime: occurrence.startTime!.slice(0, 5) }, because },
+    }));
+    result.couldNotMove = stuck.map(({ item }) => item);
+    try {
+      for (const { order, occurrence, to, because } of plan.moves) {
+        const item = describe(occurrence);
+        const previous = exceptions.get(`${item.blockId}:${item.originalDate}`);
+        if (!await claimAutoMove(supabase, userId, item.blockId, item.originalDate, previous, to.startTime)) {
+          result.couldNotMove = stuck.filter((entry) => entry.order < order).map((entry) => entry.item);
+          result.stoppedEarly = true;
+          break;
+        }
+        result.moved.push({
+          ...item, from: { dateKey: occurrence.dateKey, startTime: occurrence.startTime!.slice(0, 5) }, to, because,
+          previous: previous ? exceptionSnapshot(previous) : null,
+        });
+      }
+    } catch (error) {
+      if (result.moved.length) plannerRefresh();
+      return { data: result, error: error instanceof Error ? error.message : 'Something went wrong.' };
+    }
+    if (result.moved.length) plannerRefresh();
+    return { data: result, error: null };
+  } catch (error) { return failure(error); }
+}
+
+/**
+ * The occurrences on `dateKey` (and items running into it from the day before), loaded with the same rules and privacy
+ * filter as the Planner week. Used when a free-slot search needs a day outside the loaded week (e.g. Sunday's "tomorrow").
+ */
+export async function loadPlannerDayOccurrences(dateKey: string): Promise<PlannerActionResult<PlannerOccurrence[]>> {
+  try {
+    const day = validateDate(dateKey);
+    const week = await loadPlannerWeekForUser(await plannerReadContext(), startOfCalendarWeek(day), day);
+    return { data: week.occurrences.filter((item) => item.dateKey <= day && item.endDateKey >= day), error: null };
   } catch (error) { return failure(error); }
 }
 

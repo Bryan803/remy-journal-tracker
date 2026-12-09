@@ -1,4 +1,4 @@
-.planner-schedule { --planner-days: 7; min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 1rem; background: var(--card); }
+.planner-schedule { --planner-days: 7; --planner-hour: 64px; min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 1rem; background: var(--card); }
 .planner-day-headings { display: grid; grid-template-columns: 3.5rem repeat(var(--planner-days), minmax(5.5rem, 1fr)); min-width: calc(3.5rem + var(--planner-days) * 5.5rem); border-bottom: 1px solid var(--border); background: var(--card); position: sticky; top: 0; z-index: 20; }
 .planner-time-corner { border-right: 1px solid var(--border); }
 .planner-day-heading { min-height: 3.5rem; padding: .4rem; border-right: 1px solid var(--border); color: var(--muted-foreground); }
@@ -14,36 +14,57 @@
 .planner-all-day-grid { display: grid; grid-template-columns: repeat(var(--planner-days), minmax(5.5rem, 1fr)); grid-auto-rows: minmax(1.8rem, auto); gap: 2px; padding: 3px; }
 .planner-all-day-item { overflow: hidden; border: 1px solid color-mix(in srgb, var(--planner-color) 45%, var(--border)); border-radius: .45rem; background: color-mix(in srgb, var(--planner-color) 18%, var(--card)); padding: .22rem .45rem; color: var(--foreground); font-size: .72rem; font-weight: 650; text-align: left; white-space: nowrap; text-overflow: ellipsis; }
 .planner-scroll { max-height: min(68vh, 50rem); overflow: auto; overscroll-behavior: contain; }
-.planner-vertical-canvas { display: grid; grid-template-columns: 3.5rem repeat(var(--planner-days), minmax(5.5rem, 1fr)); min-width: calc(3.5rem + var(--planner-days) * 5.5rem); height: 1536px; }
+.planner-vertical-canvas { display: grid; grid-template-columns: 3.5rem repeat(var(--planner-days), minmax(5.5rem, 1fr)); min-width: calc(3.5rem + var(--planner-days) * 5.5rem); height: calc(var(--planner-hour) * 24); }
 .planner-time-gutter { position: relative; border-right: 1px solid var(--border); }
 .planner-hour-label { position: absolute; right: .4rem; translate: 0 -.5em; color: var(--muted-foreground); font-size: .65rem; font-variant-numeric: tabular-nums; }
+/* The top hour sits at the scroll edge; centring it on its line would clip it in half. */
+.planner-hour-label:first-child { translate: none; }
 .planner-date-column { min-width: 0; border-right: 1px solid var(--border); }
 .planner-date-column.is-selected { background: color-mix(in srgb, var(--primary-soft) 35%, transparent); }
-.planner-time-column { position: relative; height: 1536px; cursor: crosshair; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 15px, color-mix(in srgb, var(--border) 45%, transparent) 16px), repeating-linear-gradient(to bottom, transparent 0, transparent 63px, var(--border) 64px); }
-.planner-occurrence { position: absolute; z-index: 5; overflow: hidden; min-height: 28px; border: 1px solid color-mix(in srgb, var(--planner-color) 50%, var(--border)); border-left: 3px solid var(--planner-color); border-radius: .45rem; background: color-mix(in srgb, var(--planner-color) 20%, var(--card)); padding: .2rem .3rem; color: var(--foreground); text-align: left; }
+.planner-time-column { position: relative; height: calc(var(--planner-hour) * 24); cursor: crosshair; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--planner-hour) / 4 - 1px), color-mix(in srgb, var(--border) 45%, transparent) calc(var(--planner-hour) / 4)), repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--planner-hour) - 1px), var(--border) var(--planner-hour)); }
+.planner-occurrence { position: absolute; z-index: 5; overflow: hidden; border: 1px solid color-mix(in srgb, var(--planner-color) 50%, var(--border)); border-left: 3px solid var(--planner-color); border-radius: .45rem; background: color-mix(in srgb, var(--planner-color) 20%, var(--card)); padding: .2rem .3rem; color: var(--foreground); text-align: left; }
 .planner-occurrence:hover { z-index: 8; filter: brightness(.98); }
+/* A block just moved from the conflict panel (or put back by Undo) is outlined for a moment, then the outline fades. */
+.planner-occurrence.is-moved { z-index: 9; outline: 2px solid var(--ring); outline-offset: 1px; animation: planner-moved-fade .8s ease-out 2.4s forwards; }
+@keyframes planner-moved-fade { to { outline-color: transparent; } }
+/* A second move of the same block swaps to an identical animation so the outline plays again. */
+.planner-occurrence.is-moved[data-replay="1"] { animation-name: planner-moved-fade-again; }
+@keyframes planner-moved-fade-again { to { outline-color: transparent; } }
 .planner-occurrence.is-dragging { z-index: 20; cursor: grabbing; opacity: .85; box-shadow: 0 8px 20px rgb(48 61 52 / 0.25); touch-action: none; }
 .planner-occurrence-title { display: block; overflow: hidden; font-size: .72rem; font-weight: 700; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
+.planner-occurrence-heading { display: flex; min-width: 0; align-items: center; gap: .25rem; }
+.planner-occurrence-heading .planner-occurrence-title { min-width: 0; }
+/* Blocks auto-resolve moved this session. */
+.planner-moved-tag { flex: none; border-radius: .25rem; background: var(--primary); padding: 0 .25rem; color: var(--primary-foreground); font-size: .56rem; font-weight: 800; letter-spacing: .03em; line-height: 1.4; text-transform: uppercase; }
 .planner-occurrence-meta { display: block; margin-top: .12rem; overflow: hidden; color: var(--muted-foreground); font-size: .61rem; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
-.planner-occurrence-control { position: absolute; top: 2px; right: 2px; z-index: 6; display: inline-flex; }
-.planner-occurrence-log { display: inline-flex; align-items: center; justify-content: center; min-height: 24px; min-width: 24px; border-radius: 999px; color: var(--primary); background: color-mix(in srgb, var(--card) 80%, transparent); }
-.planner-occurrence-log:disabled { opacity: .5; }
-.dark .planner-occurrence-log, .peach-blossom .planner-occurrence-log { color: var(--accent); }
-.planner-occurrence-error { order: -1; align-self: center; max-width: 8rem; margin-right: .2rem; overflow: hidden; border-radius: 999px; background: var(--danger-soft); padding: 0 .35rem; color: var(--danger); font-size: .6rem; font-weight: 700; line-height: 1.1rem; text-overflow: ellipsis; white-space: nowrap; }
-.planner-occurrence-future { position: absolute; top: 2px; right: 2px; z-index: 6; border-radius: 999px; background: color-mix(in srgb, var(--muted-foreground) 15%, transparent); padding: 0 .3rem; color: var(--muted-foreground); font-size: .55rem; font-weight: 700; }
+/* Done habit and task blocks recede: a lighter fill and a struck-through, muted title. */
+.planner-occurrence.is-done { border-color: var(--border); border-left-color: color-mix(in srgb, var(--planner-color) 45%, var(--border)); background: color-mix(in srgb, var(--planner-color) 7%, var(--card)); }
+.planner-occurrence.is-done .planner-occurrence-title { color: var(--muted-foreground); font-weight: 600; text-decoration: line-through; }
+/* Completion row at the top of the block editor. */
+.planner-done-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.planner-done-toggle, .planner-done-status { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; border: 1px solid var(--border); border-radius: .75rem; padding: 0 .9rem 0 .65rem; color: var(--foreground); font-size: .875rem; font-weight: 600; }
+.planner-done-status { border-style: dashed; color: var(--muted-foreground); }
+.planner-done-toggle:hover:not(:disabled) { background: var(--secondary); }
+.planner-done-toggle:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.planner-done-toggle:disabled { opacity: .5; }
+.planner-done-toggle.is-done, .planner-done-status.is-done { border-color: var(--primary); background: var(--primary-soft); }
+.planner-done-toggle .status-mark, .planner-done-status .status-mark { color: var(--primary); }
+.dark .planner-done-toggle .status-mark, .peach-blossom .planner-done-toggle .status-mark, .dark .planner-done-status .status-mark, .peach-blossom .planner-done-status .status-mark { color: var(--accent); }
+.planner-done-note { color: var(--muted-foreground); font-size: .75rem; }
+.planner-done-error { color: var(--danger); font-size: .75rem; font-weight: 600; }
 .planner-note { border-style: dashed; }
 .planner-external { border-style: dashed; background-image: repeating-linear-gradient(135deg, transparent 0, transparent 5px, color-mix(in srgb, var(--planner-color) 8%, transparent) 5px, color-mix(in srgb, var(--planner-color) 8%, transparent) 9px); }
 .planner-task { border-left-style: double; }
 .planner-now-line { position: absolute; left: 0; right: 0; z-index: 10; border-top: 2px solid var(--danger); pointer-events: none; }
 .planner-now-line span, .planner-now-line-horizontal span { position: absolute; border-radius: 999px; background: var(--danger); padding: .08rem .3rem; color: white; font-size: .58rem; font-weight: 700; }
 .planner-now-line span { right: 0; translate: 0 -55%; }
-.planner-horizontal-wrap { min-width: 1600px; }
+.planner-horizontal-wrap { min-width: calc(7rem + var(--planner-hour) * 24); }
 .planner-horizontal-hours { position: sticky; top: 0; z-index: 15; height: 2rem; margin-left: 7rem; border-bottom: 1px solid var(--border); background: var(--card); }
 .planner-hour-horizontal { position: absolute; top: .45rem; translate: -.5em 0; color: var(--muted-foreground); font-size: .65rem; }
-.planner-horizontal-day { display: grid; grid-template-columns: 7rem 1536px; min-height: 5.5rem; border-bottom: 1px solid var(--border); }
+.planner-horizontal-day { display: grid; grid-template-columns: 7rem calc(var(--planner-hour) * 24); min-height: 5.5rem; border-bottom: 1px solid var(--border); }
 .planner-horizontal-label { position: sticky; left: 0; z-index: 12; border-right: 1px solid var(--border); background: var(--card); color: var(--foreground); font-size: .75rem; font-weight: 700; }
 .planner-horizontal-day.is-selected .planner-horizontal-label { background: var(--primary-soft); color: var(--primary); }
-.planner-time-row { position: relative; min-height: 5.5rem; cursor: crosshair; background-image: repeating-linear-gradient(to right, transparent 0, transparent 15px, color-mix(in srgb, var(--border) 45%, transparent) 16px), repeating-linear-gradient(to right, transparent 0, transparent 63px, var(--border) 64px); }
+.planner-time-row { position: relative; min-height: 5.5rem; cursor: crosshair; background-image: repeating-linear-gradient(to right, transparent 0, transparent calc(var(--planner-hour) / 4 - 1px), color-mix(in srgb, var(--border) 45%, transparent) calc(var(--planner-hour) / 4)), repeating-linear-gradient(to right, transparent 0, transparent calc(var(--planner-hour) - 1px), var(--border) var(--planner-hour)); }
 .planner-now-line-horizontal { position: absolute; top: 0; bottom: 0; z-index: 10; border-left: 2px solid var(--danger); pointer-events: none; }
 .planner-now-line-horizontal span { top: 0; translate: -50% 0; }
 [data-color="sage"] { --planner-color: var(--planner-sage); } [data-color="forest"] { --planner-color: var(--planner-forest); } [data-color="sky"] { --planner-color: var(--planner-sky); } [data-color="blue"] { --planner-color: var(--planner-blue); } [data-color="violet"] { --planner-color: var(--planner-violet); } [data-color="rose"] { --planner-color: var(--planner-rose); } [data-color="amber"] { --planner-color: var(--planner-amber); } [data-color="clay"] { --planner-color: var(--planner-clay); }
@@ -58,11 +79,11 @@
   .planner-vertical-canvas { grid-template-columns: 3.25rem minmax(17rem, 1fr); min-width: 0; }
   .planner-date-column { display: none; }
   .planner-date-column.is-selected { display: block; }
-  .planner-horizontal-wrap { min-width: 1600px; }
+  .planner-horizontal-wrap { min-width: calc(7rem + var(--planner-hour) * 24); }
   .planner-horizontal-day { display: none; }
   .planner-horizontal-day.is-selected { display: grid; }
 }
-@media (prefers-reduced-motion: reduce) { .planner-scroll { scroll-behavior: auto; } }
+@media (prefers-reduced-motion: reduce) { .planner-scroll { scroll-behavior: auto; } .planner-occurrence.is-moved, .planner-occurrence.is-moved[data-replay] { animation: none; } }
 /* On the dark-background themes, the green --primary fails WCAG AA on the tray surfaces,
  * so rail action text ("Plan"/"Schedule") uses the lighter --accent token (~6:1). */
 .dark .planner-rail-action, .peach-blossom .planner-rail-action { color: var(--accent); }

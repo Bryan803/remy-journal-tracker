@@ -1,6 +1,6 @@
 import { addCalendarDays } from '@/lib/calendar-date';
 import { isHabitDueOnDate } from '@/lib/habits/schedule-rules';
-import { assignPlannerOverlapLanes } from '@/lib/planner/overlap';
+import { findPlannerConflicts } from '@/lib/planner/conflicts';
 import { expandPlannerRecurrence } from '@/lib/planner/recurrence';
 import { endDateForDuration, localPartsFromTimestamp } from '@/lib/planner/time';
 import type { DayTask, Habit, Note } from '@/types/database';
@@ -17,6 +17,9 @@ import type {
 } from '@/types/planner';
 
 const DEFAULT_COLOR = 'sage' as const;
+
+/** The isPrivate field, present only when true (see PlannerOccurrence.isPrivate). */
+const privacyFlag = (isPrivate: boolean | undefined) => (isPrivate ? { isPrivate: true } : {});
 
 function safeExternalHref(value: string | null) {
   if (!value) return undefined;
@@ -65,6 +68,7 @@ function eventOccurrences(
         location: override.location ?? event.location,
         notes: override.notes ?? event.notes,
         reminderOffsets: event.reminder_offsets,
+        ...privacyFlag(calendar.is_private),
       }];
     });
 }
@@ -118,6 +122,7 @@ function blockOccurrences(
         colorToken: block.source_type === 'task' ? 'blue' : 'forest',
         calendarId: null,
         reminderOffsets: block.reminder_offsets,
+        ...privacyFlag(habit?.is_private),
       }];
     });
 }
@@ -137,6 +142,7 @@ function externalOccurrences(
     const connection = connectionById.get(event.connection_id);
     if (!calendar?.is_visible || !connection) return [];
     const providerLabel = connection.provider === 'google' ? 'Google Calendar' : 'Microsoft Outlook';
+    const privacy = privacyFlag(calendar.is_private || event.is_private);
     if (event.is_all_day) {
       if (!event.start_date || !event.end_date || event.end_date < rangeStart || event.start_date > rangeEnd) return [];
       return [{
@@ -144,7 +150,7 @@ function externalOccurrences(
         title: event.title, dateKey: event.start_date, endDateKey: event.end_date, isAllDay: true,
         startTime: null, durationMinutes: null, colorToken: calendar.color_token, calendarId: calendar.id,
         location: event.location, notes: event.notes, reminderOffsets: [], isReadOnly: true,
-        href: safeExternalHref(event.web_url), provider: connection.provider, providerLabel,
+        href: safeExternalHref(event.web_url), provider: connection.provider, providerLabel, ...privacy,
       }];
     }
     if (!event.start_at || !event.end_at) return [];
@@ -157,7 +163,7 @@ function externalOccurrences(
       title: event.title, dateKey: start.dateKey, endDateKey, isAllDay: false, startTime: start.time,
       durationMinutes, colorToken: calendar.color_token, calendarId: calendar.id,
       location: event.location, notes: event.notes, reminderOffsets: [], isReadOnly: true,
-      href: safeExternalHref(event.web_url), provider: connection.provider, providerLabel,
+      href: safeExternalHref(event.web_url), provider: connection.provider, providerLabel, ...privacy,
     }];
   });
 }
@@ -202,14 +208,19 @@ export function buildPlannerOccurrences(input: BuildPlannerOccurrencesInput) {
       id: `note:${note.id}`, occurrenceKey: `note:${note.id}`, kind: 'note', sourceId: note.id,
       title: note.title, dateKey, endDateKey: dateKey, isAllDay: false, startTime: time,
       durationMinutes: 15, colorToken: DEFAULT_COLOR, calendarId: null, reminderOffsets: [],
-      isReadOnly: true, href: '/notes', notes: note.body,
+      isReadOnly: true, href: '/notes', notes: note.body, ...privacyFlag(note.is_private),
     }];
   });
   const externalItems = externalOccurrences(
     input.externalConnections ?? [], input.externalCalendars ?? [], input.externalEvents ?? [],
     input.rangeStart, input.rangeEnd, input.timeZone,
   );
-  return assignPlannerOverlapLanes([...eventItems, ...blockItems, ...noteItems, ...externalItems].sort((a, b) =>
+  const items = [...eventItems, ...blockItems, ...noteItems, ...externalItems].sort((a, b) =>
     a.dateKey.localeCompare(b.dateKey) || (a.startTime ?? '').localeCompare(b.startTime ?? '') || a.title.localeCompare(b.title),
-  ));
+  );
+  const conflicts = findPlannerConflicts(items);
+  return items.map((item) => {
+    const conflictsWith = conflicts.get(item.occurrenceKey) ?? [];
+    return { ...item, hasConflict: conflictsWith.length > 0, conflictsWith };
+  });
 }

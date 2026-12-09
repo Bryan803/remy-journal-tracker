@@ -26,7 +26,7 @@ const block = (id: string, habitId: string, overrides: Partial<PlannerBlock> = {
 });
 const exception = (blockId: string, originalDate: string, overrides: Partial<PlannerBlockException> = {}): PlannerBlockException => ({
   id: `${blockId}:${originalDate}`, user_id: 'user', block_id: blockId, original_date: originalDate, is_skipped: false,
-  moved_date: null, start_time: null, duration_minutes: null, created_at: '', updated_at: '', ...overrides,
+  moved_date: null, start_time: null, duration_minutes: null, keep_in_place: false, created_at: '', updated_at: '', ...overrides,
 });
 const done = (habitId: string, date: string): HabitCompletion => ({
   id: `${habitId}:${date}`, habit_id: habitId, completed_date: date, completed: true, value: null,
@@ -71,6 +71,17 @@ const cases: Case[] = [
     name: 'skipped day is not a miss',
     habits: [habit('d')], blocks: [block('b', 'd')], exceptions: [exception('b', '2026-08-24', { is_skipped: true })],
     completions: doneRange('d', '2026-08-01', '2026-08-23'), expected: { d: 1 },
+  },
+  {
+    name: 'a pin-only day and a same-day auto-move are normal occurrences (done = on time)',
+    habits: [habit('d')], blocks: [block('b', 'd')],
+    exceptions: [exception('b', '2026-08-24', { keep_in_place: true }), exception('b', '2026-08-25', { start_time: '13:00' })],
+    completions: doneRange('d', '2026-08-01', '2026-08-25'), expected: { d: 0 },
+  },
+  {
+    name: 'a pin-only day still counts as missed when not done',
+    habits: [habit('d')], blocks: [block('b', 'd')], exceptions: [exception('b', '2026-08-24', { keep_in_place: true })],
+    completions: doneRange('d', '2026-08-01', '2026-08-23'), expected: { d: 2 },
   },
   {
     name: 'moved day is judged on its new date',

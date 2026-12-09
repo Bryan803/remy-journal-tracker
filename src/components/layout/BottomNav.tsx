@@ -9,11 +9,35 @@ const d = destinations;
 const navItems = [d.home, d.planner, d.habits, d.tasks];
 const moreItems = [d.journal, d.notes, d.private, d.stats, d.settings];
 
+const nonTextInputTypes = new Set(['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']);
+const opensKeyboard = (el: Element | null) => {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el instanceof HTMLTextAreaElement) return !el.readOnly;
+  if (el instanceof HTMLInputElement) return !el.readOnly && !nonTextInputTypes.has(el.type);
+  return el.isContentEditable;
+};
+
+// iOS Safari lifts fixed bottom bars onto the on-screen keyboard, so the nav (and its home-indicator padding)
+// would float mid-screen while typing. Hide it whenever a text field has focus on a touch device.
+function useSoftKeyboardOpen() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const touch = window.matchMedia?.('(pointer: coarse)');
+    // focusout fires before focus lands on the next field, so read activeElement after it settles.
+    const update = () => requestAnimationFrame(() => setOpen(Boolean(touch?.matches) && opensKeyboard(document.activeElement)));
+    document.addEventListener('focusin', update);
+    document.addEventListener('focusout', update);
+    return () => { document.removeEventListener('focusin', update); document.removeEventListener('focusout', update); };
+  }, []);
+  return open;
+}
+
 export function BottomNav() {
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
+  const keyboardOpen = useSoftKeyboardOpen();
 
   const isActive = (href: string) => isActivePath(pathname, href);
 
@@ -46,6 +70,7 @@ export function BottomNav() {
         to body). The nav must stay under modals or it covers their footers on phones. */}
     <nav
       aria-label="Main"
+      hidden={keyboardOpen}
       className="fixed bottom-0 left-0 right-0 z-40 isolate border-t border-[var(--border)] bg-[color:color-mix(in_srgb,var(--card)_92%,transparent)] pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden"
     >
       <div className="flex h-16 items-center justify-around">

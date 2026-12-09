@@ -42,25 +42,34 @@ function useServerSeededState<T>(serverKey: string, fromServer: () => T) {
   return { local, setLocal, saving, runSave };
 }
 
-/** The StatusMark button: the same element (and mark) whatever the state, so the done sigil draws in when it flips. */
-function MarkButton({ label, done, pending, pressed, expanded, anchorRef, onClick, onEscape }: { label: string; done: boolean; pending: boolean; pressed?: boolean; expanded?: boolean; anchorRef?: React.RefObject<HTMLButtonElement | null>; onClick: () => void; onEscape?: () => void }) {
-  return <button ref={anchorRef} type="button" disabled={pending} aria-label={label} aria-pressed={pressed} aria-expanded={expanded}
-    onClick={(event) => { event.stopPropagation(); onClick(); }}
+/**
+ * The "Mark done" / "Done" button at the top of the block editor: the same element (and mark) whatever the state,
+ * so the done sigil draws in when it flips. A one-tap toggle keeps the stable name "Mark done" and reports its
+ * state with aria-pressed; a button that opens a popover is named by its visible text.
+ */
+function DoneButton({ done, pending, toggle = false, expanded, anchorRef, onClick, onEscape }: { done: boolean; pending: boolean; toggle?: boolean; expanded?: boolean; anchorRef?: React.RefObject<HTMLButtonElement | null>; onClick: () => void; onEscape?: () => void }) {
+  return <button ref={anchorRef} type="button" disabled={pending}
+    aria-label={toggle ? 'Mark done' : undefined} aria-pressed={toggle ? done : undefined}
+    aria-haspopup={toggle ? undefined : 'dialog'} aria-expanded={toggle ? undefined : expanded}
+    onClick={onClick}
     onKeyDown={(event) => { if (event.key === 'Escape' && expanded && onEscape) { event.stopPropagation(); onEscape(); } }}
-    className="planner-occurrence-log">
-    <StatusMark done={done} size={20} />
+    className={`planner-done-toggle ${done ? 'is-done' : ''}`}>
+    <StatusMark done={done} size={22} />
+    <span>{done ? 'Done' : 'Mark done'}</span>
   </button>;
 }
 
-/** A failed one-tap save, shown beside the mark (the mark itself has already gone back). */
-function MarkError({ error }: { error: string | null }) {
-  return error ? <span role="alert" title={error} className="planner-occurrence-error">{error}</span> : null;
+/** A failed one-tap save, shown beside the button (the mark itself has already gone back). */
+function DoneError({ error }: { error: string | null }) {
+  return error ? <p role="alert" className="planner-done-error">{error}</p> : null;
 }
 
+const POPOVER_FOCUSABLE = 'button:not([disabled]), input:not([disabled])';
+
 /**
- * Popover beside a block's mark. Focus moves to its first field on open; Escape closes it and returns focus to the
- * mark. Its events stay out of the block card (which would open the block editor). Blocks stop pointerdown from
- * bubbling (drag handling), so outside presses are caught in the capture phase: any press outside closes it.
+ * Popover under the editor's done button, layered above the editor dialog. Focus moves to its first field on open;
+ * Tab cycles inside it (it is portalled outside the dialog, whose focus trap would otherwise pull focus back);
+ * Escape closes it and returns focus to the button without closing the dialog. Any press outside closes it.
  */
 function BlockPopover({ anchorRef, open, label, onClose, children }: { anchorRef: React.RefObject<HTMLButtonElement | null>; open: boolean; label: string; onClose: () => void; children: ReactNode }) {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -80,11 +89,21 @@ function BlockPopover({ anchorRef, open, label, onClose, children }: { anchorRef
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [open, anchorRef]);
 
-  return <FloatingLayer anchorRef={anchorRef} open={open} align="start" className="rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-lg">
+  return <FloatingLayer anchorRef={anchorRef} open={open} align="start" className="z-[60] rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-lg">
     <div ref={dialogRef} role="dialog" aria-label={label} className="p-2"
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
+        if (event.key === 'Tab') {
+          event.stopPropagation();
+          const items = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(POPOVER_FOCUSABLE) ?? []);
+          const edge = event.shiftKey ? items[0] : items[items.length - 1];
+          if (items.length > 0 && document.activeElement === edge) {
+            event.preventDefault();
+            (event.shiftKey ? items[items.length - 1] : items[0]).focus();
+          }
+          return;
+        }
         if (event.key !== 'Escape') return;
         event.stopPropagation();
         onClose();
@@ -132,36 +151,37 @@ export function HabitBlockControl({ habit, dateKey, todayKey, completion, onDone
     });
   };
 
-  if (isFuture) return <span className="planner-occurrence-future" title="Future days are read-only">Planned</span>;
+  if (isFuture) return <div className="planner-done-row"><p className="planner-done-note">Future days can’t be marked done yet.</p></div>;
 
   if (usesStepper) {
     const open = () => {
       if (!popoverOpen) { setError(null); setDraft(local.value); }
       setPopoverOpen((current) => !current);
     };
-    return <>
-      <MarkButton anchorRef={anchorRef} label={`Log ${habit.name}${done ? ', done' : ''}`} done={done} pending={saving} expanded={popoverOpen} onClick={open} onEscape={() => setPopoverOpen(false)} />
+    return <div className="planner-done-row">
+      <DoneButton anchorRef={anchorRef} done={done} pending={saving} expanded={popoverOpen} onClick={open} onEscape={() => setPopoverOpen(false)} />
       <BlockPopover anchorRef={anchorRef} open={popoverOpen} label={`Log ${habit.name}`} onClose={() => setPopoverOpen(false)}>
         <NumberStepper value={draft} step={habit.increment_step ?? 1} label={`${habit.name}${habit.target_value ? ` / ${habit.target_value}` : ''}${habit.target_unit ? ` ${habit.target_unit}` : ''}`} ariaLabel={`${habit.name} value`} onCommit={setDraft} />
         <div className="mt-2 flex justify-end"><Button type="button" isLoading={saving} onClick={() => record(numericTracker ? { completed: true, trackerValue: draft } : { completed: draft >= (habit.target_value ?? 1), value: draft })}>Log</Button></div>
         {error && <p role="alert" className="mt-1 text-xs text-[var(--danger)]">{error}</p>}
       </BlockPopover>
-    </>;
+    </div>;
   }
 
   // Input, time, timed and choice habits need more than a tick to log (a tap would also wipe their logged
-  // details), so the block only shows their status; they are logged from the habit itself.
+  // details), so the editor only shows their status; they are logged from the habit itself.
   if (habit.type !== 'yes_no') {
-    return <span role="img" aria-label={`${habit.name} ${done ? 'complete' : 'not complete'}`} className="planner-occurrence-log">
-      <StatusMark done={done} size={20} />
-    </span>;
+    return <div className="planner-done-row">
+      <span className={`planner-done-status ${done ? 'is-done' : ''}`}><StatusMark done={done} size={22} />{done ? 'Done' : 'Not done yet'}</span>
+      <span className="planner-done-note">Log this habit from Home or Habits.</span>
+    </div>;
   }
 
-  // yes/no habits toggle with a single StatusMark tap.
-  return <>
-    <MarkButton label={`Mark ${habit.name} ${done ? 'incomplete' : 'complete'}`} done={done} pending={saving} pressed={done} onClick={() => record({ completed: !done })} />
-    <MarkError error={error} />
-  </>;
+  // yes/no habits toggle with a single tap.
+  return <div className="planner-done-row">
+    <DoneButton toggle done={done} pending={saving} onClick={() => record({ completed: !done })} />
+    <DoneError error={error} />
+  </div>;
 }
 
 /** `serverDone` is the loaded `done` while local state still comes from props; null after a local edit. */
@@ -204,13 +224,13 @@ export function TaskBlockControl({ task, timeZone }: { task: PlannerBlockTaskSta
   };
 
   if (task.type === 'yes_no') {
-    return <>
-      <MarkButton label={`Mark ${task.name} ${done ? 'incomplete' : 'complete'}`} done={done} pending={saving} pressed={done} onClick={() => {
+    return <div className="planner-done-row">
+      <DoneButton toggle done={done} pending={saving} onClick={() => {
         const completed = !done;
         save({ completed }, (dateKey) => setDayTaskCompleted(task.id, dateKey, completed), (saved, next) => ({ ...next, completed: Boolean(saved.completed_at) }));
       }} />
-      <MarkError error={error} />
-    </>;
+      <DoneError error={error} />
+    </div>;
   }
 
   const open = () => {
@@ -222,8 +242,8 @@ export function TaskBlockControl({ task, timeZone }: { task: PlannerBlockTaskSta
     setPopoverOpen((current) => !current);
   };
 
-  return <>
-    <MarkButton anchorRef={anchorRef} label={`Log ${task.name}${done ? ', done' : ''}`} done={done} pending={saving} expanded={popoverOpen} onClick={open} onEscape={() => setPopoverOpen(false)} />
+  return <div className="planner-done-row">
+    <DoneButton anchorRef={anchorRef} done={done} pending={saving} expanded={popoverOpen} onClick={open} onEscape={() => setPopoverOpen(false)} />
     <BlockPopover anchorRef={anchorRef} open={popoverOpen} label={`Log ${task.name}`} onClose={() => setPopoverOpen(false)}>
       {task.type === 'track' ? <>
         <NumberStepper value={valueDraft} label={`${task.name}${task.target_value ? ` / ${task.target_value}` : ''}${task.target_unit ? ` ${task.target_unit}` : ''}`} ariaLabel={`${task.name} value`} onCommit={setValueDraft} />
@@ -243,5 +263,5 @@ export function TaskBlockControl({ task, timeZone }: { task: PlannerBlockTaskSta
       </>}
       {error && <p role="alert" className="mt-1 text-xs text-[var(--danger)]">{error}</p>}
     </BlockPopover>
-  </>;
+  </div>;
 }
