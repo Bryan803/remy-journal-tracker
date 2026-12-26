@@ -152,6 +152,17 @@ describe('updateDayTask rename sync to the linked list task', () => {
     expect(taskUpdate(calls)).toBeUndefined();
   });
 
+  it('fixes the list task when the same edit is saved again after its rename failed', async () => {
+    const renamed = { ...linked, name: 'Write the report' };
+    const calls = queue({
+      day_tasks: [{ data: renamed, error: null }, { data: renamed, error: null }],
+      tasks: [{ data: { name: 'Write report' }, error: null }, { data: null, error: null }],
+    });
+    const result = await updateDayTask('day-1', { name: 'Write the report', taskDate: today });
+    expect(result.error).toBeNull();
+    expect(taskUpdate(calls)?.args[0]).toEqual({ name: 'Write the report' });
+  });
+
   it('keeps the day rename and returns a clear error when the list rename fails', async () => {
     queue({
       day_tasks: [{ data: linked, error: null }, { data: { ...linked, name: 'Write the report' }, error: null }],
@@ -309,6 +320,60 @@ describe('progress on a day task dated after the write date goes through save_da
     const result = await run();
     expect(result.data).toBeNull();
     expect(result.error).toBe(error);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe('updateDayTaskNote changes only the note', () => {
+  type Call = { method: string; args: unknown[] };
+  const recorded = { ...stateRow, current_value: 7, submitted_at: '2026-11-16T08:00:00Z' };
+
+  /** day_task_states answers the queued results in order, one per query; every call on it is recorded. */
+  function mockStates(states: Result[]) {
+    const calls: Call[] = [];
+    from.mockImplementation((table: string) => {
+      const isState = table === 'day_task_states';
+      const result: Result = table === 'profiles' ? { data: { timezone: 'UTC' }, error: null }
+        : isState ? states.shift() ?? { data: null, error: null } : { data: rows.track, error: null };
+      const chain: unknown = new Proxy({}, {
+        get(_target, prop) {
+          if (prop === 'then') return (resolve: (v: Result) => unknown, reject: (e: unknown) => unknown) => Promise.resolve(result).then(resolve, reject);
+          return (...args: unknown[]) => { if (isState) calls.push({ method: String(prop), args }); return chain; };
+        },
+      });
+      return chain;
+    });
+    return calls;
+  }
+  const writes = (calls: Call[]) => calls.filter((call) => ['insert', 'upsert', 'update'].includes(call.method));
+
+  it('updates only the note of the row for that day', async () => {
+    const calls = mockStates([{ data: recorded, error: null }, { data: { ...recorded, note: 'hi' }, error: null }]);
+    const result = await updateDayTaskNote('day-1', today, 'hi');
+    expect(writes(calls)).toEqual([{ method: 'update', args: [{ note: 'hi' }] }]);
+    expect(calls).toContainEqual({ method: 'eq', args: ['state_date', today] });
+    expect(calls).toContainEqual({ method: 'eq', args: ['user_id', 'user-1'] });
+    expect(result.data).toMatchObject({ current_value: 7, note: 'hi' });
+  });
+
+  it('adds a missing day row without overwriting, carrying the progress, then sets the note', async () => {
+    const earlier = { ...recorded, state_date: '2026-11-15' };
+    const calls = mockStates([{ data: earlier, error: null }, { data: null, error: null }, { data: { ...recorded, note: 'hi' }, error: null }]);
+    await updateDayTaskNote('day-1', today, 'hi');
+    const [insert, update] = writes(calls);
+    expect(insert.args).toEqual([
+      expect.objectContaining({ task_id: 'day-1', user_id: 'user-1', state_date: today, current_value: 7, submitted_at: earlier.submitted_at }),
+      { onConflict: 'task_id,state_date', ignoreDuplicates: true },
+    ]);
+    expect(insert.args[0]).not.toHaveProperty('note');
+    expect(update).toEqual({ method: 'update', args: [{ note: 'hi' }] });
+  });
+
+  it('saves nothing when the state cannot be read', async () => {
+    const calls = mockStates([{ data: null, error: { message: 'timeout' } }]);
+    const result = await updateDayTaskNote('day-1', today, 'hi');
+    expect(result.error).toEqual({ message: 'timeout' });
+    expect(writes(calls)).toEqual([]);
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 });

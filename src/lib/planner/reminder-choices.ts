@@ -1,4 +1,4 @@
-export interface ReminderChoice { value: number; label: string; group: 'before' | 'after' }
+interface ReminderChoice { value: number; label: string; group: 'before' | 'after' }
 
 /** Reminder offsets in minutes relative to start: positive = before start, negative = after start. */
 export const REMINDER_CHOICES: readonly ReminderChoice[] = [

@@ -61,6 +61,7 @@ successful default CI run does not mean authenticated journeys ran.
 - Public and protected route boundaries on desktop and mobile Chromium
 - Session persistence after a reload
 - Creating and tracking Yes/No, Count, Timed, and Input habits
+- Archiving a habit, reading its history, and restoring it
 - Journal autosave, attachment upload, and attachment deletion
 - Category creation plus habit export/import
 - Dated task state, future planning, and past-date task creation/promotion

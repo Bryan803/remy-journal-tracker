@@ -3,7 +3,6 @@
 import { useEffect, useState, useRef } from 'react';
 import type { JournalAttachment } from '@/types/database';
 import {
-  createSignedJournalImageUrl,
   uploadJournalImage,
   deleteJournalImage,
 } from '@/lib/storage/journal';
@@ -11,6 +10,11 @@ import { addAttachment, removeAttachment } from '@/actions/journal';
 import { buttonClass } from '@/components/ui';
 import { Spinner } from '@/components/ui/Spinner';
 import { useToast } from '@/components/ui/Toast';
+import { strokeIcon } from '@/components/ui/strokeIcon';
+import { useSignedImageUrls } from './useSignedImageUrls';
+
+const ImageIcon = strokeIcon('M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z');
+const TrashIcon = strokeIcon('M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16');
 
 export interface PendingJournalImage {
   path: string;
@@ -28,7 +32,10 @@ interface AttachmentGridProps {
   onAttachmentsChange: (attachments: JournalAttachment[]) => void;
   pendingUploads?: PendingJournalImage[];
   onPendingUploadsChange?: (images: PendingJournalImage[]) => void;
+  onUploadingChange?: (isUploading: boolean) => void;
 }
+
+const NO_PENDING_UPLOADS: PendingJournalImage[] = [];
 
 export function AttachmentGrid({
   entryId,
@@ -36,40 +43,46 @@ export function AttachmentGrid({
   entryDate,
   attachments,
   onAttachmentsChange,
-  pendingUploads = [],
+  pendingUploads = NO_PENDING_UPLOADS,
   onPendingUploadsChange,
+  onUploadingChange,
 }: AttachmentGridProps) {
   const [isUploading, setIsUploading] = useState(false);
   const [uploadStage, setUploadStage] = useState<
     'compressing' | 'uploading' | null
   >(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
+  const { signedUrls, refresh } = useSignedImageUrls([
+    ...attachments.map((attachment) => attachment.url),
+    ...pendingUploads.map((image) => image.path),
+  ]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { addToast } = useToast();
 
-  useEffect(() => {
-    const paths = [...attachments.map((attachment) => attachment.url), ...pendingUploads.map((image) => image.path)];
-    void Promise.all(paths.map((path) => createSignedJournalImageUrl(path))).then(
-      (signed) => {
-        setSignedUrls((current) => ({
-          ...current,
-          ...Object.fromEntries(
-            signed.flatMap((item) => (item ? [[item.path, item.signedUrl]] : []))
-          ),
-        }));
-      }
-    );
-  }, [attachments, pendingUploads]);
+  // Uploads take a while: when one ends, the entry may have been saved and other images added or removed.
+  const entryIdRef = useRef(entryId);
+  const attachmentsRef = useRef(attachments);
+  const pendingRef = useRef(pendingUploads);
+  useEffect(() => { entryIdRef.current = entryId; }, [entryId]);
+  useEffect(() => { attachmentsRef.current = attachments; }, [attachments]);
+  useEffect(() => { pendingRef.current = pendingUploads; }, [pendingUploads]);
+
+  const changeAttachments = (next: JournalAttachment[]) => {
+    attachmentsRef.current = next;
+    onAttachmentsChange(next);
+  };
+  const changePending = (next: PendingJournalImage[]) => {
+    pendingRef.current = next;
+    onPendingUploadsChange?.(next);
+  };
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
     setIsUploading(true);
+    onUploadingChange?.(true);
     setUploadStage('compressing');
-    const nextAttachments = [...attachments];
-    const nextPending = [...pendingUploads];
 
     for (const file of Array.from(files)) {
       try {
@@ -85,15 +98,16 @@ export function AttachmentGrid({
         const image = uploadResult.data;
         if (!image) continue;
         const metadata = { original_filename: file.name, entry_date: entryDate ?? '', mime_type: image.mimeType, file_size_bytes: image.storedSize };
-        setSignedUrls((current) => ({ ...current, [image.path]: image.signedUrl }));
         addToast(
           `Uploaded ${file.name} (${formatFileSize(image.originalSize)} → ${formatFileSize(image.storedSize)})`,
           'success'
         );
 
-        if (entryId) {
-          const attachResult = await addAttachment(entryId, 'image', image.path, undefined, metadata);
+        const savedEntryId = entryIdRef.current;
+        if (savedEntryId) {
+          const attachResult = await addAttachment(savedEntryId, 'image', image.path, undefined, metadata);
           if (attachResult.error) {
+            await deleteJournalImage(image.path);
             addToast(
               `Failed to save attachment: ${attachResult.error.message}`,
               'error'
@@ -101,12 +115,10 @@ export function AttachmentGrid({
             continue;
           }
           if (attachResult.data) {
-            nextAttachments.push(attachResult.data);
-            onAttachmentsChange([...nextAttachments]);
+            changeAttachments([...attachmentsRef.current, attachResult.data]);
           }
         } else {
-          nextPending.push({ path: image.path, ...metadata });
-          onPendingUploadsChange?.([...nextPending]);
+          changePending([...pendingRef.current, { path: image.path, ...metadata }]);
         }
       } catch {
         addToast(`Failed to upload ${file.name}`, 'error');
@@ -114,6 +126,7 @@ export function AttachmentGrid({
     }
 
     setIsUploading(false);
+    onUploadingChange?.(false);
     setUploadStage(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
@@ -124,7 +137,6 @@ export function AttachmentGrid({
     setDeletingId(attachment.id);
 
     try {
-      await deleteJournalImage(attachment.url);
       const result = await removeAttachment(attachment.id);
 
       if (result.error) {
@@ -133,7 +145,9 @@ export function AttachmentGrid({
         return;
       }
 
-      onAttachmentsChange(attachments.filter((a) => a.id !== attachment.id));
+      changeAttachments(attachmentsRef.current.filter((a) => a.id !== attachment.id));
+      const { error } = await deleteJournalImage(attachment.url);
+      if (error) addToast('The image was removed from this entry, but its file could not be deleted from storage', 'warning');
     } catch {
       addToast('Failed to delete attachment', 'error');
     }
@@ -141,18 +155,19 @@ export function AttachmentGrid({
     setDeletingId(null);
   };
 
-  const handleDeletePending = async (url: string) => {
-    try {
-      await deleteJournalImage(url);
-      onPendingUploadsChange?.(pendingUploads.filter((u) => u.path !== url));
-    } catch {
+  const handleDeletePending = async (image: PendingJournalImage) => {
+    // Off the list first, so a save running now cannot attach a file that is about to go.
+    changePending(pendingRef.current.filter((pending) => pending !== image));
+    const { error } = await deleteJournalImage(image.path);
+    if (error) {
+      changePending([...pendingRef.current, image]);
       addToast('Failed to delete image', 'error');
     }
   };
 
   const allImages = [
     ...attachments.map((a) => ({ type: 'saved' as const, data: a })),
-    ...pendingUploads.map((image) => ({ type: 'pending' as const, url: image.path })),
+    ...pendingUploads.map((image) => ({ type: 'pending' as const, url: image.path, data: image })),
   ];
 
   return (
@@ -212,6 +227,7 @@ export function AttachmentGrid({
                       ? (item.data.caption ?? 'Attachment')
                       : 'Pending upload'
                   }
+                  onError={() => void refresh(item.type === 'saved' ? item.data.url : item.url)}
                   className="w-full h-full object-cover"
                 />
               ) : (
@@ -224,7 +240,7 @@ export function AttachmentGrid({
                 onClick={() =>
                   item.type === 'saved'
                     ? handleDelete(item.data)
-                    : handleDeletePending(item.url)
+                    : handleDeletePending(item.data)
                 }
                 disabled={item.type === 'saved' && deletingId === item.data.id}
                 className="absolute top-2 right-2 flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--card)] text-[var(--danger)] opacity-0 transition-all hover:bg-[var(--danger-soft)] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:opacity-50 group-hover:opacity-100"
@@ -255,40 +271,4 @@ function formatFileSize(bytes: number): string {
   }
 
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function ImageIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-        d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
-      />
-    </svg>
-  );
-}
-
-function TrashIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-        d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-      />
-    </svg>
-  );
 }

@@ -164,6 +164,20 @@ describe('calculateHabitStats', () => {
   });
 });
 
+describe('weekly habit stats before the habit existed', () => {
+  // Created on Wed 2026-12-23 in UTC, already Thu 2026-12-24 in Jakarta.
+  const weekly = createMockHabit({ schedule_type: 'times_per_week', schedule_config: { times: 1 }, created_at: '2026-12-23T18:00:00Z' });
+  const rows = [createMockCompletion({ completed_date: '2026-12-24' })];
+
+  it('counts weeks from the one the habit was created in', () => {
+    expect(calculateHabitStatsForKey(weekly, rows, '2026-12-01', '2026-12-27', 'Asia/Jakarta')).toMatchObject({ totalScheduled: 1, totalCompleted: 1, completionRate: 100 });
+  });
+
+  it('schedules nothing in a range wholly before creation', () => {
+    expect(calculateHabitStatsForKey(weekly, rows, '2026-12-01', '2026-12-20', 'Asia/Jakarta')).toMatchObject({ totalScheduled: 0, totalCompleted: 0 });
+  });
+});
+
 describe('calculateDailyStats', () => {
   it('should return daily breakdown for date range', () => {
     const habits = [createMockHabit()];
@@ -197,7 +211,16 @@ describe('calculateWeeklyStats', () => {
     );
 
     expect(stats.dailyBreakdown.length).toBe(7);
-    expect(stats.totalCompleted).toBeGreaterThanOrEqual(0);
+    expect(stats).toMatchObject({ weekStart: '2024-01-15', weekEnd: '2024-01-21', totalScheduled: 7, totalCompleted: 2, completionRate: 29 });
+    expect(stats.dailyBreakdown.map((day) => [day.date, day.completed])).toEqual([
+      ['2024-01-15', 1], ['2024-01-16', 1], ['2024-01-17', 0], ['2024-01-18', 0], ['2024-01-19', 0], ['2024-01-20', 0], ['2024-01-21', 0],
+    ]);
+  });
+
+  it('reports zero for a week without completions', () => {
+    const stats = calculateWeeklyStats([createMockHabit()], [], new Date('2024-01-17'));
+    expect(stats).toMatchObject({ totalScheduled: 7, totalCompleted: 0, completionRate: 0 });
+    expect(stats.dailyBreakdown.map((day) => day.completed)).toEqual([0, 0, 0, 0, 0, 0, 0]);
   });
 });
 

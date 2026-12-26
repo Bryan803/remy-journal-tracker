@@ -12,6 +12,4 @@ export const SearchIcon = (p: IconProps) => <Svg {...p}><circle cx="11" cy="11" 
 export const PlusIcon = (p: IconProps) => <Svg {...p}><path d="M12 5v14M5 12h14" /></Svg>;
 export const CheckIcon = (p: IconProps) => <Svg {...p}><path d="m6 12.5 4 4 8-9" /></Svg>;
 export const BackIcon = (p: IconProps) => <Svg {...p}><path d="m15 5-7 7 7 7" /></Svg>;
-export const CloseIcon = (p: IconProps) => <Svg {...p}><path d="M6 6l12 12M18 6 6 18" /></Svg>;
 export const TrashIcon = (p: IconProps) => <Svg {...p}><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></Svg>;
-export const ChevronIcon = (p: IconProps) => <Svg {...p}><path d="m6 9 6 6 6-6" /></Svg>;

@@ -252,15 +252,41 @@ describe('breaks actions', () => {
       expect(writes()).toHaveLength(0);
     });
 
-    it('unmarks a middle day: shortens X, then inserts the labelled tail, both owner-scoped', async () => {
+    it('unmarks a middle day: inserts the labelled tail, then shortens X, both owner-scoped', async () => {
       existing = [{ id: 'x', start_date: '2026-11-14', end_date: '2026-11-20', label: 'Trip' }];
       const result = await unmarkBreakDay('2026-11-16');
       expect(result.data?.summary).toBe('Break now Nov 14 – Nov 15 and Nov 17 – Nov 20');
-      expect(writes().map((o) => o.op)).toEqual(['update', 'insert']);
-      expect(writes()[0]).toMatchObject({ payload: { start_date: '2026-11-14', end_date: '2026-11-15', label: 'Trip' } });
-      expect(writes()[0].filters).toEqual(expect.arrayContaining([['id', 'x'], ['user_id', 'user-1']]));
-      expect(writes()[1]).toMatchObject({ payload: { user_id: 'user-1', start_date: '2026-11-17', end_date: '2026-11-20', label: 'Trip' } });
+      expect(writes().map((o) => o.op)).toEqual(['insert', 'update']);
+      expect(writes()[1]).toMatchObject({ payload: { start_date: '2026-11-14', end_date: '2026-11-15', label: 'Trip' } });
+      expect(writes()[1].filters).toEqual(expect.arrayContaining([['id', 'x'], ['user_id', 'user-1']]));
+      expect(writes()[0]).toMatchObject({ payload: { user_id: 'user-1', start_date: '2026-11-17', end_date: '2026-11-20', label: 'Trip' } });
       expect(paths()).toContain('/day/2026-11-16');
+    });
+
+    it('leaves the break untouched when the tail of a split cannot be saved', async () => {
+      existing = [{ id: 'x', start_date: '2026-11-14', end_date: '2026-11-20', label: 'Trip' }];
+      failWrite = 'insert';
+      const result = await unmarkBreakDay('2026-11-16');
+      expect(result.error?.message).toBe('insert failed');
+      expect(writes().map((o) => o.op)).toEqual(['insert']);
+    });
+
+    it('removes the new tail again when shortening the break fails', async () => {
+      existing = [{ id: 'x', start_date: '2026-11-14', end_date: '2026-11-20', label: 'Trip' }];
+      failWrite = 'update';
+      const result = await unmarkBreakDay('2026-11-16');
+      expect(result.error?.message).toBe('update failed');
+      expect(writes().map((o) => o.op)).toEqual(['insert', 'update', 'delete']);
+      expect(writes()[2].filters).toEqual(expect.arrayContaining([['id', 'b1'], ['user_id', 'user-1']]));
+    });
+
+    it('keeps the new tail when the failed shortening was saved after all', async () => {
+      existing = [{ id: 'x', start_date: '2026-11-14', end_date: '2026-11-20', label: 'Trip' }];
+      laterRows = [{ id: 'x', start_date: '2026-11-14', end_date: '2026-11-15', label: 'Trip' }];
+      failWrite = 'update';
+      const result = await unmarkBreakDay('2026-11-16');
+      expect(result.error?.message).toMatch(/part/i);
+      expect(writes().map((o) => o.op)).toEqual(['insert', 'update']);
     });
 
     it('unmarks a 1-day break with an owner-scoped delete', async () => {

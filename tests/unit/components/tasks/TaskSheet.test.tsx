@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TaskSheet } from '@/components/tasks/TaskSheet';
 import { ToastProvider } from '@/components/ui';
 import { deleteTask, scheduleTask, unscheduleTask, updateTask } from '@/actions/tasks';
-import { addTaskItem } from '@/actions/task-items';
+import { addTaskItem, updateTaskItem } from '@/actions/task-items';
 import { getListTaskStatus, type ListTask } from '@/lib/tasks/list';
 import type { DayTask } from '@/types/database';
 
@@ -17,7 +17,7 @@ const dayTask = (overrides: Partial<DayTask> = {}): DayTask => ({ id: 'day-a', u
 
 function open(value: ListTask = task()) {
   const handlers = { onClose: vi.fn(), onChanged: vi.fn(), onDeleted: vi.fn() };
-  render(<ToastProvider><TaskSheet task={value} status={getListTaskStatus(value, TODAY, 'UTC')} todayKey={TODAY} timeZone="UTC" {...handlers} /></ToastProvider>);
+  render(<ToastProvider><TaskSheet task={value} status={getListTaskStatus(value, TODAY, 'UTC')} todayKey={TODAY} {...handlers} /></ToastProvider>);
   return handlers;
 }
 // Echo the patch back, as the server does.
@@ -322,7 +322,7 @@ describe('TaskSheet', () => {
         // The parent feeds each change back in, as the Tasks page does.
         function Live() {
           const [current, setCurrent] = useState(task());
-          return <ToastProvider><TaskSheet task={current} status={getListTaskStatus(current, TODAY, 'UTC')} todayKey={TODAY} timeZone="UTC" onClose={onClose} onChanged={(next) => { setCurrent(next); onChanged(next); }} onDeleted={() => {}} /></ToastProvider>;
+          return <ToastProvider><TaskSheet task={current} status={getListTaskStatus(current, TODAY, 'UTC')} todayKey={TODAY} onClose={onClose} onChanged={(next) => { setCurrent(next); onChanged(next); }} onDeleted={() => {}} /></ToastProvider>;
         }
         render(<Live />);
         typeItem('  Pack charger ');
@@ -379,6 +379,106 @@ describe('TaskSheet', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Done' }));
         expect(onClose).toHaveBeenCalledTimes(1);
         expect(addTaskItem).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('checklist changes still being saved', () => {
+      const items = [{ id: 'i1', user_id: 'user', task_id: 'a', name: 'Passport', is_done: false, position: 0, created_at: '', updated_at: '' }];
+      const offline = { data: null, error: { message: 'offline' } };
+      // The parent feeds each change back in, as the Tasks page does.
+      function openLive() {
+        const onClose = vi.fn();
+        function Live() {
+          const [current, setCurrent] = useState(task({ items }));
+          return <ToastProvider><TaskSheet task={current} status={getListTaskStatus(current, TODAY, 'UTC')} todayKey={TODAY} onClose={onClose} onChanged={setCurrent} onDeleted={() => {}} /></ToastProvider>;
+        }
+        render(<Live />);
+        return onClose;
+      }
+      const done = () => fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      const enterItem = () => {
+        const box = screen.getByRole('textbox', { name: 'Add an item' });
+        fireEvent.change(box, { target: { value: 'Socks' } });
+        fireEvent.keyDown(box, { key: 'Enter' });
+        return box;
+      };
+      const renameItem = () => {
+        const field = screen.getByRole('textbox', { name: 'Item: Passport' });
+        fireEvent.change(field, { target: { value: 'Passport and visa' } });
+        fireEvent.blur(field);
+      };
+
+      it('Enter then Done waits for the add, and a failed add keeps the sheet open with the text', async () => {
+        const pending = deferred();
+        vi.mocked(addTaskItem).mockImplementationOnce((() => pending.promise) as never);
+        const onClose = openLive();
+        const box = enterItem();
+        done();
+        await settle();
+        expect(onClose).not.toHaveBeenCalled();
+        await act(async () => pending.resolve(offline));
+        expect(onClose).not.toHaveBeenCalled();
+        expect(box).toHaveValue('Socks');
+        expect(addTaskItem).toHaveBeenCalledTimes(1);
+        fireEvent.click(screen.getByRole('button', { name: 'Close without saving' }));
+        expect(onClose).toHaveBeenCalledTimes(1);
+      });
+
+      it('Enter then Done closes once the add saved, without adding it twice', async () => {
+        const pending = deferred();
+        vi.mocked(addTaskItem).mockImplementationOnce((() => pending.promise) as never);
+        const onClose = openLive();
+        enterItem();
+        done();
+        await act(async () => pending.resolve({ data: { ...items[0], id: 'i2', name: 'Socks', position: 1 }, error: null }));
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+        expect(addTaskItem).toHaveBeenCalledTimes(1);
+      });
+
+      it('an item typed while the sheet is saving is added too before it closes', async () => {
+        const pending = deferred();
+        vi.mocked(addTaskItem).mockImplementationOnce((() => pending.promise) as never);
+        const onClose = openLive();
+        const box = enterItem();
+        done();
+        fireEvent.change(box, { target: { value: 'Charger' } });
+        vi.mocked(addTaskItem).mockResolvedValueOnce({ data: { ...items[0], id: 'i3', name: 'Charger', position: 2 }, error: null } as never);
+        await act(async () => pending.resolve({ data: { ...items[0], id: 'i2', name: 'Socks', position: 1 }, error: null }));
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+        expect(vi.mocked(addTaskItem).mock.calls).toEqual([['a', 'Socks'], ['a', 'Charger']]);
+      });
+
+      it('Done sends a failed rename again and stays open with the text while it keeps failing', async () => {
+        vi.mocked(updateTaskItem).mockResolvedValue(offline as never);
+        const onClose = openLive();
+        renameItem();
+        await screen.findByText(/Couldn’t rename “Passport”/);
+        done();
+        await settle();
+        expect(updateTaskItem).toHaveBeenCalledTimes(2);
+        expect(onClose).not.toHaveBeenCalled();
+        expect(screen.getByRole('textbox', { name: 'Item: Passport' })).toHaveValue('Passport and visa');
+        expect(leaveStatus()).toHaveTextContent('Closing now loses the unsaved change.');
+        vi.mocked(updateTaskItem).mockResolvedValue({ data: { ...items[0], name: 'Passport and visa' }, error: null } as never);
+        done();
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+        expect(updateTaskItem).toHaveBeenLastCalledWith('i1', { name: 'Passport and visa' });
+      });
+
+      it('a rename that never answers offers the way out', async () => {
+        vi.useFakeTimers();
+        try {
+          vi.mocked(updateTaskItem).mockImplementationOnce((() => new Promise(() => {})) as never);
+          const onClose = openLive();
+          renameItem();
+          done();
+          await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+          expect(onClose).not.toHaveBeenCalled();
+          fireEvent.click(screen.getByRole('button', { name: 'Close without saving' }));
+          expect(onClose).toHaveBeenCalledTimes(1);
+        } finally {
+          vi.useRealTimers();
+        }
       });
     });
 
@@ -479,7 +579,7 @@ describe('TaskSheet', () => {
   describe('inside the sheet', () => {
     function Live({ initial, onChanged }: { initial: ListTask; onChanged: (task: ListTask) => void }) {
       const [current, setCurrent] = useState(initial);
-      return <ToastProvider><TaskSheet task={current} status={getListTaskStatus(current, TODAY, 'UTC')} todayKey={TODAY} timeZone="UTC" onClose={() => {}} onChanged={(next) => { setCurrent(next); onChanged(next); }} onDeleted={() => {}} /></ToastProvider>;
+      return <ToastProvider><TaskSheet task={current} status={getListTaskStatus(current, TODAY, 'UTC')} todayKey={TODAY} onClose={() => {}} onChanged={(next) => { setCurrent(next); onChanged(next); }} onDeleted={() => {}} /></ToastProvider>;
     }
 
     it('adding a checklist item reports the task with the item', async () => {

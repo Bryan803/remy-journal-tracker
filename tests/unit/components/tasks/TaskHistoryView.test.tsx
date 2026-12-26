@@ -15,3 +15,9 @@ it('filters and restores deleted items; completed items link to their day', asyn
   await waitFor(() => expect(restore).toHaveBeenCalledWith('a'));
   expect(await screen.findByText('Task restored.')).toBeInTheDocument();
 });
+it('offers no day link for a task completed in the list', () => {
+  const item = { id: 'c', user_id: 'owner', source: 'backlog', action: 'completed', name: 'List task', snapshot: {}, original_date: null, moved_to_date: null, created_at: '2026-09-30T00:00:00Z' };
+  render(<TaskHistoryView timeZone="Asia/Jakarta" initialItems={[item] as HistoryItem[]} />);
+  expect(screen.getByText('List task')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /View day/ })).not.toBeInTheDocument();
+});

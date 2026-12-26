@@ -113,11 +113,17 @@ function periodKey(dateKey: string, frequency: PlannerRecurrenceRule['frequency'
   }
   return dateKey;
 }
+/** First and last day of the week, month or year holding dateKey (a daily rule's period is the day itself). */
+function periodBounds(dateKey: string, frequency: PlannerRecurrenceRule['frequency']): [string, string] {
+  const key = periodKey(dateKey, frequency);
+  if (frequency === 'YEARLY') return [`${key}-01-01`, `${key}-12-31`];
+  if (frequency === 'MONTHLY') return [`${key}-01`, `${key}-${daysInMonth(Number(key.slice(0, 4)), Number(key.slice(5, 7)))}`];
+  return [key, frequency === 'WEEKLY' ? addCalendarDays(key, 6) : key];
+}
 function isCandidate(startDateKey: string, dateKey: string, rule: PlannerRecurrenceRule) {
   const interval = rule.interval ?? 1;
   const start = dateParts(startDateKey); const value = dateParts(dateKey);
   const distance = calendarDaysBetween(startDateKey, dateKey);
-  if (distance < 0) return false;
   if (rule.frequency === 'DAILY' && distance % interval !== 0) return false;
   if (rule.frequency === 'WEEKLY') {
     const weekDistance = calendarDaysBetween(startOfCalendarWeek(startDateKey), startOfCalendarWeek(dateKey)) / 7;
@@ -159,12 +165,15 @@ export function expandPlannerRecurrence(startDateKey: string, rule: PlannerRecur
   if (effectiveEnd < startDateKey) return [];
   const distance = calendarDaysBetween(startDateKey, effectiveEnd);
   if (distance > MAX_EXPANSION_DAYS) throw new Error('Recurrence expansion exceeds the supported bound.');
+  // Set positions count within whole periods, so a partly covered first or last period is still generated in full.
+  const [firstDay, lastDay] = rule.bySetPosition?.length
+    ? [periodBounds(startDateKey, rule.frequency)[0], periodBounds(effectiveEnd, rule.frequency)[1]]
+    : [startDateKey, effectiveEnd];
   const candidates: string[] = [];
-  for (let offset = 0; offset <= distance; offset += 1) {
-    const dateKey = addCalendarDays(startDateKey, offset);
+  for (let dateKey = firstDay; dateKey <= lastDay; dateKey = addCalendarDays(dateKey, 1)) {
     if (isCandidate(startDateKey, dateKey, rule)) candidates.push(dateKey);
   }
-  const positioned = applySetPositions(candidates, rule);
+  const positioned = applySetPositions(candidates, rule).filter((dateKey) => dateKey >= startDateKey && dateKey <= effectiveEnd);
   const counted = rule.count ? positioned.slice(0, rule.count) : positioned;
   return counted.filter((dateKey) => dateKey >= rangeStart && dateKey <= rangeEnd);
 }
@@ -339,11 +348,11 @@ export function reminderTtlSeconds(startUtc: Date, now: Date, offsetMinutes: num
 }
 
 // ---- occurrence expansion (mirrors src/lib/planner/occurrences.ts, reminder-relevant fields only) ----
-export interface EdgeEvent {
+interface EdgeEvent {
   id: string; title: string; is_all_day: boolean; start_date: string; start_time: string | null;
-  recurrence: PlannerRecurrenceRule | null; reminder_offsets: number[];
+  recurrence: PlannerRecurrenceRule | null; recurrence_until: string | null; reminder_offsets: number[];
 }
-export interface EdgeEventException {
+interface EdgeEventException {
   event_id: string; original_date: string; is_cancelled: boolean; moved_date: string | null;
   override_data: { title?: string; start_date?: string; start_time?: string | null } | null;
 }
@@ -390,8 +399,10 @@ export function expandEventOccurrences(
     if (!event.reminder_offsets?.length) return [];
     const own = exceptions.filter((item) => item.event_id === event.id);
     const byDate = new Map(own.map((item) => [item.original_date, item]));
-    const dates = expandPlannerRecurrence(event.start_date, event.recurrence, addCalendarDays(rangeStart, -2), rangeEnd);
-    const movedIn = own.filter((item) => item.moved_date && item.moved_date >= rangeStart && item.moved_date <= rangeEnd && !dates.includes(item.original_date));
+    // Ending a series shortens recurrence_until and leaves its rule as is: whichever ends first applies.
+    const seriesEnd = [event.recurrence?.until, event.recurrence_until].filter((key): key is string => Boolean(key)).sort()[0];
+    const dates = expandPlannerRecurrence(event.start_date, event.recurrence && { ...event.recurrence, until: seriesEnd }, addCalendarDays(rangeStart, -2), rangeEnd);
+    const movedIn = own.filter((item) => (!seriesEnd || item.original_date <= seriesEnd) && item.moved_date && item.moved_date >= rangeStart && item.moved_date <= rangeEnd && !dates.includes(item.original_date));
     return [...dates.map((dateKey) => ({ dateKey, exception: byDate.get(dateKey) })), ...movedIn.map((exception) => ({ dateKey: exception.original_date, exception }))]
       .flatMap(({ dateKey, exception }): ReminderOccurrence[] => {
         if (exception?.is_cancelled) return [];
@@ -416,6 +427,8 @@ export function expandBlockOccurrences(
   return blocks.flatMap((block) => {
     if (!block.reminder_offsets?.length) return [];
     const habit = block.habit_id ? habits.get(block.habit_id) : undefined;
+    // Private and paused habits are not loaded; a moved session of one must stay silent too.
+    if (block.source_type === 'habit' && !habit) return [];
     const itemKey = block.source_type === 'task' ? (block.task_id ? `task:${block.task_id}` : null) : (block.habit_id ? `habit:${block.habit_id}` : null);
     const occurs = (dateKey: string) => {
       if (block.source_type === 'task') return dateKey === block.start_date;

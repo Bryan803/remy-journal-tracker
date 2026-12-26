@@ -214,6 +214,32 @@ describe('edge occurrence expansion matches buildPlannerOccurrences', () => {
     expect(edgeDue.some((r) => r.occurrenceKey === 'event:e1:2026-10-28')).toBe(false);
     expect(edgeDue.some((r) => r.occurrenceKey === 'task:b2:2026-10-28')).toBe(true);
   });
+
+  const eventDates = (series: Partial<PlannerEvent>, exceptions: PlannerEventException[] = [], from = rangeStart, to = rangeEnd) => {
+    const event = { ...events[0], ...series };
+    const inRange = (items: { occurrenceKey: string; dateKey: string }[]) => items.filter((o) => o.dateKey >= from && o.dateKey <= to).map((o) => [o.occurrenceKey, o.dateKey]);
+    const app = inRange(buildPlannerOccurrences({
+      calendars: [calendar], events: [event], eventExceptions: exceptions, blocks: [], blockExceptions: [], tasks: [], habits: [], notes: [],
+      rangeStart: from, rangeEnd: to, timeZone: tz,
+    }));
+    expect(inRange(expandEventOccurrences([event], exceptions, from, to))).toEqual(app);
+    return app.map(([, dateKey]) => dateKey);
+  };
+
+  it('ends a series on the same day', () => {
+    const moved = (original_date: string) => ({ id: original_date, user_id: 'u', event_id: 'e1', original_date, is_cancelled: false, override_data: { start_date: '2026-10-30' }, moved_date: '2026-10-30' }) as unknown as PlannerEventException;
+    expect(eventDates({ recurrence_until: '2026-10-28' })).toEqual(['2026-10-27', '2026-10-28']);
+    expect(eventDates({ recurrence: { frequency: 'DAILY', until: '2026-10-27' }, recurrence_until: '2026-10-29' })).toEqual(['2026-10-27']);
+    expect(eventDates({ recurrence_until: '2026-10-28' }, [moved('2026-10-28')])).toEqual(['2026-10-27', '2026-10-30']);
+    expect(eventDates({ recurrence_until: '2026-10-28' }, [moved('2026-11-02')])).toEqual(['2026-10-27', '2026-10-28']);
+  });
+
+  it('chooses the same set positions whatever the range', () => {
+    const lastWeekday: Partial<PlannerEvent> = { start_date: '2026-09-15', recurrence: { frequency: 'MONTHLY', byWeekday: ['MO', 'TU', 'WE', 'TH', 'FR'], bySetPosition: [-1] } };
+    expect(eventDates(lastWeekday, [], '2026-10-26', '2026-10-28')).toEqual([]);
+    expect(eventDates(lastWeekday, [], '2026-10-28', '2026-10-31')).toEqual(['2026-10-30']);
+    expect(eventDates({ start_date: '2026-10-02', recurrence: { frequency: 'MONTHLY', byWeekday: ['MO', 'TU', 'WE', 'TH', 'FR'], bySetPosition: [2] } }, [], '2026-10-01', '2026-10-31')).toEqual(['2026-10-02']);
+  });
 });
 
 describe('edge _shared done predicates match the app', () => {

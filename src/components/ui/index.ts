@@ -4,12 +4,12 @@ export { Button } from './Button';
 export { buttonClass } from './buttonClass';
 export type { ButtonVariant, ButtonSize } from './buttonClass';
 
-export { Card, CardHeader, CardTitle, CardContent } from './Card';
+export { Card } from './Card';
 
 export { Modal, ModalFooter } from './Modal';
 export { ConfirmModal } from './ConfirmModal';
 
-export { Spinner, FullPageSpinner } from './Spinner';
+export { Spinner } from './Spinner';
 
 export { ToastProvider, useToast } from './Toast';
 

@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { revalidatePath } from 'next/cache';
 import { VIEW_PATHS, revalidateViews } from '@/lib/revalidate-views';
 import { recordCompletion, removeCompletion, updateHabitCompletionNote } from '@/lib/habits/completions';
-import { createHabit, deleteHabit, deleteHabits, updateHabit } from '@/actions/habits';
+import { createHabit, setHabitsArchived, updateHabit } from '@/actions/habits';
 import { createCategory, createDefaultCategories, deleteCategory, updateCategory } from '@/actions/categories';
 import { importHabits } from '@/actions/import';
 import { addAttachment, deleteJournalEntry, removeAttachment, reorderAttachments, upsertJournalEntry } from '@/actions/journal';
@@ -18,7 +18,8 @@ import { deleteDayTask } from '@/actions/day-tasks';
 
 const db = vi.hoisted(() => ({ error: null as unknown, rows: {} as Record<string, unknown> }));
 const USER = 'user-1';
-const TODAY = new Date().toISOString().slice(0, 10);
+const NOW = new Date('2026-03-10T12:00:00Z');
+const TODAY = NOW.toISOString().slice(0, 10);
 
 vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
@@ -52,13 +53,18 @@ const calls = () => vi.mocked(revalidatePath).mock.calls.map(([path, type]) => (
 const views = (kind: keyof typeof VIEW_PATHS) => VIEW_PATHS[kind].map((path) => (path.includes('[') ? `${path}:page` : path));
 const APP = ['/:layout'];
 
+afterEach(() => vi.useRealTimers());
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
   vi.mocked(revalidatePath).mockClear();
   db.error = null;
   db.rows = {
     habits: { id: 'habit', user_id: USER, type: 'yes_no', schedule_type: 'daily', schedule_config: {}, created_at: '2024-01-01T00:00:00Z' },
     profiles: { timezone: 'UTC' },
     journal_entries: { id: 'entry', entry_date: TODAY },
+    journal_attachments: [],
     privacy_settings: { pin_hash: 'hash', unlock_duration_minutes: 15 },
   };
 });
@@ -80,8 +86,8 @@ const cases: Case[] = [
   ['removeCompletion', () => removeCompletion('habit', new Date()), views('habitResults')],
   ['createHabit', () => createHabit({ name: 'Walk', type: 'yes_no', schedule_type: 'daily', schedule_config: {} }), APP],
   ['updateHabit', () => updateHabit('habit', { name: 'Walk' }), APP],
-  ['deleteHabit', () => deleteHabit('habit'), APP],
-  ['deleteHabits', () => deleteHabits(['habit']), APP],
+  ['setHabitsArchived (archive)', () => setHabitsArchived(['habit'], true), APP],
+  ['setHabitsArchived (restore)', () => setHabitsArchived(['habit'], false), APP],
   ['createCategory', () => createCategory({ name: 'Health', color: '#00aa00' }), APP],
   ['updateCategory', () => updateCategory('category', { name: 'Health' }), APP],
   ['deleteCategory', () => deleteCategory('category'), APP],

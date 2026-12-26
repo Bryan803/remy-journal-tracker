@@ -25,16 +25,17 @@ async function HabitsPage({ searchParams }: { searchParams: Promise<{ page?: str
   const requestedPage = Number(params.page);
   const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   const from = (page - 1) * PAGE_SIZE;
-  let habitsQuery = supabase.from('habits').select('*, categories (*)').eq('user_id', userId).eq('is_active', true).eq('is_private', false);
+  const showingArchived = selectedCategory === 'archived';
+  let habitsQuery = supabase.from('habits').select('*, categories (*)').eq('user_id', userId).eq('is_active', !showingArchived).eq('is_private', false);
   if (selectedCategory === 'uncategorized') habitsQuery = habitsQuery.is('category_id', null);
-  else if (selectedCategory !== 'all') habitsQuery = habitsQuery.eq('category_id', selectedCategory);
+  else if (selectedCategory !== 'all' && !showingArchived) habitsQuery = habitsQuery.eq('category_id', selectedCategory);
 
   // One wave: the page's habits are read alongside the category check; an unknown category redirects below.
   // Today's entries, plus the bounded lateness history and its break days for the streak chips, start as soon as
   // the profile's time zone is known, still inside this wave.
   const [categoriesResult, countRowsResult, habitsResult, { timeZone, today, completionsResult, history, breaks }] = await Promise.all([
     supabase.from('categories').select('*').eq('user_id', userId).order('name'),
-    supabase.from('habits').select('id, category_id').eq('user_id', userId).eq('is_active', true).eq('is_private', false),
+    supabase.from('habits').select('id, category_id, is_active').eq('user_id', userId).eq('is_private', false),
     habitsQuery.order('created_at', { ascending: false }).range(from, from + PAGE_SIZE),
     getCurrentProfile().then(async ({ data: profileData }) => {
       const timeZone = profileData?.timezone ?? 'UTC';
@@ -48,9 +49,10 @@ async function HabitsPage({ searchParams }: { searchParams: Promise<{ page?: str
     }),
   ]);
   const categories = (categoriesResult.data ?? []) as Category[];
-  const countRows = (countRowsResult.data ?? []) as Array<Pick<Habit, 'id' | 'category_id'>>;
+  const allRows = (countRowsResult.data ?? []) as Array<Pick<Habit, 'id' | 'category_id' | 'is_active'>>;
+  const countRows = allRows.filter((habit) => habit.is_active);
 
-  const validCategory = selectedCategory === 'all' || selectedCategory === 'uncategorized' || categories.some((category) => category.id === selectedCategory);
+  const validCategory = selectedCategory === 'all' || selectedCategory === 'uncategorized' || showingArchived || categories.some((category) => category.id === selectedCategory);
   if (!validCategory) redirect('/habits');
 
   const counts = new Map<string, number>();
@@ -58,6 +60,9 @@ async function HabitsPage({ searchParams }: { searchParams: Promise<{ page?: str
 
   const fetchedHabits = (habitsResult.data ?? []) as HabitWithCategory[];
   const shownHabits = fetchedHabits.slice(0, PAGE_SIZE);
+  // Completions of hidden private habits must not reach the browser.
+  const shownIds = new Set(shownHabits.map((habit) => habit.id));
+  const completions = ((completionsResult.data ?? []) as HabitCompletion[]).filter((completion) => shownIds.has(completion.habit_id));
   // A failed history read shows no chips rather than guessing.
   const streaks = history ? streakChipsAsOf(shownHabits, history, today, timeZone, breaks.days) : {};
 
@@ -77,13 +82,14 @@ async function HabitsPage({ searchParams }: { searchParams: Promise<{ page?: str
     </div>
     <HabitList
       habits={shownHabits}
-      completions={(completionsResult.data ?? []) as HabitCompletion[]}
+      completions={completions}
       streaks={streaks}
       page={page}
       hasNextPage={fetchedHabits.length > PAGE_SIZE}
       categoryKey={selectedCategory}
       categoryChips={categoryChips}
       uncategorizedCount={uncategorizedCount}
+      archivedCount={allRows.length - countRows.length}
     />
   </div>;
 }

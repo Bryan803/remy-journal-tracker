@@ -98,6 +98,18 @@ describe('Categories Actions', () => {
     });
   });
 
+  describe('deleteCategory writes', () => {
+    it('deletes in one statement and leaves clearing habits to the database', async () => {
+      mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null });
+
+      await deleteCategory('cat-1');
+
+      expect(mockSupabase.from.mock.calls).toEqual([['categories']]);
+      expect(mockSupabase.update).not.toHaveBeenCalled();
+      expect(mockSupabase.delete).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('getCategories', () => {
     it('should return error when user is not authenticated', async () => {
       mockSupabase.auth.getUser.mockResolvedValue({

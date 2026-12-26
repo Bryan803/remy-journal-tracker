@@ -7,7 +7,7 @@ import { StatusMark } from '@/components/ui/StatusMark';
 import { TASK_ITEM_NAME_MAX } from '@/lib/tasks/fields';
 import type { TaskItem } from '@/types/database';
 
-export const MAX_TASK_ITEMS = 50;
+const MAX_TASK_ITEMS = 50;
 
 const TEMP_PREFIX = 'adding-';
 const isTemp = (item: TaskItem) => item.id.startsWith(TEMP_PREFIX);
@@ -16,7 +16,7 @@ const ICON_BASE = 'interaction-target flex h-11 w-11 shrink-0 items-center justi
 const RETRY_BUTTON = 'interaction-target min-h-11 rounded-lg px-1.5 font-semibold underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]';
 const ICON_BUTTON = `${ICON_BASE} text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]`;
 
-export interface TaskItemsEditorProps {
+interface TaskItemsEditorProps {
   taskId: string;
   /** The task's sub-items, in order. */
   items: TaskItem[];
@@ -29,8 +29,9 @@ export interface TaskItemsEditorProps {
 
 export interface TaskItemsEditorHandle {
   /**
-   * Adds whatever is typed in "Add an item" but not sent yet. Null when there is nothing to add;
-   * otherwise resolves true once it saved, false when it could not (the text stays in the box).
+   * Adds whatever is typed in "Add an item", sends failed renames again and waits for every change on
+   * its way. Null when there is nothing to save or wait for; otherwise resolves true once it all saved,
+   * false when something could not (its text stays in its field).
    */
   flush: () => Promise<boolean> | null;
 }
@@ -42,13 +43,29 @@ export interface TaskItemsEditorHandle {
  * reported under the list. Ticking sub-items never completes the task itself.
  */
 export function TaskItemsEditor({ taskId, items, onChange, ref, onAnnounce }: TaskItemsEditorProps) {
-  const [text, setText] = useState('');
+  const [text, setTextState] = useState('');
+  // The same text for `flush`, which can run again before a render.
+  const typed = useRef('');
+  const setText = (next: string) => { typed.current = next; setTextState(next); };
   const [failedAdd, setFailedAdd] = useState<string | null>(null);
   // Renames that didn't save, per item id: the text stays in that row's field until it saves or is given up.
   const [failedRenames, setFailedRenames] = useState<ReadonlyMap<string, { name: string; was: string }>>(() => new Map());
   const dropRename = (id: string) => setFailedRenames((current) => { if (!current.has(id)) return current; const next = new Map(current); next.delete(id); return next; });
   // In list order, and only for rows still in the list.
   const renameFailures = items.filter((item) => failedRenames.has(item.id)).map((item) => ({ id: item.id, ...failedRenames.get(item.id)! }));
+  // The newest name asked for per item id: an older rename that fails after it no longer matters.
+  const newestName = useRef(new Map<string, string>());
+  // Changes on their way to the server; closing the sheet waits for them.
+  const pending = useRef(new Set<Promise<boolean>>());
+  /** Keeps a change listed until it is answered. Resolves true once it saved. */
+  const track = (change: Promise<boolean>): Promise<boolean> => {
+    const safe = change.catch(() => false);
+    pending.current.add(safe);
+    void safe.then(() => pending.current.delete(safe));
+    return safe;
+  };
+  // The newest order asked for while an order is being saved (saves go one at a time).
+  const orderWanted = useRef<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reordering, setReordering] = useState(false);
   const tempSeq = useRef(0);
@@ -89,7 +106,7 @@ export function TaskItemsEditor({ taskId, items, onChange, ref, onAnnounce }: Ta
     const temp: TaskItem = { id: `${TEMP_PREFIX}${tempSeq.current++}`, user_id: '', task_id: taskId, name, is_done: false, position: (items[items.length - 1]?.position ?? -1) + 1, created_at: now, updated_at: now };
     onChange((current) => [...current, temp]);
 
-    return attempt(() => addTaskItem(taskId, name)).then((result) => {
+    return track(attempt(() => addTaskItem(taskId, name)).then((result) => {
       if (result.ok && result.data) {
         const created = result.data as TaskItem;
         // A server refresh may already have delivered the saved row; never show it twice.
@@ -98,36 +115,46 @@ export function TaskItemsEditor({ taskId, items, onChange, ref, onAnnounce }: Ta
       }
       onChange((current) => current.filter((item) => item.id !== temp.id));
       // Give the text back in front of anything typed since, rather than replacing it.
-      setText((current) => (current.trim() ? `${name} ${current}` : name));
+      setText(typed.current.trim() ? `${name} ${typed.current}` : name);
       setFailedAdd(name);
       return false;
-    });
+    }));
   };
 
-  // Closing the sheet adds what is still typed here, so nothing typed is silently lost.
-  useImperativeHandle(ref, () => ({ flush: () => (text.trim() ? add(text, false) : null) }));
+  // Closing the sheet saves what is still unsaved here, so nothing typed is silently lost.
+  useImperativeHandle(ref, () => ({
+    flush: () => {
+      for (const failure of renameFailures) retryRename(failure.id);
+      const added = typed.current.trim() ? add(typed.current, false) : null;
+      if (!added && pending.current.size === 0) return null;
+      return Promise.all([added ?? true, ...pending.current]).then((saved) => saved.every(Boolean));
+    },
+  }));
 
   const toggle = (item: TaskItem) => {
     const next = !item.is_done;
     setError(null);
     onChange((current) => current.map((row) => (row.id === item.id ? { ...row, is_done: next } : row)));
-    void attempt(() => updateTaskItem(item.id, { is_done: next })).then((result) => {
-      if (result.ok) return;
+    void track(attempt(() => updateTaskItem(item.id, { is_done: next })).then((result) => {
+      if (result.ok) return true;
       onChange((current) => current.map((row) => (row.id === item.id ? { ...row, is_done: !next } : row)));
       setError(`Couldn’t update “${item.name}”. Try again.`);
-    });
+      return false;
+    }));
   };
 
   const rename = (item: TaskItem, name: string) => {
     setError(null);
     dropRename(item.id);
+    newestName.current.set(item.id, name);
     onChange((current) => current.map((row) => (row.id === item.id ? { ...row, name } : row)));
-    void attempt(() => updateTaskItem(item.id, { name })).then((result) => {
-      if (result.ok) return;
+    void track(attempt(() => updateTaskItem(item.id, { name })).then((result) => {
+      if (result.ok || newestName.current.get(item.id) !== name) return true;
       // The list goes back to the saved name; the row's field keeps what was typed (see ItemRow).
       setFailedRenames((current) => new Map(current).set(item.id, { name, was: item.name }));
       onChange((current) => current.map((row) => (row.id === item.id && row.name === name ? { ...row, name: item.name } : row)));
-    });
+      return false;
+    }));
   };
 
   const retryRename = (id: string) => {
@@ -141,12 +168,14 @@ export function TaskItemsEditor({ taskId, items, onChange, ref, onAnnounce }: Ta
     setError(null);
     focusAfterDelete.current = index;
     dropRename(item.id);
+    newestName.current.delete(item.id);
     onChange((current) => current.filter((row) => row.id !== item.id));
-    void attempt(() => deleteTaskItem(item.id)).then((result) => {
-      if (result.ok) return;
+    void track(attempt(() => deleteTaskItem(item.id)).then((result) => {
+      if (result.ok) return true;
       onChange((current) => (current.some((row) => row.id === item.id) ? current : [...current.slice(0, index), item, ...current.slice(index)]));
       setError(`Couldn’t delete “${item.name}”. Try again.`);
-    });
+      return false;
+    }));
   };
 
   const move = (index: number, step: -1 | 1) => {
@@ -163,11 +192,24 @@ export function TaskItemsEditor({ taskId, items, onChange, ref, onAnnounce }: Ta
     setError(null);
     onChange(inOrder(after));
     onAnnounce?.(`${items[index].name} moved to position ${target + 1} of ${items.length}`);
-    void attempt(() => reorderTaskItems(taskId, after)).then((result) => {
-      if (result.ok) return;
-      onChange(inOrder(before));
-      setError('Couldn’t save the new order. Try again.');
-    });
+    // A move made while an order is being saved waits for it: only the newest order is sent next.
+    const running = orderWanted.current !== null;
+    orderWanted.current = after;
+    if (running) return;
+    const saveOrder = async () => {
+      let saved = before;
+      for (;;) {
+        const sent = orderWanted.current!;
+        const { ok } = await attempt(() => reorderTaskItems(taskId, sent));
+        if (ok && orderWanted.current !== sent) { saved = sent; continue; }
+        orderWanted.current = null;
+        if (ok) return true;
+        onChange(inOrder(saved));
+        setError('Couldn’t save the new order. Try again.');
+        return false;
+      }
+    };
+    void track(saveOrder());
   };
 
   const onSubmit = (event: FormEvent) => { event.preventDefault(); void add(text); };

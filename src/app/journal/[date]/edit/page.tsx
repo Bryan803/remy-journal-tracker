@@ -1,12 +1,9 @@
-import { getCurrentUserClaims } from '@/lib/auth/current';
-import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
-import { isMatch } from 'date-fns';
-import { createClient } from '@/lib/supabase/server';
+import { loadJournalPageEntry } from '@/lib/journal-page';
 import { JournalDateNavigation, JournalEditor } from '@/components/journal';
 import { buttonClass } from '@/components/ui';
-import type { JournalEntry, JournalTemplate } from '@/types/database';
-import { isPrivacyUnlocked } from '@/lib/privacy';
+import type { JournalTemplate } from '@/types/database';
+import { ChevronLeftIcon } from '@/components/ui/strokeIcon';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,37 +13,11 @@ interface PageProps {
 
 export default async function JournalEditPage({ params }: PageProps) {
   const { date } = await params;
-
-  if (!isMatch(date, 'yyyy-MM-dd')) {
-    notFound();
-  }
-
-  const supabase = await createClient();
-  const { data: claims } = await getCurrentUserClaims();
-  const userId = claims?.claims.sub;
-
-  if (!userId) {
-    redirect('/login');
-  }
-
-  const { data: selectedEntry, error: entryError } = await supabase
-    .from('journal_entries')
-    .select('*')
-    .eq('user_id', userId)
-    .eq('entry_date', date)
-    .maybeSingle();
-  const entry = selectedEntry as JournalEntry | null;
-
-  if (entryError) {
-    throw new Error(entryError.message);
-  }
-  if (entry?.is_private && !(await isPrivacyUnlocked())) {
-    redirect('/private');
-  }
+  const { supabase, userId, entry, timeZone } = await loadJournalPageEntry(date);
 
   const [{ data: attachments, error: attachmentsError }, { data: templates, error: templatesError }] = await Promise.all([
     entry
-    ? await supabase
+    ? supabase
         .from('journal_attachments')
         .select('*')
         .eq('entry_id', entry.id)
@@ -68,7 +39,7 @@ export default async function JournalEditPage({ params }: PageProps) {
           {entry ? 'Back to Entry' : 'Back to Journal'}
         </Link>
 
-        <JournalDateNavigation date={date} mode="edit" />
+        <JournalDateNavigation date={date} timeZone={timeZone} mode="edit" />
       </div>
 
       <JournalEditor
@@ -79,23 +50,5 @@ export default async function JournalEditPage({ params }: PageProps) {
         templates={(templates ?? []) as JournalTemplate[]}
       />
     </div>
-  );
-}
-
-function ChevronLeftIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-        d="M15 19l-7-7 7-7"
-      />
-    </svg>
   );
 }

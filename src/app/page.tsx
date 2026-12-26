@@ -3,6 +3,7 @@ import { withServerTimingPage } from '@/lib/server-timing';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { HomeDashboard } from '@/components/home/HomeDashboard';
+import { DayRollover } from '@/components/layout/useDayRollover';
 import { activeBreak } from '@/lib/breaks';
 import { breakLookbackStart, loadUserBreaks } from '@/lib/breaks/server';
 import { dateKeyFromDate } from '@/lib/calendar-date';
@@ -72,26 +73,28 @@ async function Home({ searchParams }: { searchParams: Promise<{ view?: string; d
   const lateHistory = lateHistoryRows?.filter((completion) => visibleHabitIds.has(completion.habit_id));
 
   return (
-    <HomeDashboard
-      key={selectedDateKey}
-      userId={userId}
-      habits={initialCalendarRange.habits}
-      initialCompletions={initialCalendarRange.completions}
-      initialCalendarRange={initialCalendarRange}
-      hasJournalEntry={Boolean(initialCalendarRange.signalsByDate[selectedDateKey]?.hasJournal)}
-      reminders={(notesResult.data ?? []) as Note[]}
-      dayTasks={selectedDayTasks}
-      dateKey={selectedDateKey}
-      todayKey={todayKey}
-      timeZone={initialCalendarRange.timeZone}
-      quote={selectedQuote}
-      plannerCues={plannerCues}
-      listTasks={listTasks.tasks}
-      listTasksError={listTasks.error}
-      lateHistory={lateHistory}
-      activeBreak={currentBreak && { id: currentBreak.id, start_date: currentBreak.start_date, end_date: currentBreak.end_date, label: currentBreak.label }}
-      breakDays={[...lookbackBreaks.days]}
-    />
+    <>
+      <DayRollover todayKey={todayKey} timeZone={timeZone} />
+      <HomeDashboard
+        userId={userId}
+        habits={initialCalendarRange.habits}
+        initialCompletions={initialCalendarRange.completions}
+        initialCalendarRange={initialCalendarRange}
+        hasJournalEntry={Boolean(initialCalendarRange.signalsByDate[selectedDateKey]?.hasJournal)}
+        reminders={(notesResult.data ?? []) as Note[]}
+        dayTasks={selectedDayTasks}
+        dateKey={selectedDateKey}
+        todayKey={todayKey}
+        timeZone={initialCalendarRange.timeZone}
+        quote={selectedQuote}
+        plannerCues={plannerCues}
+        listTasks={listTasks.tasks}
+        listTasksError={listTasks.error}
+        lateHistory={lateHistory}
+        activeBreak={currentBreak && { id: currentBreak.id, start_date: currentBreak.start_date, end_date: currentBreak.end_date, label: currentBreak.label }}
+        breakDays={[...lookbackBreaks.days]}
+      />
+    </>
   );
 }
 

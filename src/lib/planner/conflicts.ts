@@ -8,7 +8,7 @@ interface Interval {
   end: number;
 }
 
-export interface PlannerConflictDraft {
+interface PlannerConflictDraft {
   kind: PlannerOccurrenceKind;
   dateKey: string;
   startTime: string;

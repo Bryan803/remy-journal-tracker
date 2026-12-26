@@ -142,3 +142,60 @@ describe('statistics analytics model', () => {
     expect(model.numericTrackers[0].points.map((point) => point.value)).toEqual([-2, 0, 1.5]);
   });
 });
+
+describe('weekly habits in a range that cuts a week', () => {
+  // 2026-12-21 is a Monday.
+  const weekly = habit({ type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'times_per_week', schedule_config: { times: 1 } });
+  const done = (date: string, value: number | null = null) => completion({ id: date, completed_date: date, completed: true, value });
+  const build = (start: string, end: string, todayKey: string, completions: HabitCompletion[], breakDays?: ReadonlySet<string>, item = weekly) => buildStatisticsAnalyticsModel({
+    habits: [item], completions, dayTasks: [], range: { preset: 'custom', startDateKey: start, endDateKey: end }, scope: { kind: 'all' }, timeZone: 'UTC', todayKey, breakDays,
+  });
+  const row = (...args: Parameters<typeof build>) => {
+    const [found] = build(...args).habits;
+    return found && [found.totalCompleted, found.totalScheduled, found.currentStreak, found.longestStreak];
+  };
+
+  it('counts a completion earlier in the first week', () => {
+    const model = build('2026-12-27', '2026-12-27', '2026-12-30', [done('2026-12-21')]);
+    expect(model.habits[0]).toMatchObject({ totalCompleted: 1, totalScheduled: 1, completionRate: 100, currentStreak: 1, longestStreak: 1 });
+    expect(model.categories).toMatchObject([{ completed: 1, scheduled: 1 }]);
+    expect(model.topHabits).toMatchObject([{ completionRate: 100 }]);
+    expect(model.habitsNeedingAttention).toEqual([]);
+  });
+
+  it('judges the last week on its days after the range when that week is over', () => {
+    expect(row('2026-12-21', '2026-12-23', '2026-12-30', [done('2026-12-25')])).toEqual([1, 1, 1, 1]);
+    expect(row('2026-12-21', '2026-12-23', '2026-12-30', [])).toEqual([0, 1, 0, 0]);
+  });
+
+  it('uses the break days after the range end', () => {
+    const twice = { ...weekly, schedule_config: { times: 2 } };
+    const breaks = new Set(['2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27']);
+    expect(row('2026-12-21', '2026-12-22', '2026-12-30', [done('2026-12-21')], breaks, twice)).toEqual([1, 1, 1, 1]);
+  });
+
+  it('does not count the running week as missed', () => {
+    const lastWeek = [done('2026-12-15')];
+    expect(row('2026-12-14', '2026-12-23', '2026-12-23', lastWeek)).toEqual([1, 1, 1, 1]);
+    // Same when the range stops a day or two before today.
+    expect(row('2026-12-14', '2026-12-22', '2026-12-24', lastWeek)).toEqual([1, 1, 1, 1]);
+    expect(row('2026-12-14', '2026-12-22', '2026-12-24', [...lastWeek, done('2026-12-24')])).toEqual([2, 2, 2, 2]);
+    // And on its last day, a Sunday: it can still be met today.
+    expect(row('2026-12-14', '2026-12-25', '2026-12-27', lastWeek)?.slice(0, 2)).toEqual([1, 1]);
+    expect(row('2026-12-14', '2026-12-25', '2026-12-27', [...lastWeek, done('2026-12-27')])?.slice(0, 2)).toEqual([2, 2]);
+  });
+
+  it('keeps values, daily totals and the comparison inside the range', () => {
+    const count = habit({ schedule_type: 'times_per_week', schedule_config: { times: 1 }, target_value: 10 });
+    const inside = [done('2026-12-23', 20)];
+    const outside = [done('2026-12-21', 90), done('2026-12-26', 90)];
+    const model = build('2026-12-22', '2026-12-24', '2026-12-30', [...outside, ...inside], undefined, count);
+    expect(model.habits[0]).toMatchObject({ totalCompleted: 1, totalScheduled: 1, averageValue: 20 });
+    expect(model.habits[0].targetComparison).toMatchObject({ average: 20 });
+    expect(model.topHabits[0].averageValue).toBe(20);
+    const daily = habit();
+    const narrow = build('2026-12-22', '2026-12-24', '2026-12-30', inside, undefined, daily);
+    const wide = build('2026-12-22', '2026-12-24', '2026-12-30', [...inside, done('2026-12-26', 90)], undefined, daily);
+    expect(wide).toEqual(narrow);
+  });
+});

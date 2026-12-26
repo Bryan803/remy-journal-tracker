@@ -14,7 +14,7 @@ export const VIEW_PATHS = {
   quotes: ['/', '/settings/quotes'],
 } as const;
 
-export type ViewKind = keyof typeof VIEW_PATHS;
+type ViewKind = keyof typeof VIEW_PATHS;
 
 export function revalidateViews(kind: ViewKind) {
   for (const path of VIEW_PATHS[kind]) {

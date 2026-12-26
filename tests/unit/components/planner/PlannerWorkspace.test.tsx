@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { PlannerWorkspace } from '@/components/planner/PlannerWorkspace';
-import type { PlannerOccurrence, PlannerWeekData } from '@/types/planner';
+import type { PlannerCalendar, PlannerEvent, PlannerOccurrence, PlannerWeekData } from '@/types/planner';
 import type { DayTask, Habit } from '@/types/database';
 import { daysLate } from '@/lib/lateness';
 
@@ -223,6 +223,22 @@ describe('PlannerWorkspace rail', () => {
     expect(screen.getByRole('group', { name: 'Before' })).toContainElement(screen.getByRole('checkbox', { name: '10 min' }));
     expect(screen.getByRole('group', { name: 'After start' })).toContainElement(screen.getByRole('checkbox', { name: '15 min after' }));
   });
+});
+
+it('reloads the Planner once the profile’s day is over, and today’s column follows', () => {
+  vi.useFakeTimers();
+  // 23:59 on 24 August in Jakarta (UTC+7).
+  vi.setSystemTime(new Date('2026-08-24T16:59:00.000Z'));
+  onTestFinished(() => { vi.useRealTimers(); });
+  navigation.refresh.mockClear();
+  const planner = (todayKey: string) => <PlannerWorkspace initialData={{ ...data, timeZone: 'Asia/Jakarta' }} reminderCues={[]} todayKey={todayKey} initialOrientation="vertical" initialView="week" />;
+  const { rerender } = render(planner('2026-08-24'));
+  act(() => { vi.advanceTimersByTime(30_000); });
+  expect(navigation.refresh).not.toHaveBeenCalled();
+  act(() => { vi.advanceTimersByTime(120_000); });
+  expect(navigation.refresh).toHaveBeenCalledTimes(1);
+  rerender(planner('2026-08-25'));
+  expect(document.querySelector('.planner-now-line')?.closest('[data-date]')).toHaveAttribute('data-date', '2026-08-25');
 });
 
 describe('PlannerWorkspace late block badges', () => {
@@ -583,12 +599,7 @@ describe('PlannerWorkspace drag to reschedule', () => {
     calendarId: null, reminderOffsets: [],
   });
 
-  async function drag(occurrence: PlannerOccurrence) {
-    const { setPlannerBlockException } = await import('@/actions/planner');
-    const save = vi.mocked(setPlannerBlockException);
-    save.mockReset();
-    save.mockResolvedValue({ data: null, error: null });
-    render(<PlannerWorkspace initialData={{ ...data, occurrences: [occurrence] }} reminderCues={[]} todayKey="2026-08-24" initialOrientation="vertical" initialView="week" />);
+  function dragCard() {
     const block = screen.getByRole('button', { name: /^Stretch,.*drag to reschedule/ });
     block.setPointerCapture = vi.fn();
     stubPointerEvents();
@@ -596,9 +607,35 @@ describe('PlannerWorkspace drag to reschedule', () => {
     fireEvent.pointerDown(block, { pointerId: 1, clientY: 100 });
     fireEvent.pointerMove(block, { pointerId: 1, clientY: 164 });
     fireEvent.pointerUp(block, { pointerId: 1, clientY: 164 });
+  }
+
+  async function drag(occurrence: PlannerOccurrence, answer: () => Promise<{ data: null; error: string | null }> = async () => ({ data: null, error: null })) {
+    const { setPlannerBlockException } = await import('@/actions/planner');
+    const save = vi.mocked(setPlannerBlockException);
+    save.mockReset();
+    save.mockImplementation(answer);
+    render(<PlannerWorkspace initialData={{ ...data, occurrences: [occurrence] }} reminderCues={[]} todayKey="2026-08-24" initialOrientation="vertical" initialView="week" />);
+    dragCard();
     await waitFor(() => expect(save).toHaveBeenCalled());
     return save;
   }
+
+  it.each([
+    ['a refused save', () => Promise.resolve({ data: null, error: 'Planner block not found.' }), 'Couldn’t move Stretch. Planner block not found.'],
+    ['a lost connection', () => Promise.reject(new Error('fetch failed')), 'Couldn’t move Stretch. Check your connection and try again.'],
+  ])('says so when a drag ends in %s', async (_case, answer, message) => {
+    await drag(movedOccurrence('2026-08-25', '2026-08-25'), answer);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
+  it('says so when dragging an event fails', async () => {
+    const { updatePlannerEvent } = await import('@/actions/planner');
+    vi.mocked(updatePlannerEvent).mockResolvedValueOnce({ data: null, error: 'Event not found.' });
+    const event: PlannerEvent = { id: 'ev', user_id: 'user', calendar_id: 'c', title: 'Stretch', is_all_day: false, start_date: '2026-08-25', start_time: '09:00', duration_minutes: 30, all_day_duration_days: 1, location: null, notes: null, recurrence: null, recurrence_until: null, reminder_offsets: [], created_at: '', updated_at: '' };
+    render(<PlannerWorkspace initialData={{ ...data, events: [event], occurrences: [{ ...movedOccurrence('2026-08-25', '2026-08-25'), occurrenceKey: 'event:ev:2026-08-25', kind: 'event', sourceId: 'ev' }] }} reminderCues={[]} todayKey="2026-08-24" initialOrientation="vertical" initialView="week" />);
+    dragCard();
+    expect(await screen.findByText('Couldn’t move Stretch. Event not found.')).toBeInTheDocument();
+  });
 
   it('keeps the day an occurrence was moved to when its time is dragged', async () => {
     const save = await drag(movedOccurrence('2026-08-25', '2026-08-26'));
@@ -608,5 +645,82 @@ describe('PlannerWorkspace drag to reschedule', () => {
   it('writes no moved date when the occurrence is on its original day', async () => {
     const save = await drag(movedOccurrence('2026-08-25', '2026-08-25'));
     expect(save).toHaveBeenCalledWith('blk', '2026-08-25', expect.objectContaining({ movedDate: null, startTime: '10:00' }));
+  });
+});
+
+describe('PlannerWorkspace event editor', () => {
+  const DAY = '2026-08-24';
+  const calendar = (id: string, name: string): PlannerCalendar => ({ id, user_id: 'user', name, color_token: 'sage', position: 0, is_default: id === 'c1', is_visible: true, is_private: false, created_at: '', updated_at: '' });
+  const series: PlannerEvent = {
+    id: 'ev', user_id: 'user', calendar_id: 'c1', title: 'Class', is_all_day: false, start_date: DAY, start_time: '08:00', duration_minutes: 60, all_day_duration_days: 1,
+    location: 'Series room', notes: 'Series notes', recurrence: { frequency: 'DAILY', interval: 1 }, recurrence_until: null, reminder_offsets: [10], created_at: '', updated_at: '',
+  };
+  const shown: PlannerOccurrence = {
+    id: `ev:${DAY}`, occurrenceKey: `event:ev:${DAY}`, kind: 'event', sourceId: 'ev', title: 'Class', dateKey: DAY, endDateKey: DAY, isAllDay: false,
+    startTime: '08:00', durationMinutes: 60, colorToken: 'sage', calendarId: 'c1', location: 'Series room', notes: 'Series notes', reminderOffsets: [10],
+  };
+  const openEditor = async (event: Partial<PlannerEvent> = {}, occurrence: Partial<PlannerOccurrence> = {}) => {
+    const { updatePlannerEvent } = await import('@/actions/planner');
+    const save = vi.mocked(updatePlannerEvent).mockReset().mockResolvedValue({ data: null, error: null });
+    const item = { ...shown, ...occurrence };
+    render(<PlannerWorkspace initialData={{ ...data, calendars: [calendar('c1', 'Personal'), calendar('c2', 'Work')], events: [{ ...series, ...event }], occurrences: [item] }} reminderCues={[]} todayKey={DAY} initialOrientation="vertical" initialView="day" />);
+    if (item.isAllDay) fireEvent.click(screen.getAllByRole('button', { name: /^Class/ })[0]);
+    else fireEvent.keyDown(screen.getByRole('button', { name: /^Class,/ }), { key: 'Enter' });
+    return { dialog: within(await screen.findByRole('dialog', { name: 'Edit event' })), save };
+  };
+
+  it('keeps this day’s own notes and a cleared location when only the time is changed', async () => {
+    const { dialog, save } = await openEditor({}, { location: null, notes: 'Only today' });
+    expect(dialog.getByLabelText('Notes')).toHaveValue('Only today');
+    expect(dialog.getByLabelText('Location')).toHaveValue('');
+    fireEvent.change(dialog.getByLabelText('Start time'), { target: { value: '09:00' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith('ev', expect.objectContaining({ startTime: '09:00', notes: 'Only today', location: '' }), 'occurrence', DAY));
+  });
+
+  it('opens an all-day occurrence with its own length', async () => {
+    const { dialog } = await openEditor({ is_all_day: true, start_time: null, duration_minutes: null }, { isAllDay: true, startTime: null, durationMinutes: null, endDateKey: '2026-08-26' });
+    expect(dialog.getByLabelText('Days')).toHaveValue(3);
+  });
+
+  it('locks all-day, calendar and reminders for one occurrence and puts back what was changed for the series', async () => {
+    const { dialog, save } = await openEditor();
+    const allDay = dialog.getByRole('checkbox', { name: 'All-day event' });
+    const calendarField = dialog.getByRole('combobox', { name: /Calendar/ });
+    const reminder = dialog.getByRole('checkbox', { name: '10 min' });
+    const chooseScope = (name: string) => {
+      fireEvent.click(dialog.getByRole('combobox', { name: /Apply changes to/ }));
+      fireEvent.click(screen.getByRole('option', { name }));
+    };
+    const hint = 'Repeat, all-day, calendar and reminders apply to every time. Choose “Entire series” to change them.';
+    for (const field of [allDay, calendarField, reminder]) expect(field).toBeDisabled();
+    expect(dialog.getByText(hint)).toBeInTheDocument();
+    chooseScope('Entire series');
+    for (const field of [allDay, calendarField, reminder]) expect(field).toBeEnabled();
+    expect(dialog.queryByText(hint)).toBeNull();
+    fireEvent.click(allDay);
+    fireEvent.click(reminder);
+    chooseScope('This occurrence');
+    fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith('ev', expect.objectContaining({ isAllDay: false, calendarId: 'c1', reminderOffsets: [10] }), 'occurrence', DAY));
+  });
+
+  it('keeps the form open with an error when the request never arrives', async () => {
+    const { dialog, save } = await openEditor();
+    save.mockRejectedValueOnce(new Error('fetch failed'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Check your connection and try again.');
+  });
+
+  it.each([
+    ['is refused', () => Promise.resolve({ data: null, error: 'Something went wrong.' }), 'Couldn’t change Personal. Something went wrong.'],
+    ['never arrives', () => Promise.reject(new Error('fetch failed')), 'Couldn’t change Personal. Check your connection and try again.'],
+  ])('says so when hiding a calendar %s', async (_case, answer, message) => {
+    const { setPlannerCalendarVisibility } = await import('@/actions/planner');
+    vi.mocked(setPlannerCalendarVisibility).mockImplementationOnce(answer);
+    render(<PlannerWorkspace initialData={{ ...data, calendars: [calendar('c1', 'Personal')] }} reminderCues={[]} todayKey={DAY} initialOrientation="vertical" initialView="day" />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Personal' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByRole('checkbox', { name: 'Personal' })).toBeChecked();
   });
 });

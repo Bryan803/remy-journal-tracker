@@ -37,9 +37,11 @@ function eventOccurrences(
   rangeEnd: string,
 ) {
   const lookback = event.is_all_day ? event.all_day_duration_days - 1 : 2;
-  const dates = expandPlannerRecurrence(event.start_date, event.recurrence, addCalendarDays(rangeStart, -lookback), rangeEnd);
+  // Ending a series shortens recurrence_until and leaves its rule as is: whichever ends first applies.
+  const seriesEnd = [event.recurrence?.until, event.recurrence_until].filter((key): key is string => Boolean(key)).sort()[0];
+  const dates = expandPlannerRecurrence(event.start_date, event.recurrence && { ...event.recurrence, until: seriesEnd }, addCalendarDays(rangeStart, -lookback), rangeEnd);
   const exceptionByDate = new Map(exceptions.filter((item) => item.event_id === event.id).map((item) => [item.original_date, item]));
-  const movedFromOutside = exceptions.filter((item) => item.event_id === event.id && item.moved_date && item.moved_date >= rangeStart && item.moved_date <= rangeEnd && !dates.includes(item.original_date));
+  const movedFromOutside = exceptions.filter((item) => item.event_id === event.id && (!seriesEnd || item.original_date <= seriesEnd) && item.moved_date && item.moved_date <= rangeEnd && !dates.includes(item.original_date));
   return [...dates.map((dateKey) => ({ dateKey, exception: exceptionByDate.get(dateKey) })), ...movedFromOutside.map((exception) => ({ dateKey: exception.original_date, exception }))]
     .flatMap(({ dateKey, exception }): PlannerOccurrence[] => {
       if (exception?.is_cancelled) return [];
@@ -65,8 +67,8 @@ function eventOccurrences(
         durationMinutes: duration,
         colorToken: calendar.color_token,
         calendarId: calendar.id,
-        location: override.location ?? event.location,
-        notes: override.notes ?? event.notes,
+        location: override.location === undefined ? event.location : override.location,
+        notes: override.notes === undefined ? event.notes : override.notes,
         reminderOffsets: event.reminder_offsets,
         ...privacyFlag(calendar.is_private),
       }];
@@ -96,10 +98,11 @@ function blockOccurrences(
 ) {
   const exceptionByDate = new Map(exceptions.filter((item) => item.block_id === block.id).map((item) => [item.original_date, item]));
   const dates: string[] = [];
-  for (let dateKey = rangeStart; dateKey <= rangeEnd; dateKey = addCalendarDays(dateKey, 1)) {
+  // A session lasts at most 24 hours, so only the day before can still reach into the range.
+  for (let dateKey = addCalendarDays(rangeStart, -1); dateKey <= rangeEnd; dateKey = addCalendarDays(dateKey, 1)) {
     if (blockOccurs(block, habit, dateKey, timeZone, breakDays)) dates.push(dateKey);
   }
-  const movedFromOutside = exceptions.filter((item) => item.block_id === block.id && item.moved_date && item.moved_date >= rangeStart && item.moved_date <= rangeEnd && !dates.includes(item.original_date));
+  const movedFromOutside = exceptions.filter((item) => item.block_id === block.id && item.moved_date && item.moved_date <= rangeEnd && !dates.includes(item.original_date));
   return [...dates.map((dateKey) => ({ dateKey, exception: exceptionByDate.get(dateKey) })), ...movedFromOutside.map((exception) => ({ dateKey: exception.original_date, exception }))]
     .flatMap(({ dateKey, exception }): PlannerOccurrence[] => {
       if (exception?.is_skipped) return [];
@@ -108,6 +111,8 @@ function blockOccurrences(
       if (block.source_type === 'habit' && breakDays?.has(effectiveDate)) return [];
       const startTime = exception?.start_time ?? block.start_time;
       const durationMinutes = exception?.duration_minutes ?? block.duration_minutes;
+      const endDateKey = endDateForDuration(effectiveDate, startTime, durationMinutes);
+      if (endDateKey < rangeStart || effectiveDate > rangeEnd) return [];
       return [{
         id: `${block.id}:${dateKey}`,
         occurrenceKey: `${block.source_type}:${block.id}:${dateKey}`,
@@ -115,7 +120,7 @@ function blockOccurrences(
         sourceId: block.id,
         title: block.source_type === 'task' ? task?.name ?? 'Task session' : habit?.name ?? 'Habit',
         dateKey: effectiveDate,
-        endDateKey: endDateForDuration(effectiveDate, startTime, durationMinutes),
+        endDateKey,
         isAllDay: false,
         startTime,
         durationMinutes,
@@ -168,7 +173,7 @@ function externalOccurrences(
   });
 }
 
-export interface BuildPlannerOccurrencesInput {
+interface BuildPlannerOccurrencesInput {
   calendars: PlannerCalendar[];
   events: PlannerEvent[];
   eventExceptions: PlannerEventException[];

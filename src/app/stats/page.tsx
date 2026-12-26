@@ -7,14 +7,14 @@ import { isPrivacyUnlocked } from '@/lib/privacy';
 import { dateKeyFromDate } from '@/lib/calendar-date';
 import { breakLookbackStart, loadUserBreaks } from '@/lib/breaks/server';
 import { habitLatenessHistoryStart } from '@/lib/habits/lateness';
-import { buildStatisticsAnalyticsModel, filterHabitsForScope, previousPeriodRange, type StatisticsHabit } from '@/lib/stats';
+import { buildStatisticsAnalyticsModel, filterHabitsForScope, previousPeriodRange, statisticsWeekEnd, type StatisticsHabit } from '@/lib/stats';
 import { completionsByHour } from '@/lib/stats/by-hour';
 import { resolveStatisticsFilters, validateStatisticsScope } from '@/lib/stats/filters';
 import { loadHabitEntryLog, loadStatisticsCompletions } from '@/lib/stats/completion-reads';
-import { loadStatisticsTaskRows } from '@/lib/stats/task-reads';
+import { loadStatisticsListTasks, loadStatisticsTaskRows } from '@/lib/stats/task-reads';
 import { applyDayTaskStatesAsOf } from '@/lib/day-tasks/state';
 import { getDayTaskCompletionDate, getTaskAssignmentDateAsOf } from '@/lib/daily-progress';
-import type { Category, DayTask, DayTaskAssignmentEvent, DayTaskState, Habit, HabitCompletion, Profile, Task } from '@/types/database';
+import type { Category, DayTask, DayTaskAssignmentEvent, DayTaskState, Habit, HabitCompletion, Profile } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,35 +37,34 @@ async function StatsPage({ searchParams }: { searchParams: Promise<StatisticsSea
     .from('habits')
     .select('*, categories (id, name, color)')
     .eq('user_id', userId)
-    .eq('is_active', true)
     .order('name');
   if (!includePrivate) habitsQuery = habitsQuery.eq('is_private', false);
 
-  // Breaks from the streak lookback (or the comparison period, if earlier) through the range end.
+  // Breaks from the streak lookback (or the comparison period, if earlier).
   const previousStart = previousPeriodRange(requestedFilters.range.startDateKey, requestedFilters.range.endDateKey).startDateKey;
   const lookbackStart = breakLookbackStart(requestedFilters.range.endDateKey);
   // Completions also reach back over the streak chips' history window, so the current streak matches them.
   const streakHistoryStart = habitLatenessHistoryStart(requestedFilters.range.endDateKey);
   const completionsStart = streakHistoryStart < previousStart ? streakHistoryStart : previousStart;
+  // Weekly quotas are judged on whole weeks, so both reads go on to the Sunday of the range's last week.
+  const weekEnd = statisticsWeekEnd(requestedFilters.range.endDateKey);
   const [habitsResult, completionsResult, { dayTasks: dayTasksResult, taskStates: taskStatesResult, assignmentEvents: assignmentEventsResult }, listTasksResult, breaks] = await Promise.all([
     habitsQuery,
     loadStatisticsCompletions(supabase, {
-      userId, startDateKey: completionsStart, endDateKey: requestedFilters.range.endDateKey, includePrivate,
+      userId, startDateKey: completionsStart, endDateKey: weekEnd, includePrivate,
     }),
     loadStatisticsTaskRows(supabase, userId, requestedFilters.range.endDateKey),
-    supabase
-      .from('tasks')
-      .select('id, completed_at')
-      .eq('user_id', userId)
-      .gte('completed_at', utcBound(previousStart, -1))
-      .lte('completed_at', utcBound(requestedFilters.range.endDateKey, 2)),
-    loadUserBreaks(supabase, userId, previousStart < lookbackStart ? previousStart : lookbackStart, requestedFilters.range.endDateKey),
+    loadStatisticsListTasks(supabase, userId, utcBound(previousStart, -1), utcBound(requestedFilters.range.endDateKey, 2)),
+    loadUserBreaks(supabase, userId, previousStart < lookbackStart ? previousStart : lookbackStart, weekEnd),
   ]);
 
-  const habits = ((habitsResult.data ?? []) as unknown as HabitWithCategory[]).map((habit): StatisticsHabit => ({
-    ...habit,
-    category: habit.categories,
-  }));
+  // An archived habit only shows in its own statistics, opened from its page.
+  const habits = ((habitsResult.data ?? []) as unknown as HabitWithCategory[])
+    .filter((habit) => habit.is_active || (requestedFilters.scope.kind === 'habit' && requestedFilters.scope.id === habit.id))
+    .map((habit): StatisticsHabit => ({
+      ...habit,
+      category: habit.categories,
+    }));
   const categories = uniqueCategories(habits);
   const scope = validateStatisticsScope(
     requestedFilters.scope,
@@ -87,9 +86,10 @@ async function StatsPage({ searchParams }: { searchParams: Promise<StatisticsSea
     scope,
     timeZone,
     breakDays: breaks.days,
+    todayKey: endDateKey,
     // A failed tasks read shows "unavailable", not a misleading 0.
     listTasks: listTasksResult.error ? null : {
-      tasks: (listTasksResult.data ?? []) as Pick<Task, 'id' | 'completed_at'>[],
+      tasks: listTasksResult.data,
       linked: dayTasks.flatMap((task) => (task.source_task_id ? [{ taskId: task.source_task_id, completedOn: getDayTaskCompletionDate(task, timeZone) ?? null }] : [])),
     },
   });

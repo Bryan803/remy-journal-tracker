@@ -11,7 +11,7 @@ export type PlannerColorToken =
   | 'clay';
 
 export type PlannerWeekday = 'MO' | 'TU' | 'WE' | 'TH' | 'FR' | 'SA' | 'SU';
-export type PlannerRecurrenceFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
+type PlannerRecurrenceFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
 
 /** RFC 5545-shaped subset supported by Planner V1. */
 export interface PlannerRecurrenceRule {
@@ -71,7 +71,7 @@ export interface PlannerEventException {
   updated_at: string;
 }
 
-export type PlannerBlockSource = 'task' | 'habit';
+type PlannerBlockSource = 'task' | 'habit';
 
 export interface PlannerBlock {
   id: string;
@@ -155,7 +155,7 @@ export interface PlannerDayLog {
 }
 
 export type CalendarIntegrationProvider = 'google' | 'microsoft';
-export type CalendarIntegrationStatus = 'active' | 'error' | 'revoked';
+type CalendarIntegrationStatus = 'active' | 'error' | 'revoked';
 
 export interface PlannerExternalConnection {
   id: string;

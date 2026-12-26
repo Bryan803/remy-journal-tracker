@@ -8,7 +8,7 @@ import { loadPlannerWeek } from '@/actions/planner';
  */
 
 type Row = Record<string, unknown>;
-interface Call { table: string; ops: string[]; range: [number, number] | null }
+interface Call { table: string; ops: string[]; range: [number, number] | null; ids: string[] | null }
 
 let tableRows: Record<string, Row[]> = {};
 let calls: Call[] = [];
@@ -19,16 +19,20 @@ const rowsFor = (table: string) => tableRows[table] ?? [];
 
 /** Chainable, awaitable stand-in for the Supabase query builder that records every filter and honours .range(). */
 function createBuilder(table: string) {
-  const call: Call = { table, ops: [], range: null };
+  const call: Call = { table, ops: [], range: null, ids: null };
   calls.push(call);
   const record = (name: string) => (...args: unknown[]) => { call.ops.push(`${name}:${args.join(',')}`); return builder; };
   const resolve = () => {
     if (failTable === table) return { data: null, error: { message: `${table} failed` } };
-    const rows = rowsFor(table);
+    if (call.ids) return { data: rowsFor(table).filter((row) => call.ids!.includes(row.id as string)), error: null };
+    // Like PostgREST, start_date bounds apply.
+    const latest = call.ops.find((op) => op.startsWith('lte:start_date,'))?.split(',')[1];
+    const rows = rowsFor(table).filter((row) => !latest || !row.start_date || (row.start_date as string) <= latest);
     return { data: call.range ? rows.slice(call.range[0], call.range[1] + 1) : rows, error: null };
   };
   const builder: Record<string, unknown> = {
     range: (from: number, to: number) => { call.range = [from, to]; return builder; },
+    in: (_column: string, ids: string[]) => { call.ids = ids; return builder; },
     maybeSingle: async () => ({ data: rowsFor(table)[0] ?? null, error: null }),
     then: (onFulfilled: (value: unknown) => unknown, onRejected?: (reason: unknown) => unknown) => Promise.resolve(resolve()).then(onFulfilled, onRejected),
   };
@@ -101,8 +105,16 @@ describe('loadPlannerWeek input guards', () => {
   });
 });
 
+it('loadPlannerWeek leaves archived habits and their blocks out', async () => {
+  // The habits read asks for active ones only, so an archived habit's block finds no habit.
+  tableRows.planner_blocks = [block()];
+  const result = await loadPlannerWeek(WEEK_START, TODAY);
+  expect(callsTo('habits')[0].ops).toContain('eq:is_active,true');
+  expect([result.blocks, result.occurrences, result.dueHabits]).toEqual([[], [], []]);
+});
+
 describe('loadPlannerWeek block-exception reads (M1)', () => {
-  it('keeps the display read to the requested week, unpaged, and pages a separate lateness read', async () => {
+  it('keeps the display read to the requested week and the night before it, unpaged, and pages a separate lateness read', async () => {
     await loadPlannerWeek(WEEK_START, TODAY);
     const exceptionCalls = callsTo('planner_block_exceptions');
     expect(exceptionCalls).toHaveLength(2);
@@ -110,7 +122,7 @@ describe('loadPlannerWeek block-exception reads (M1)', () => {
     const display = exceptionCalls.find((call) => !call.range)!;
     expect(display.ops).toEqual([
       'select:*', 'eq:user_id,user-1',
-      `or:and(original_date.gte.${WEEK_START},original_date.lte.${WEEK_END}),and(moved_date.gte.${WEEK_START},moved_date.lte.${WEEK_END})`,
+      `or:and(original_date.gte.2026-08-23,original_date.lte.${WEEK_END}),and(moved_date.gte.2026-08-23,moved_date.lte.${WEEK_END})`,
     ]);
 
     // 60 days before 2026-08-26 is Sat 2026-06-27; its Monday is 2026-06-22. The read ends at today, not the week end.
@@ -128,7 +140,7 @@ describe('loadPlannerWeek block-exception reads (M1)', () => {
     const late = pagedCalls('planner_block_exceptions')[0];
     expect(late.ops.join(' ')).toContain(`original_date.lte.${TODAY}`);
     const display = callsTo('planner_block_exceptions').find((call) => !call.range)!;
-    expect(display.ops).toContain('or:and(original_date.gte.2026-08-10,original_date.lte.2026-08-16),and(moved_date.gte.2026-08-10,moved_date.lte.2026-08-16)');
+    expect(display.ops).toContain('or:and(original_date.gte.2026-08-09,original_date.lte.2026-08-16),and(moved_date.gte.2026-08-09,moved_date.lte.2026-08-16)');
   });
 
   it('pages the lateness read past 1000 rows while the display read stays a single unpaged call', async () => {
@@ -288,7 +300,7 @@ describe('loadPlannerWeek habit completions for planned habits', () => {
     const result = await loadPlannerWeek(WEEK_START, TODAY);
     expect(weekReads()).toHaveLength(1);
     expect(weekReads()[0].ops).toEqual(expect.arrayContaining([
-      'eq:habits.user_id,user-1', `gte:completed_date,${WEEK_START}`, `lte:completed_date,${WEEK_END}`,
+      'eq:habits.user_id,user-1', 'gte:completed_date,2026-08-23', `lte:completed_date,${WEEK_END}`,
     ]));
     expect(Object.keys(result.habitCompletions ?? {}).sort()).toEqual([`h1:2026-08-25`, `h1:${TODAY}`]);
     expect(result.habitCompletions?.['h1:2026-08-25']).toMatchObject({ id: 'c1', habit_id: 'h1', completed_date: '2026-08-25', done: true });
@@ -469,5 +481,85 @@ describe('loadPlannerWeek day_tasks read', () => {
   it('surfaces a day_tasks read error', async () => {
     failTable = 'day_tasks';
     await expect(loadPlannerWeek(WEEK_START, TODAY)).rejects.toThrow(/day_tasks failed/);
+  });
+});
+
+describe('loadPlannerWeek items that start or were planned outside the week', () => {
+  const calendar = (over: Row = {}) => ({ id: 'c1', user_id: 'user-1', name: 'Personal', color_token: 'sage', position: 0, is_default: true, is_visible: true, is_private: false, ...over });
+  const event = (over: Row = {}) => ({
+    id: 'ev1', user_id: 'user-1', calendar_id: 'c1', title: 'Review', is_all_day: false, start_date: '2026-08-31', start_time: '09:00',
+    duration_minutes: 60, all_day_duration_days: 1, location: null, notes: null, recurrence: { frequency: 'WEEKLY' }, recurrence_until: null, reminder_offsets: [], ...over,
+  });
+  const eventMove = (over: Row = {}) => ({ id: 'm1', user_id: 'user-1', event_id: 'ev1', original_date: '2026-08-31', is_cancelled: false, override_data: { start_date: '2026-08-30' }, moved_date: '2026-08-30', ...over });
+  const blockMove = (over: Row = {}) => blockException({ block_id: 'tb', original_date: '2026-09-10', is_skipped: false, moved_date: '2026-08-27', ...over });
+  const taskBlock = (over: Row = {}) => block({ id: 'tb', source_type: 'task', task_id: 't1', habit_id: null, start_date: '2026-09-10', ...over });
+  const shown = (result: Awaited<ReturnType<typeof loadPlannerWeek>>) => result.occurrences.map((item) => [item.sourceId, item.dateKey]);
+
+  it('shows an occurrence moved to before its series starts, with its event', async () => {
+    tableRows.planner_calendars = [calendar()];
+    tableRows.planner_events = [event()];
+    tableRows.planner_event_exceptions = [eventMove()];
+    const result = await loadPlannerWeek(WEEK_START, TODAY);
+    expect(shown(result)).toEqual([['ev1', '2026-08-30']]);
+    expect(result.events.map((item) => item.id)).toEqual(['ev1']);
+    expect(callsTo('planner_events').at(-1)).toMatchObject({ ids: ['ev1'], ops: ['select:*', 'eq:user_id,user-1'] });
+  });
+
+  it('keeps a moved occurrence of a private calendar hidden', async () => {
+    privacy.unlocked = false;
+    // The locked calendar read returns no private calendar.
+    tableRows.planner_calendars = [];
+    tableRows.planner_events = [event({ calendar_id: 'private' })];
+    tableRows.planner_event_exceptions = [eventMove()];
+    const result = await loadPlannerWeek(WEEK_START, TODAY);
+    expect(result.occurrences).toEqual([]);
+    expect(result.events).toEqual([]);
+    expect(result.eventExceptions).toEqual([]);
+  });
+
+  it('shows a session moved to before its planned week, but not a disabled one', async () => {
+    tableRows.day_tasks = [task()];
+    tableRows.planner_blocks = [taskBlock(), taskBlock({ id: 'off', is_enabled: false })];
+    tableRows.planner_block_exceptions = [blockMove(), blockMove({ id: 'e2', block_id: 'off' })];
+    const result = await loadPlannerWeek(WEEK_START, TODAY);
+    expect(shown(result)).toEqual([['tb', '2026-08-27']]);
+    expect(result.blocks.map((item) => item.id)).toEqual(['tb']);
+  });
+
+  it('shows a session moved into a past week although its block starts after that week', async () => {
+    tableRows.day_tasks = [task()];
+    tableRows.planner_blocks = [taskBlock({ start_date: '2026-08-25' })];
+    tableRows.planner_block_exceptions = [blockMove({ original_date: '2026-08-25', moved_date: '2026-08-12' })];
+    expect(shown(await loadPlannerWeek('2026-08-10', '2026-08-12'))).toEqual([['tb', '2026-08-12']]);
+  });
+
+  it('keeps a weekly habit due when its block only reaches the week through a move', async () => {
+    tableRows.habits = [habit({ schedule_type: 'times_per_week', schedule_config: { times: 1 } })];
+    tableRows.planner_blocks = [block({ start_date: '2026-09-07', quota_weekdays: [1] })];
+    tableRows.planner_block_exceptions = [blockException({ original_date: '2026-09-07', is_skipped: false, moved_date: '2026-08-28' })];
+    const result = await loadPlannerWeek(WEEK_START, TODAY);
+    expect(shown(result)).toEqual([['b1', '2026-08-28']]);
+    expect(result.dueHabits.map((item) => item.id)).toEqual(['h1']);
+  });
+
+  it('shows the night session that runs into Monday, with its done state', async () => {
+    tableRows.habits = [habit()];
+    tableRows.planner_blocks = [block({ start_time: '23:30', duration_minutes: 60 })];
+    tableRows.habit_completions = [{ id: 'c1', habit_id: 'h1', completed_date: '2026-08-23', completed: true, value: null }];
+    const result = await loadPlannerWeek(WEEK_START, TODAY);
+    expect(shown(result)[0]).toEqual(['b1', '2026-08-23']);
+    expect(result.habitCompletions?.['h1:2026-08-23']).toMatchObject({ done: true });
+  });
+
+  it('keeps every block when more than one response holds them', async () => {
+    tableRows.day_tasks = [task()];
+    tableRows.planner_blocks = [
+      ...Array.from({ length: 1000 }, (_, index) => taskBlock({ id: `old${index}`, start_date: '2025-01-01' })),
+      taskBlock({ id: 'newest', start_date: TODAY }),
+    ];
+    const result = await loadPlannerWeek(WEEK_START, TODAY);
+    expect(shown(result)).toEqual([['newest', TODAY]]);
+    expect(pagedCalls('planner_blocks').map((call) => call.range)).toEqual([[0, 999], [1000, 1999]]);
+    expect(pagedCalls('planner_blocks')[0].ops.slice(-2)).toEqual(['order:start_date', 'order:id']);
   });
 });

@@ -14,7 +14,7 @@ export function snapMinutesFromOffset(pixels: number, hourHeight: number) {
   return Math.max(0, Math.min(DAY_MINUTES - PLANNER_SNAP_MINUTES, minutes));
 }
 
-export interface DropRect {
+interface DropRect {
   top: number;
   left: number;
 }

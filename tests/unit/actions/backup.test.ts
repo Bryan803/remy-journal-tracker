@@ -101,6 +101,12 @@ it('nulls a link whose task is already linked by another day task (unique link)'
   await importBackupChunk({ section: 'day_tasks', table: 'day_tasks', rows: [row], mode: 'merge' });
   expect(mocks.insert).toHaveBeenLastCalledWith([{ ...row, user_id: mocks.user, source_task_id: null }]);
 });
+it('writes the default calendar last, after the rows its trigger could touch', async () => {
+  const work = { id, name: 'Work', color_token: 'sage', position: 0, is_default: true, is_visible: true, is_private: false };
+  const personal = { ...work, id: other, name: 'Personal', is_default: false };
+  expect((await importBackupChunk({ section: 'planner', table: 'planner_calendars', rows: [work, personal], mode: 'replace', confirmation: 'planner' })).error).toBeNull();
+  expect(mocks.upsert.mock.calls.at(-1)![0].map((row: { name: string }) => row.name)).toEqual(['Personal', 'Work']);
+});
 it('skips task_items whose task is absent and counts them', async () => {
   mocks.rows.tasks = [{ id: other }];
   const keep = { id, task_id: other, name: 'Step', is_done: false, position: 0 };
@@ -140,4 +146,20 @@ it('a Replace restore of an old habit leaves allow_over_target alone and applies
   const specific = { ...oldHabit, schedule_type: 'specific_days', schedule_config: { days: [1] }, carry_over: true };
   await importBackupChunk({ section: 'habits', table: 'habits', rows: [specific], mode: 'replace', confirmation: 'habits' });
   expect(mocks.upsert.mock.calls.at(-1)![0][0]).toMatchObject({ carry_over: true });
+});
+
+it('refuses an unusable habit schedule before writing', async () => {
+  const habit = { id, name: 'H', type: 'yes_no', schedule_type: 'specific_days', schedule_config: { days: 42 } };
+  expect((await importBackupChunk({ section: 'habits', table: 'habits', rows: [habit], mode: 'merge' })).error).toContain('days');
+  expect(mocks.insert).not.toHaveBeenCalled();
+});
+it('reads only the rows a chunk touches, not the whole table', async () => {
+  mocks.rows.habits = [{ id: other }];
+  const row = { id, habit_id: other, completed_date: '2026-09-30', completed: true };
+  expect((await importBackupChunk({ section: 'habit_completions', table: 'habit_completions', rows: [row], mode: 'merge' })).error).toBeNull();
+  const reads = mocks.from.mock.calls.map(([table], index) => [table, mocks.from.mock.results[index].value.in.mock.calls]);
+  expect(reads).toContainEqual(['habit_completions', [['id', [id]]]]);
+  expect(reads).toContainEqual(['habits', [['id', [other]]]]);
+  // The only query without an id filter is the insert itself.
+  expect(reads.filter(([, calls]) => !(calls as unknown[]).length)).toEqual([['habit_completions', []]]);
 });

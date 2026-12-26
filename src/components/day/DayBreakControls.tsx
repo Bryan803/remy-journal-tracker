@@ -9,7 +9,7 @@ import type { DayDetailData } from '@/lib/day-detail';
 const shortDay = (dateKey: string) => formatCalendarDateKey(dateKey, { month: 'short', day: 'numeric' }, 'en-US');
 
 /** "Trip · Nov 14 – Nov 17", or just the range when the break has no label. */
-export function describeBreak(record: NonNullable<DayDetailData['breakRecord']>): string {
+function describeBreak(record: NonNullable<DayDetailData['breakRecord']>): string {
   const range = record.start === record.end ? shortDay(record.start) : `${shortDay(record.start)} – ${shortDay(record.end)}`;
   return record.label ? `${record.label} · ${range}` : range;
 }

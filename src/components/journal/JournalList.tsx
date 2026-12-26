@@ -11,13 +11,14 @@ import { getMarkdownPreview } from '@/lib/utils/markdown';
 import { Card } from '@/components/ui';
 import { buttonClass } from '@/components/ui';
 import { Spinner } from '@/components/ui/Spinner';
+import { TodayJournalLink } from './TodayJournalLink';
 
-interface JournalListProps { userId: string; initialEntries?: JournalListItem[]; }
+interface JournalListProps { userId: string; timeZone: string; initialEntries?: JournalListItem[]; }
 type JournalView = 'grid' | 'list';
 type JournalGrouping = 'none' | 'month' | 'year';
 const ENTRIES_PER_PAGE = 10;
 
-export function JournalList({ userId, initialEntries = [] }: JournalListProps) {
+export function JournalList({ userId, timeZone, initialEntries = [] }: JournalListProps) {
   const [entries, setEntries] = useState<JournalListItem[]>(initialEntries);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(initialEntries.length === ENTRIES_PER_PAGE);
@@ -52,10 +53,10 @@ export function JournalList({ userId, initialEntries = [] }: JournalListProps) {
       <Select value={grouping} onChange={(event) => setGrouping(event.target.value as JournalGrouping)} aria-label="Group journal entries" className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"><option value="none">No grouping</option><option value="month">Group by month</option><option value="year">Group by year</option></Select>
       <div className="flex rounded-xl border border-[var(--border)] p-1"><button type="button" onClick={() => updateView('grid')} aria-pressed={view === 'grid'} className={`rounded-lg px-3 py-1.5 text-sm ${view === 'grid' ? 'bg-[var(--secondary)] font-medium' : ''}`}>Grid</button><button type="button" onClick={() => updateView('list')} aria-pressed={view === 'list'} className={`rounded-lg px-3 py-1.5 text-sm ${view === 'list' ? 'bg-[var(--secondary)] font-medium' : ''}`}>List</button></div>
     </form>
-    {error ? <Card className="py-8 text-center text-[var(--danger)]">{error}</Card> : visibleEntries.length === 0 ? <EmptyState search={search} /> : Object.entries(groups).map(([label, group]) => <section key={label || 'all'}><h2 className={label ? 'mb-3 text-sm font-semibold text-[var(--muted-foreground)]' : 'sr-only'}>{label || 'Entries'}</h2><div className={view === 'grid' ? 'grid gap-4 md:grid-cols-2' : 'space-y-3'}>{group.map((entry) => <EntryCard key={entry.id} entry={entry} view={view} />)}</div></section>)}
+    {error ? <Card className="py-8 text-center text-[var(--danger)]">{error}</Card> : visibleEntries.length === 0 ? <EmptyState search={search} timeZone={timeZone} /> : Object.entries(groups).map(([label, group]) => <section key={label || 'all'}><h2 className={label ? 'mb-3 text-sm font-semibold text-[var(--muted-foreground)]' : 'sr-only'}>{label || 'Entries'}</h2><div className={view === 'grid' ? 'grid gap-4 md:grid-cols-2' : 'space-y-3'}>{group.map((entry) => <EntryCard key={entry.id} entry={entry} view={view} />)}</div></section>)}
     <div className="flex items-center justify-between"><button onClick={() => void loadPage(page - 1)} disabled={loading || page === 0} className="rounded-xl border border-[var(--border)] px-4 py-2 text-sm disabled:opacity-40">Previous</button><span className="text-sm text-[var(--muted-foreground)]">Page {page + 1}</span><button onClick={() => void loadPage(page + 1)} disabled={loading || !hasMore} className="inline-flex items-center gap-2 rounded-xl border border-[var(--border)] px-4 py-2 text-sm disabled:opacity-40">{loading && <Spinner size="sm" />}Next</button></div>
   </div>;
 }
 
 function EntryCard({ entry, view }: { entry: JournalListItem; view: JournalView }) { const preview = entry.content_markdown?.trim() ? getMarkdownPreview(entry.content_markdown, view === 'grid' ? 150 : 240) : 'Attachment-only entry'; return <Link href={`/journal/${entry.entry_date}`} className="block"><Card hover className={`cursor-pointer ${view === 'grid' ? 'h-full' : ''}`}><div className="flex items-start justify-between gap-4"><div className="min-w-0 flex-1"><div className="mb-2 text-sm font-semibold text-[var(--card-foreground)]">{format(parseISO(entry.entry_date), 'EEEE, MMMM d, yyyy')}</div><p className={`text-sm leading-6 text-[var(--muted-foreground)] ${view === 'grid' ? 'line-clamp-3' : 'line-clamp-2'}`}>{preview}</p></div><span aria-hidden className="text-[var(--muted-foreground)]">›</span></div></Card></Link>; }
-function EmptyState({ search }: { search: string }) { return <Card className="py-12 text-center"><h3 className="text-lg font-medium">{search ? 'No matching entries' : 'No journal entries yet'}</h3><p className="mt-2 text-sm text-[var(--muted-foreground)]">{search ? 'Try a different search.' : 'Start writing your first journal entry today.'}</p>{!search && <Link href={`/journal/${format(new Date(), 'yyyy-MM-dd')}/edit`} className={`mt-6 ${buttonClass('primary', 'md')}`}>Write today&apos;s entry</Link>}</Card>; }
+function EmptyState({ search, timeZone }: { search: string; timeZone: string }) { return <Card className="py-12 text-center"><h3 className="text-lg font-medium">{search ? 'No matching entries' : 'No journal entries yet'}</h3><p className="mt-2 text-sm text-[var(--muted-foreground)]">{search ? 'Try a different search.' : 'Start writing your first journal entry today.'}</p>{!search && <TodayJournalLink timeZone={timeZone} className={`mt-6 ${buttonClass('primary', 'md')}`}>Write today&apos;s entry</TodayJournalLink>}</Card>; }

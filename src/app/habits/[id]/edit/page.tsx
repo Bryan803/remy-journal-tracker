@@ -1,9 +1,10 @@
-import { getCurrentUserClaims } from '@/lib/auth/current';
+import { getCurrentProfile, getCurrentUserClaims } from '@/lib/auth/current';
+import { dateKeyFromDate } from '@/lib/calendar-date';
 import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
 import { getHabitById } from '@/actions/habits';
 import { getCategories } from '@/actions/categories';
-import { HabitForm, DeleteHabitButton } from '@/components/habits';
+import { HabitForm, ArchiveHabitButton } from '@/components/habits';
 import { buttonClass } from '@/components/ui';
 import type { Habit } from '@/types/database';
 import { isPrivacyUnlocked } from '@/lib/privacy';
@@ -18,9 +19,10 @@ export default async function EditHabitPage({ params }: EditHabitPageProps) {
 
   if (!claims?.claims.sub) redirect('/login');
 
-  const [{ data: habit, error }, { data: categories }] = await Promise.all([
+  const [{ data: habit, error }, { data: categories }, { data: profile }] = await Promise.all([
     getHabitById(id),
     getCategories(),
+    getCurrentProfile(),
   ]);
 
   const habitData = habit as Habit | null;
@@ -44,7 +46,8 @@ export default async function EditHabitPage({ params }: EditHabitPageProps) {
       <HabitForm
         habit={habitData}
         categories={categories || []}
-        dangerZone={<DeleteHabitButton habitId={habitData.id} habitName={habitData.name} />}
+        today={dateKeyFromDate(new Date(), profile?.timezone ?? 'UTC')}
+        archiveAction={<ArchiveHabitButton habitId={habitData.id} habitName={habitData.name} archived={!habitData.is_active} />}
       />
     </div>
   );

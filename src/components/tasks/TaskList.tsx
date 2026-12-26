@@ -10,7 +10,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { TaskRow, type TaskRowProps } from '@/components/tasks/TaskRow';
 import { getListTaskStatus, type ListTask } from '@/lib/tasks/list';
 
-export interface TaskListProps {
+interface TaskListProps {
   tasks: ListTask[];
   todayKey: string;
   timeZone: string;

@@ -4,7 +4,7 @@ import { Select } from '@/components/ui/Select';
 
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from 'react';
 import {
   autoResolvePlannerConflicts,
   createPlannerBlock,
@@ -14,7 +14,6 @@ import {
   deletePlannerCalendar,
   deletePlannerEvent,
   restorePlannerBlockException,
-  savePlannerDayLog,
   setPlannerBlockException,
   setPlannerCalendarVisibility,
   startPlannerDayLog,
@@ -28,11 +27,12 @@ import {
   type PlannerEventInput,
   type PlannerSeriesScope,
 } from '@/actions/planner';
-import { addCalendarDays, formatCalendarDateKey } from '@/lib/calendar-date';
+import { addCalendarDays, calendarDaysBetween, formatCalendarDateKey } from '@/lib/calendar-date';
 import { breakAwareDaysLate } from '@/lib/breaks';
+import { weeklyQuotaOf } from '@/lib/habits/schedule-rules';
 import { REMINDER_CHOICES } from '@/lib/planner/reminder-choices';
 import { planBlockSave, type BlockEditScope } from '@/lib/planner/block-editor';
-import { autoMoveClearedEvent, EMPTY_AUTO_NOTICE, joinTitles, mergeAutoNotice, unmovedClashLabel, type PlannerAutoMove, type PlannerAutoNotice, type PlannerAutoStuck } from '@/lib/planner/auto-resolve-notice';
+import { autoMoveClearedEvent, EMPTY_AUTO_NOTICE, joinTitles, mergeAutoNotice, STALE_UNDO_ERROR, unmovedClashLabel, type PlannerAutoMove, type PlannerAutoNotice, type PlannerAutoStuck } from '@/lib/planner/auto-resolve-notice';
 import { plannerBlockDoneCheck, plannerHabitCompletionKey } from '@/lib/planner/block-status';
 import { findDraftConflicts } from '@/lib/planner/conflicts';
 import { DEFAULT_PLANNER_WORKING_HOURS, type PlannerWorkingHours } from '@/lib/planner/free-slots';
@@ -42,8 +42,10 @@ import { Button, Modal, ModalFooter, ConfirmModal, buttonClass } from '@/compone
 import { DateChips } from '@/components/ui/DateChips';
 import { FloatingLayer } from '@/components/ui/FloatingLayer';
 import { MoreIcon } from '@/components/layout/navIcons';
+import { useDayRollover } from '@/components/layout/useDayRollover';
 import type {
   PlannerBlock,
+  PlannerBlockException,
   PlannerCalendar,
   PlannerDayLog,
   PlannerLogField,
@@ -56,6 +58,7 @@ import type {
 import { AutoResolveBanner, type PlannerAutoNoticePart } from './AutoResolveBanner';
 import { HabitBlockControl, TaskBlockControl } from './BlockControls';
 import { BlockConflictPanel, EventConflictPanel, originalDateOf, plannerDayPhrase, plannerDayWord, plannerTimeRange, type PlannerConflictHandler, type PlannerSlotSearch } from './ConflictPanel';
+import { dropDayLogDraft, editDayLogDraft, getDayLogDraft, saveDayLogDraft, subscribeDayLogDrafts, type DayLogDraft } from './dayLogDrafts';
 import { PlannerUndoToast, type PlannerToastState } from './PlannerUndoToast';
 import { PlannerSchedule } from './PlannerSchedule';
 import { ReminderCueStrip } from './ReminderCueStrip';
@@ -83,6 +86,8 @@ interface PlannerUndo {
   originalDate: string;
   occurrenceKey: string;
   previous: PlannerBlockExceptionSnapshot | null;
+  /** The state the undone write left; Undo goes through only while it is still stored. */
+  expected: PlannerBlockExceptionSnapshot | null;
   done: string;
   failed: string;
   /** Undo of an automatic move: also pins the occurrence so auto-resolve leaves it where it is. */
@@ -102,6 +107,13 @@ const colorOptions: Array<{ token: PlannerCalendar['color_token']; label: string
   { token: 'amber', label: 'Amber' }, { token: 'clay', label: 'Clay' },
 ];
 
+const snapshotOf = (row: PlannerBlockException): PlannerBlockExceptionSnapshot => ({ isSkipped: row.is_skipped, movedDate: row.moved_date, startTime: row.start_time, durationMinutes: row.duration_minutes, keepInPlace: row.keep_in_place });
+
+/** An action's result; a request that never reached the server becomes an error to show instead of a throw. */
+async function settled<T>(call: () => Promise<T>) {
+  try { return await call(); } catch { return { data: null, error: 'Check your connection and try again.' }; }
+}
+
 function dateUrl(pathname: string, dateKey: string, orientation: Orientation, view: PlannerView) {
   return `${pathname}?date=${dateKey}&orientation=${orientation}&view=${view}`;
 }
@@ -110,6 +122,7 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  useDayRollover(todayKey, initialData.timeZone);
   const orientation = initialOrientation;
   const view = initialView;
   const [zoom, setZoom] = usePlannerZoom();
@@ -132,12 +145,12 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
   };
   // Drag-to-reschedule (Task 21): shift a block/event's start time on its own day and save via the existing actions.
   const handleReschedule = (occurrence: PlannerOccurrence, newStartTime: string) => {
-    const originalDate = occurrence.occurrenceKey.split(':').at(-1) ?? occurrence.dateKey;
+    const originalDate = originalDateOf(occurrence);
     if (occurrence.kind === 'task' || occurrence.kind === 'habit') {
       startTransition(async () => {
         // A drag only changes the time on the shown day, so a day this occurrence was already moved to is kept.
-        const result = await setPlannerBlockException(occurrence.sourceId, originalDate, { movedDate: occurrence.dateKey === originalDate ? null : occurrence.dateKey, startTime: newStartTime, durationMinutes: occurrence.durationMinutes ?? 30 });
-        if (result.error) return;
+        const result = await settled(() => setPlannerBlockException(occurrence.sourceId, originalDate, { movedDate: occurrence.dateKey === originalDate ? null : occurrence.dateKey, startTime: newStartTime, durationMinutes: occurrence.durationMinutes ?? 30 }));
+        if (result.error) { showError(`Couldn’t move ${occurrence.title}. ${result.error}`); return; }
         invalidateUndo({ blockId: occurrence.sourceId, originalDate });
         router.refresh();
       });
@@ -150,13 +163,13 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
       }
       if (!event) return;
       startTransition(async () => {
-        const result = await updatePlannerEvent(event.id, {
+        const result = await settled(() => updatePlannerEvent(event.id, {
           title: event.title, calendarId: event.calendar_id, isAllDay: event.is_all_day,
           startDate: occurrence.dateKey, startTime: newStartTime, durationMinutes: occurrence.durationMinutes ?? event.duration_minutes ?? 60,
           allDayDurationDays: event.all_day_duration_days, location: event.location ?? '', notes: event.notes ?? '',
           recurrence: null, reminderOffsets: event.reminder_offsets,
-        }, 'series', originalDate);
-        if (result.error) return;
+        }, 'series', originalDate));
+        if (result.error) { showError(`Couldn’t move ${occurrence.title}. ${result.error}`); return; }
         router.refresh();
         if (autoResolve) void runAutoResolve();
       });
@@ -257,8 +270,8 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
   const [toast, setToast] = useState<PlannerToastState | null>(null);
   const toastSeq = useRef(0);
   const nextToastId = () => { toastSeq.current += 1; return toastSeq.current; };
-  // The Undo the current toast offers, so a later write to the same block day can withdraw it.
-  const toastUndo = useRef<{ id: number; undo: PlannerUndo } | null>(null);
+  // What the current toast's Undo or Retry would put back, so a later write to the same block day can withdraw it.
+  const toastUndo = useRef<{ id: number; undo: PlannerUndo } | { id: number; moves: PlannerAutoMove[] } | null>(null);
   const dismissToast = useCallback(() => setToast(null), []);
   const [moved, setMoved] = useState<{ keys: ReadonlySet<string>; seq: number } | null>(null);
   const movedTimer = useRef<number | undefined>(undefined);
@@ -296,22 +309,30 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
   const invalidateUndo = (touched: TouchedBlock, { keepAutoMoves = false } = {}) => {
     const hits = (item: { blockId: string; originalDate: string }) => item.blockId === touched.blockId && (touched.originalDate === null || item.originalDate === touched.originalDate);
     const offered = toastUndo.current;
-    if (offered && hits(offered.undo)) {
-      toastUndo.current = null;
-      setToast((current) => current?.id === offered.id ? null : current);
+    const withdrawn = offered && ('undo' in offered ? hits(offered.undo) : offered.moves.some(hits));
+    if (withdrawn) {
+      const left = 'moves' in offered ? offered.moves.filter((move) => !hits(move)) : [];
+      toastUndo.current = left.length ? { id: offered.id, moves: left } : null;
+      setToast((current) => current?.id !== offered.id ? current : left.length ? undoAllFailedToast(left, offered.id) : null);
     }
     if (!keepAutoMoves) forgetAutoMoves(hits, { stuck: true });
   };
 
-  const restore = (undo: PlannerUndo) => (undo.pin
-    ? restorePlannerBlockException(undo.blockId, undo.originalDate, undo.previous, { keepInPlace: true })
-    : restorePlannerBlockException(undo.blockId, undo.originalDate, undo.previous)
-  ).catch(() => ({ error: 'failed' }));
+  const restore = (undo: PlannerUndo) => restorePlannerBlockException(undo.blockId, undo.originalDate, undo.previous, { ...(undo.pin ? { keepInPlace: true } : {}), expected: undo.expected })
+    .catch(() => ({ error: 'failed' }));
   /** Shows how an Undo ended. `id`: the toast to update in place, or null for a new toast (`focus` moves focus to it). */
   const settleUndo = (undo: PlannerUndo, id: number | null, error: string | null, focus = false) => {
     const toastId = id ?? nextToastId();
     // Same toast id: the card (and a focused action button) stays in place while its text changes.
     const keepOther = (current: PlannerToastState | null) => id !== null && current !== null && current.id !== id;
+    if (error === STALE_UNDO_ERROR) {
+      // Changed elsewhere (another tab or device): a retry can't go through either, so show the current state instead.
+      if (toastUndo.current?.id === toastId) toastUndo.current = null;
+      setToast((current) => keepOther(current) ? current : { id: toastId, tone: 'error', message: error, focus });
+      invalidateUndo(undo);
+      router.refresh();
+      return;
+    }
     if (error) {
       toastUndo.current = { id: toastId, undo };
       setToast((current) => keepOther(current) ? current : { id: toastId, tone: 'error', message: undo.failed, action: { label: 'Retry', run: () => { void runUndo(toastId, undo); } } });
@@ -332,8 +353,15 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
     setToast({ id, message, focus, action: undo ? { label: 'Undo', run: () => { void runUndo(id, undo); } } : undefined });
   };
 
+  const showError = (message: string, action?: PlannerToastState['action']) => {
+    toastUndo.current = null;
+    setToast({ id: nextToastId(), tone: 'error', message, action });
+  };
+
   const autoUndo = (move: PlannerAutoMove): PlannerUndo => ({
     blockId: move.blockId, originalDate: move.originalDate, occurrenceKey: move.occurrenceKey, previous: move.previous, pin: true,
+    // An automatic move only sets the start time of an occurrence that was not pinned.
+    expected: { ...(move.previous ?? { isSkipped: false, movedDate: null, durationMinutes: null, keepInPlace: false }), startTime: move.to.startTime },
     done: `Move undone. ${move.title} is back at ${move.from.startTime}.`,
     failed: `Couldn’t undo. ${move.title} stays at ${move.to.startTime}.`,
     afterUndo: () => forgetAutoMoves((item) => item.blockId === move.blockId && item.originalDate === move.originalDate),
@@ -346,6 +374,13 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
     // On success the banner line (with the focused Undo) goes away, so focus moves to the toast.
     settleUndo(undo, null, error, true);
   };
+  const undoAllFailedToast = (failed: PlannerAutoMove[], id: number): PlannerToastState => ({
+    id, tone: 'error',
+    message: failed.length === 1
+      ? `Couldn’t undo. ${failed[0].title} stays at ${failed[0].to.startTime}.`
+      : `Couldn’t undo ${failed.length} moves. ${joinTitles(failed.map((move) => move.title))} stay where they were moved.`,
+    action: { label: 'Retry', run: () => { void undoAllAutoMoves(failed, id); } },
+  });
   const undoAllAutoMoves = async (moves: PlannerAutoMove[], toastId: number | null) => {
     const keys = moves.map((move) => move.occurrenceKey);
     if (toastId !== null) setToast((current) => current?.id === toastId ? { ...current, busy: true } : current);
@@ -353,27 +388,31 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
     const results = await Promise.all(moves.map(async (move) => ({ move, error: (await restore(autoUndo(move))).error })));
     markUndoing(keys, false);
     const undone = results.filter((item) => !item.error).map((item) => item.move);
-    const failed = results.filter((item) => item.error).map((item) => item.move);
+    const stale = results.filter((item) => item.error === STALE_UNDO_ERROR).map((item) => item.move);
+    const failed = results.filter((item) => item.error && item.error !== STALE_UNDO_ERROR).map((item) => item.move);
     for (const move of undone) autoUndo(move).afterUndo?.();
     if (undone.length) outlineMoved(undone.map((move) => move.occurrenceKey));
+    if (stale.length) {
+      for (const move of stale) invalidateUndo(move);
+      router.refresh();
+    }
     const id = toastId ?? nextToastId();
-    toastUndo.current = null;
+    toastUndo.current = failed.length ? { id, moves: failed } : null;
     if (failed.length) {
-      const message = failed.length === 1
-        ? `Couldn’t undo. ${failed[0].title} stays at ${failed[0].to.startTime}.`
-        : `Couldn’t undo ${failed.length} moves. ${joinTitles(failed.map((move) => move.title))} stay where they were moved.`;
-      setToast({ id, tone: 'error', message, action: { label: 'Retry', run: () => { void undoAllAutoMoves(failed, id); } } });
+      setToast(undoAllFailedToast(failed, id));
+    } else if (stale.length) {
+      setToast({ id, tone: 'error', message: `${joinTitles(stale.map((move) => move.title))} ${stale.length === 1 ? 'was' : 'were'} changed since, so ${stale.length === 1 ? 'that move was' : 'those moves were'} not undone.`, focus: toastId === null });
     } else {
       setToast({ id, message: `Moves undone. ${joinTitles(undone.map((move) => move.title))} are back where they were.`, focus: toastId === null });
     }
   };
-  /** "Move back" in an auto-moved block's editor: the same Undo; the editor closes once it went through. */
+  /** "Move back" in an auto-moved block's editor: the same Undo; the editor closes once it went through, or when the block was changed elsewhere (the form is out of date). */
   const moveBack = async (move: PlannerAutoMove) => {
     const undo = autoUndo(move);
     const { error } = await restore(undo);
-    if (error) return undo.failed;
+    if (error && error !== STALE_UNDO_ERROR) return undo.failed;
     setBlockOccurrence(null);
-    settleUndo(undo, null, null, true);
+    settleUndo(undo, null, error, true);
     return null;
   };
 
@@ -463,7 +502,7 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
     if (result.error) return result.error;
     if (closing) setBlockOccurrence(null);
     invalidateUndo({ blockId, originalDate });
-    const undo = { blockId, originalDate, occurrenceKey: occurrence.occurrenceKey, previous };
+    const undo = { blockId, originalDate, occurrenceKey: occurrence.occurrenceKey, previous, expected: result.data && snapshotOf(result.data) };
     if (request.type === 'skip') {
       showToast(`Skipped ${title} ${plannerDayPhrase(occurrence.dateKey, todayKey)} on Planner`, { ...undo, done: `Skip undone. ${title} is back at ${fromTime}.`, failed: `Couldn’t undo. ${title} stays skipped.` }, closing);
       return null;
@@ -474,6 +513,12 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
     outlineMoved([occurrence.occurrenceKey]);
     showToast(`Moved ${title} to ${to}`, { ...undo, done: `Move undone. ${title} is back ${back}.`, failed: `Couldn’t undo. ${title} stays at ${to}.` }, closing);
     return null;
+  };
+
+  // The daily log panel is gone (closed, or another day): save what is left. A failure is shown here; the draft stays.
+  const saveClosedLog = async (logId: string) => {
+    const error = await saveDayLogDraft(logId);
+    if (error) showError(`Couldn’t save the daily log. ${error}`, { label: 'Retry', run: () => { dismissToast(); void saveClosedLog(logId); } });
   };
 
   const openOccurrence = (occurrence: PlannerOccurrence) => {
@@ -582,7 +627,7 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
         <section aria-label="Due habits"><h3 className="text-sm font-semibold">Due habits</h3><HabitTray data={initialData} onSchedule={(id, title, weeklyQuota) => { setToolPanel(null); setBlockEditor({ sourceType: 'habit', sourceId: id, title, weeklyQuota }); }} /></section>
       </div>
     </Modal>
-    <Modal isOpen={toolPanel === 'log'} onClose={() => setToolPanel(null)} title="Daily log" size="lg"><DailyLogPanel key={`${selectedDate}:${initialData.dayLog?.updated_at ?? 'new'}`} data={initialData} onChanged={() => router.refresh()} /></Modal>
+    <Modal isOpen={toolPanel === 'log'} onClose={() => setToolPanel(null)} title="Daily log" size="lg"><DailyLogPanel key={selectedDate} data={initialData} onChanged={() => router.refresh()} onLeave={(logId) => { void saveClosedLog(logId); }} /></Modal>
   </div>;
 }
 type DragItem = { sourceType: 'task' | 'habit'; sourceId: string; title: string; weeklyQuota?: number };
@@ -608,7 +653,13 @@ function RailCard({ title, action, children }: { title: string; action?: React.R
 function CalendarVisibility({ calendar }: { calendar: PlannerCalendar }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  return <label className="flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm"><input type="checkbox" checked={calendar.is_visible} disabled={pending} onChange={(event) => startTransition(async () => { await setPlannerCalendarVisibility(calendar.id, event.target.checked); router.refresh(); })} /><span className="h-3 w-3 rounded-full" data-color={calendar.color_token} style={{ background: 'var(--planner-color)' }} /><span className="min-w-0 flex-1 truncate">{calendar.name}</span>{calendar.is_private && <LockIcon />}</label>;
+  const [error, setError] = useState<string | null>(null);
+  const toggle = (isVisible: boolean) => startTransition(async () => {
+    setError(null);
+    const result = await settled(() => setPlannerCalendarVisibility(calendar.id, isVisible));
+    if (result.error) setError(`Couldn’t change ${calendar.name}. ${result.error}`); else router.refresh();
+  });
+  return <><label className="flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm"><input type="checkbox" checked={calendar.is_visible} disabled={pending} onChange={(event) => toggle(event.target.checked)} /><span className="h-3 w-3 rounded-full" data-color={calendar.color_token} style={{ background: 'var(--planner-color)' }} /><span className="min-w-0 flex-1 truncate">{calendar.name}</span>{calendar.is_private && <LockIcon />}</label>{error && <p role="alert" className="px-1 text-xs text-[var(--danger)]">{error}</p>}</>;
 }
 
 function TaskTray({ data, selectedDate, onSchedule, onDragItem }: { data: PlannerWeekData; selectedDate: string; onSchedule: (id: string, title: string) => void; onDragItem?: (item: DragItem) => void }) {
@@ -619,7 +670,7 @@ function TaskTray({ data, selectedDate, onSchedule, onDragItem }: { data: Planne
 
 function HabitTray({ data, onSchedule, onDragItem }: { data: PlannerWeekData; onSchedule: (id: string, title: string, weeklyQuota?: number) => void; onDragItem?: (item: DragItem) => void }) {
   return <div className="mt-2 max-h-72 space-y-2 overflow-y-auto">{data.dueHabits.length ? data.dueHabits.map((habit) => {
-    const weeklyQuota = habit.schedule_type === 'times_per_week' ? Math.max(1, Math.floor((habit.schedule_config as { times?: number }).times ?? 1)) : undefined;
+    const weeklyQuota = habit.schedule_type === 'times_per_week' ? weeklyQuotaOf(habit) : undefined;
     return <div key={habit.id} draggable={Boolean(onDragItem)} onDragStart={onDragItem ? (event) => { onDragItem({ sourceType: 'habit', sourceId: habit.id, title: habit.name, weeklyQuota }); if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'copy'; event.dataTransfer.setData('text/plain', habit.name); } } : undefined} className={`flex items-center gap-2 rounded-lg bg-[var(--secondary)] p-2 ${onDragItem ? 'cursor-grab active:cursor-grabbing' : ''}`}><span className="min-w-0 flex-1 truncate text-xs font-medium">{habit.name}</span><button type="button" onClick={() => onSchedule(habit.id, habit.name, weeklyQuota)} className="planner-rail-action min-h-11 rounded-lg px-2 text-xs font-semibold text-[var(--primary)]">Plan</button></div>;
   }) : <p className="py-2 text-xs text-[var(--muted-foreground)]">No habits due.</p>}</div>;
 }
@@ -644,9 +695,10 @@ function EventEditor({ openState, data, conflict, movedOff = [], onClose, onSave
   const [time, setTime] = useState((occurrence?.startTime ?? event?.start_time ?? openState.startTime).slice(0, 5));
   const [duration, setDuration] = useState(occurrence?.durationMinutes ?? event?.duration_minutes ?? openState.duration);
   const [allDay, setAllDay] = useState(event?.is_all_day ?? false);
-  const [allDayDays, setAllDayDays] = useState(event?.all_day_duration_days ?? 1);
-  const [location, setLocation] = useState(event?.location ?? '');
-  const [notes, setNotes] = useState(event?.notes ?? '');
+  const [allDayDays, setAllDayDays] = useState(occurrence?.isAllDay ? calendarDaysBetween(occurrence.dateKey, occurrence.endDateKey) + 1 : event?.all_day_duration_days ?? 1);
+  // The opened occurrence's own text; null there means it was cleared for this day.
+  const [location, setLocation] = useState((occurrence?.location === undefined ? event?.location : occurrence.location) ?? '');
+  const [notes, setNotes] = useState((occurrence?.notes === undefined ? event?.notes : occurrence.notes) ?? '');
   const [repeat, setRepeat] = useState<'none' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'>(recurrenceValue?.frequency ?? 'none');
   const [interval, setInterval] = useState(recurrenceValue?.interval ?? 1);
   const [weekdays, setWeekdays] = useState<string[]>(recurrenceValue?.byWeekday ?? []);
@@ -661,9 +713,16 @@ function EventEditor({ openState, data, conflict, movedOff = [], onClose, onSave
   const [reminders, setReminders] = useState<number[]>(event?.reminder_offsets ?? []);
   const [scope, setScope] = useState<PlannerSeriesScope>(event?.recurrence ? 'occurrence' : 'series');
   const [error, setError] = useState<string | null>(null);
-  const [durationError, setDurationError] = useState<string | null>(null);
-  const durationRef = useRef<HTMLInputElement>(null);
-  const durationErrorId = useId() + DURATION_ERROR_ID_SUFFIX;
+  // An exception can't hold these: they belong to the whole series, so a one-time change goes back to the saved ones.
+  const seriesFieldsLocked = Boolean(event?.recurrence) && scope === 'occurrence';
+  const changeScope = (next: PlannerSeriesScope) => {
+    setScope(next);
+    if (next !== 'occurrence' || !event) return;
+    setAllDay(event.is_all_day);
+    setCalendarId(event.calendar_id);
+    setReminders(event.reminder_offsets);
+  };
+  const durationField = useDurationField(duration, setDuration, 2880);
   const [pending, startTransition] = useTransition();
   const draftConflicts = useMemo(
     () => findDraftConflicts({ kind: 'event', dateKey: date, startTime: time, durationMinutes: duration, isAllDay: allDay, excludeSourceId: event?.id }, data.occurrences),
@@ -682,35 +741,31 @@ function EventEditor({ openState, data, conflict, movedOff = [], onClose, onSave
     ...(setPosition !== '' ? { bySetPosition: [Number(setPosition)] } : {}),
     ...(endMode === 'until' ? { until } : endMode === 'count' ? { count } : {}),
   };
-  const submit = () => {
-    const problem = allDay ? null : durationProblem(duration, 2880);
-    setDurationError(problem);
-    if (problem) { durationRef.current?.focus(); return; }
-    send();
-  };
+  const submit = () => { if (durationField.check(allDay)) send(); };
   const send = () => startTransition(async () => {
     setError(null);
     const input: PlannerEventInput = { title, calendarId, isAllDay: allDay, startDate: date, startTime: time, durationMinutes: duration, allDayDurationDays: allDayDays, location, notes, recurrence: recurrence(), reminderOffsets: reminders };
-    const result = event ? await updatePlannerEvent(event.id, input, scope, originalDate) : await createPlannerEvent(input);
+    const result = await settled(() => event ? updatePlannerEvent(event.id, input, scope, originalDate) : createPlannerEvent(input));
     if (result.error) setError(result.error); else onSaved('saved');
   });
   const remove = () => event && startTransition(async () => {
-    const result = await deletePlannerEvent(event.id, scope, originalDate);
+    const result = await settled(() => deletePlannerEvent(event.id, scope, originalDate));
     if (result.error) setError(result.error); else onSaved('deleted');
   });
 
   return <Modal isOpen onClose={onClose} title={event ? 'Edit event' : 'New event'} size="xl">
     <div className="space-y-4">
       <Field label="Title"><input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} required autoFocus className="planner-input" /></Field>
-      <div className="grid gap-4 sm:grid-cols-2"><Field label="Calendar"><Select value={calendarId} onChange={(e) => setCalendarId(e.target.value)} className="planner-input">{data.calendars.map((calendar) => <option key={calendar.id} value={calendar.id}>{calendar.name}</option>)}</Select></Field><label className="flex min-h-11 items-center gap-2 pt-6 text-sm font-medium"><input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} /> All-day event</label></div>
-      <div className="grid gap-4 sm:grid-cols-3"><Field label="Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="planner-input" /></Field>{allDay ? <Field label="Days"><input type="number" min={1} max={366} value={allDayDays} onChange={(e) => setAllDayDays(Number(e.target.value))} className="planner-input" /></Field> : <><Field label="Start time"><input type="time" step={300} value={time} onChange={(e) => setTime(e.target.value)} className="planner-input" /></Field><Field label="Minutes"><input ref={durationRef} type="number" min={5} max={2880} step={5} value={duration} onChange={(e) => { setDuration(Number(e.target.value)); if (durationError) setDurationError(durationProblem(Number(e.target.value), 2880)); }} aria-invalid={durationError ? true : undefined} aria-describedby={durationError ? durationErrorId : undefined} className="planner-input" />{durationError && <p id={durationErrorId} className="mt-1 text-xs text-[var(--danger)]">{durationError}</p>}</Field></>}</div>
+      <div className="grid gap-4 sm:grid-cols-2"><Field label="Calendar"><Select value={calendarId} disabled={seriesFieldsLocked} onChange={(e) => setCalendarId(e.target.value)} className="planner-input disabled:opacity-60">{data.calendars.map((calendar) => <option key={calendar.id} value={calendar.id}>{calendar.name}</option>)}</Select></Field><label className={`flex min-h-11 items-center gap-2 pt-6 text-sm font-medium ${seriesFieldsLocked ? 'opacity-60' : ''}`}><input type="checkbox" checked={allDay} disabled={seriesFieldsLocked} onChange={(e) => setAllDay(e.target.checked)} /> All-day event</label></div>
+      <div className="grid gap-4 sm:grid-cols-3"><Field label="Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="planner-input" /></Field>{allDay ? <Field label="Days"><input type="number" min={1} max={366} value={allDayDays} onChange={(e) => setAllDayDays(Number(e.target.value))} className="planner-input" /></Field> : <><Field label="Start time"><input type="time" step={300} value={time} onChange={(e) => setTime(e.target.value)} className="planner-input" /></Field>{durationField.render('Minutes')}</>}</div>
       {savedConflict && conflict && <EventConflictPanel occurrence={savedConflict} search={conflict.search} onAction={conflict.onResolve} />}
       {!savedConflict && !draftConflicts.length && movedOff.length > 0 && <p className="rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-3 text-sm text-[var(--foreground)]">No conflicts. {joinTitles(movedOff.map((move, index) => `${move.title}${index === 0 ? ' was moved' : ''} to ${move.to.startTime}`))}.</p>}
       <div className="grid gap-4 sm:grid-cols-2"><Field label="Location"><input value={location} onChange={(e) => setLocation(e.target.value)} maxLength={500} className="planner-input" /></Field><Field label="Repeat"><Select value={repeat} onChange={(e) => setRepeat(e.target.value as typeof repeat)} className="planner-input"><option value="none">Does not repeat</option><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option><option value="YEARLY">Yearly</option></Select></Field></div>
       {repeat !== 'none' && <fieldset className="rounded-xl border border-[var(--border)] p-3"><legend className="px-1 text-sm font-semibold">Recurrence</legend><div className="grid gap-3 sm:grid-cols-2"><Field label="Every"><div className="flex items-center gap-2"><input type="number" min={1} max={999} value={interval} onChange={(e) => setInterval(Number(e.target.value))} className="planner-input" /><span className="text-sm lowercase">{repeat}</span></div></Field>{(repeat === 'MONTHLY' || repeat === 'YEARLY') && <Field label="Month day (negative counts from end)"><input type="number" min={-31} max={31} value={monthDay} onChange={(e) => setMonthDay(e.target.value ? Number(e.target.value) : '')} className="planner-input" /></Field>}</div>{repeat === 'WEEKLY' && <WeekdayChoices values={weekdays} onChange={setWeekdays} />}<details className="mt-3 rounded-xl bg-[var(--secondary)] p-3"><summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Advanced recurrence controls</summary>{repeat !== 'DAILY' && repeat !== 'WEEKLY' && <><p className="mb-2 text-xs font-semibold text-[var(--muted-foreground)]">Weekdays</p><WeekdayChoices values={weekdays} onChange={setWeekdays} /></>}{repeat === 'YEARLY' && <fieldset className="mt-3"><legend className="text-xs font-semibold text-[var(--muted-foreground)]">Months</legend><div className="mt-2 grid grid-cols-6 gap-1">{Array.from({ length: 12 }, (_, index) => index + 1).map((month) => <label key={month} className={`flex min-h-11 items-center justify-center rounded-lg border text-xs ${months.includes(month) ? 'border-[var(--primary)] bg-[var(--primary-soft)]' : 'border-[var(--border)]'}`}><input type="checkbox" className="sr-only" checked={months.includes(month)} onChange={() => setMonths((items) => items.includes(month) ? items.filter((item) => item !== month) : [...items, month])} />{month}</label>)}</div></fieldset>}<div className="mt-3 grid gap-3 sm:grid-cols-3"><Field label="Ordinal weekday"><Select value={ordinalWeekday} onChange={(event) => setOrdinalWeekday(event.target.value as typeof ordinalWeekday)} className="planner-input"><option value="">None</option>{weekdayCodes.map((day) => <option key={day}>{day}</option>)}</Select></Field><Field label="Ordinal (-5 to 5)"><input type="number" min={-5} max={5} value={ordinal} onChange={(event) => setOrdinal(event.target.value ? Number(event.target.value) : '')} className="planner-input" /></Field><Field label="Set position"><input type="number" min={-366} max={366} value={setPosition} onChange={(event) => setSetPosition(event.target.value ? Number(event.target.value) : '')} className="planner-input" /></Field></div><p className="mt-2 text-xs text-[var(--muted-foreground)]">Negative values count from the end, such as −1 for the last matching weekday.</p></details><div className="mt-3 grid gap-3 sm:grid-cols-2"><Field label="Ends"><Select value={endMode} onChange={(e) => setEndMode(e.target.value as typeof endMode)} className="planner-input"><option value="never">Never</option><option value="until">On date</option><option value="count">After occurrences</option></Select></Field>{endMode === 'until' && <Field label="Until"><input type="date" value={until} onChange={(e) => setUntil(e.target.value)} className="planner-input" /></Field>}{endMode === 'count' && <Field label="Count"><input type="number" min={1} max={10000} value={count} onChange={(e) => setCount(Number(e.target.value))} className="planner-input" /></Field>}</div></fieldset>}
-      <fieldset><legend className="text-sm font-semibold">Remind me</legend><ReminderChoiceGroups values={reminders} onChange={setReminders} /></fieldset>
+      <fieldset disabled={seriesFieldsLocked} className="disabled:opacity-60"><legend className="text-sm font-semibold">Remind me</legend><ReminderChoiceGroups values={reminders} onChange={setReminders} /></fieldset>
+      {seriesFieldsLocked && <p className="text-xs text-[var(--muted-foreground)]">Repeat, all-day, calendar and reminders apply to every time. Choose “Entire series” to change them.</p>}
       <Field label="Notes"><textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} maxLength={10000} className="planner-input resize-y" /></Field>
-      {event?.recurrence && <Field label="Apply changes to"><Select value={scope} onChange={(e) => setScope(e.target.value as PlannerSeriesScope)} className="planner-input"><option value="occurrence">This occurrence</option><option value="following">This and following</option><option value="series">Entire series</option></Select><p className="mt-1 text-xs text-[var(--muted-foreground)]">Changing the recurrence pattern clears affected future exceptions.</p></Field>}
+      {event?.recurrence && <Field label="Apply changes to"><Select value={scope} onChange={(e) => changeScope(e.target.value as PlannerSeriesScope)} className="planner-input"><option value="occurrence">This occurrence</option><option value="following">This and following</option><option value="series">Entire series</option></Select><p className="mt-1 text-xs text-[var(--muted-foreground)]">Changing the recurrence pattern clears affected future exceptions.</p></Field>}
       {!savedConflict && <ConflictNotice clashes={draftConflicts} />}
       {error && <p role="alert" className="rounded-xl bg-[var(--danger-soft)] p-3 text-sm text-[var(--danger)]">{error}</p>}
     </div>
@@ -741,14 +796,14 @@ function ReminderChoiceGroups({ values, onChange }: { values: number[]; onChange
 function BlockOccurrenceEditor({ occurrence, data, doneControl, todayKey, conflict, autoMove, onMoveBack, onClose, onSaved }: { occurrence: PlannerOccurrence; data: PlannerWeekData; doneControl: ReactNode; todayKey: string; conflict?: ConflictTools; autoMove?: PlannerAutoMove; onMoveBack?: (move: PlannerAutoMove) => Promise<string | null>; onClose: () => void; onSaved: (touched?: TouchedBlock) => void }) {
   const block = data.blocks.find((item) => item.id === occurrence.sourceId);
   const habit = block?.habit_id ? data.blockHabits.find((item) => item.id === block.habit_id) : undefined;
-  const weeklyQuota = habit?.schedule_type === 'times_per_week' ? Math.max(1, Math.floor((habit.schedule_config as { times?: number }).times ?? 1)) : undefined;
+  const weeklyQuota = habit?.schedule_type === 'times_per_week' ? weeklyQuotaOf(habit) : undefined;
   const state: BlockEditorState = { sourceType: occurrence.kind === 'task' ? 'task' : 'habit', sourceId: block?.task_id ?? block?.habit_id ?? '', title: occurrence.title, weeklyQuota, initialDate: occurrence.dateKey, initialTime: (occurrence.startTime ?? '09:00').slice(0, 5) };
   return <BlockEditor state={state} occurrences={data.occurrences} selectedDate={occurrence.dateKey} todayKey={todayKey} occurrence={occurrence} block={block} doneControl={doneControl} conflict={conflict} autoMove={autoMove} onMoveBack={onMoveBack} onClose={onClose} onSaved={onSaved} />;
 }
 
 function BlockEditor({ state, occurrences, selectedDate, todayKey, occurrence, block, doneControl, conflict, autoMove, onMoveBack, onClose, onSaved }: { state: BlockEditorState; occurrences: PlannerOccurrence[]; selectedDate: string; todayKey: string; occurrence?: PlannerOccurrence; block?: PlannerBlock; doneControl?: ReactNode; conflict?: ConflictTools; autoMove?: PlannerAutoMove; onMoveBack?: (move: PlannerAutoMove) => Promise<string | null>; onClose: () => void; onSaved: (touched?: TouchedBlock) => void }) {
   const editing = Boolean(occurrence && block);
-  const originalDate = occurrence ? occurrence.occurrenceKey.split(':').at(-1) ?? occurrence.dateKey : '';
+  const originalDate = occurrence ? originalDateOf(occurrence) : '';
   const [date, setDate] = useState(state.initialDate ?? selectedDate);
   const [time, setTime] = useState(state.initialTime ?? '09:00');
   const [duration, setDuration] = useState(occurrence?.durationMinutes ?? block?.duration_minutes ?? 30);
@@ -756,9 +811,7 @@ function BlockEditor({ state, occurrences, selectedDate, todayKey, occurrence, b
   const [weekdays, setWeekdays] = useState<number[]>(block?.quota_weekdays ?? []);
   const [scope, setScope] = useState<BlockEditScope>('occurrence');
   const [error, setError] = useState<string | null>(null);
-  const [durationError, setDurationError] = useState<string | null>(null);
-  const durationRef = useRef<HTMLInputElement>(null);
-  const durationErrorId = useId() + DURATION_ERROR_ID_SUFFIX;
+  const durationField = useDurationField(duration, setDuration, 1440);
   const [pending, startTransition] = useTransition();
   const isHabit = state.sourceType === 'habit';
   // The done control is the first button in the body; open on the item name instead so a key-up from the opening keypress cannot toggle it.
@@ -772,13 +825,8 @@ function BlockEditor({ state, occurrences, selectedDate, todayKey, occurrence, b
   const seriesFieldsLocked = editing && isHabit && scope === 'occurrence';
   const dateLocked = editing && isHabit && scope === 'series';
   // `touched`: the block day(s) the write changes, so an Undo offered for them is withdrawn.
-  const run = (action: () => Promise<{ error: string | null }>, touched?: TouchedBlock) => startTransition(async () => { setError(null); const result = await action(); if (result.error) setError(result.error); else onSaved(touched); });
-  const save = () => {
-    const problem = durationProblem(duration, 1440);
-    setDurationError(problem);
-    if (problem) { durationRef.current?.focus(); return; }
-    send();
-  };
+  const run = (action: () => Promise<{ error: string | null }>, touched?: TouchedBlock) => startTransition(async () => { setError(null); const result = await settled(action); if (result.error) setError(result.error); else onSaved(touched); });
+  const save = () => { if (durationField.check()) send(); };
   const send = () => {
     const plan = planBlockSave({ type: state.sourceType, id: state.sourceId }, { date, time, duration, reminders, weekdays }, editing ? { block: block!, originalDate, scope } : undefined);
     if (plan.action === 'create') return run(() => createPlannerBlock(plan.input));
@@ -793,7 +841,7 @@ function BlockEditor({ state, occurrences, selectedDate, todayKey, occurrence, b
     {doneControl && <div className="border-b border-[var(--border)] pb-4">{doneControl}</div>}
     {editing && isHabit && <fieldset><legend className="text-sm font-semibold">Apply changes to</legend><div className="mt-2 grid grid-cols-2 gap-2">{([['occurrence', 'This time only'], ['series', 'All future times']] as const).map(([value, label]) => <label key={value} className={`flex min-h-11 cursor-pointer items-center justify-center rounded-lg border px-3 text-sm font-medium ${scope === value ? 'border-[var(--primary)] bg-[var(--primary-soft)]' : 'border-[var(--border)]'}`}><input type="radio" name="block-scope" className="sr-only" checked={scope === value} onChange={() => setScope(value)} />{label}</label>)}</div></fieldset>}
     <div className="grid gap-3 sm:grid-cols-2"><Field label="Date"><input type="date" value={date} disabled={dateLocked} onChange={(e) => setDate(e.target.value)} className="planner-input disabled:opacity-60" />{!dateLocked && <div className="mt-2"><DateChips todayKey={todayKey} value={date} onSelect={setDate} /></div>}{dateLocked && <p className="mt-1 text-xs text-[var(--muted-foreground)]">Every time follows the habit’s schedule.</p>}</Field><Field label="Start time"><input type="time" step={300} value={time} onChange={(e) => setTime(e.target.value)} className="planner-input" /></Field></div>
-    <Field label="Duration (minutes)"><input ref={durationRef} type="number" min={5} max={1440} step={5} value={duration} onChange={(e) => { setDuration(Number(e.target.value)); if (durationError) setDurationError(durationProblem(Number(e.target.value), 1440)); }} aria-invalid={durationError ? true : undefined} aria-describedby={durationError ? durationErrorId : undefined} className="planner-input" />{durationError && <p id={durationErrorId} className="mt-1 text-xs text-[var(--danger)]">{durationError}</p>}</Field>
+    {durationField.render('Duration (minutes)')}
     {autoMove && onMoveBack && <AutoMovedPanel move={autoMove} todayKey={todayKey} onMoveBack={onMoveBack} />}
     {savedConflict && conflict && <BlockConflictPanel occurrence={savedConflict} search={conflict.search} onAction={conflict.onResolve} />}
     {state.weeklyQuota && <fieldset disabled={seriesFieldsLocked} className="disabled:opacity-60"><legend className="text-sm font-semibold">Choose {state.weeklyQuota} preferred weekday{state.weeklyQuota === 1 ? '' : 's'}</legend><div className="mt-2 grid grid-cols-7 gap-1">{['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((label, index) => <label key={index} className={`flex min-h-11 items-center justify-center rounded-lg border text-xs font-semibold ${weekdays.includes(index) ? 'border-[var(--primary)] bg-[var(--primary-soft)]' : 'border-[var(--border)]'}`}><input type="checkbox" className="sr-only" checked={weekdays.includes(index)} onChange={() => setWeekdays((items) => items.includes(index) ? items.filter((item) => item !== index) : [...items, index])} />{label}</label>)}</div><p className="mt-2 text-xs text-[var(--muted-foreground)]">The number of selected days must match this habit’s weekly quota.</p></fieldset>}
@@ -878,7 +926,7 @@ function CalendarManager({ isOpen, calendars, onClose, onChanged }: { isOpen: bo
   });
   const run = (operation: () => Promise<{ error: string | null }>, after?: () => void) => startTransition(async () => {
     setError(null);
-    const result = await operation();
+    const result = await settled(operation);
     if (result.error) setError(result.error);
     else { after?.(); onChanged(); }
   });
@@ -922,20 +970,49 @@ function CalendarManager({ isOpen, calendars, onClose, onChanged }: { isOpen: bo
   </ConfirmModal></>;
 }
 
-function DailyLogPanel({ data, onChanged }: { data: PlannerWeekData; onChanged?: () => void }) {
-  const [log, setLog] = useState<PlannerDayLog | null>(data.dayLog); const [values, setValues] = useState<Record<string, PlannerLogValue>>(data.dayLog?.values ?? {}); const [isPrivate, setPrivate] = useState(data.dayLog?.is_private ?? false); const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle'); const [message, setMessage] = useState(''); const saveQueue = useRef(Promise.resolve()); const hydrated = useRef(false); const [pending, startTransition] = useTransition();
-  const started = Boolean(log);
+function DailyLogPanel({ data, onChanged, onLeave }: { data: PlannerWeekData; onChanged: () => void; onLeave: (logId: string) => void }) {
+  const [log, setLog] = useState<PlannerDayLog | null>(data.dayLog);
+  // Follow newer server copies; an older one arriving late is ignored.
+  if (data.dayLog && data.dayLog !== log && (!log || data.dayLog.updated_at > log.updated_at)) setLog(data.dayLog);
+  const logId = log?.id;
+  const stored = useSyncExternalStore(subscribeDayLogDrafts, () => getDayLogDraft(logId), () => undefined);
+  // Unsaved edits win over any refresh; once saved, the draft gives way to a newer server copy.
+  const draft = stored && log && (stored.dirty || stored.savedAt >= log.updated_at) ? stored : undefined;
+  const values = draft?.values ?? log?.values ?? {};
+  const isPrivate = draft?.isPrivate ?? log?.is_private ?? false;
+  const locked = !data.dayLog && data.privateLogNotice && isPrivate && !draft?.dirty;
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const status = actionError ? 'error' : draft?.status ?? 'idle';
+  const message = actionError ?? draft?.message;
+  const adopt = (result: { data: PlannerDayLog | null; error: string | null }) => { if (result.error) { setActionError(result.error); } else { setActionError(null); setLog(result.data); onChanged(); } };
+  const edit = (change: Partial<Pick<DayLogDraft, 'values' | 'isPrivate'>>) => {
+    if (!log) return;
+    setActionError(null);
+    editDayLogDraft(log.id, { dateKey: data.selectedDateKey, values, isPrivate, savedAt: draft?.savedAt ?? log.updated_at, ...change });
+  };
+  const switchTemplate = async (id: string, templateId: string) => {
+    if (!window.confirm('Switching templates resets this day’s values. Continue?')) return;
+    // Saves first, so a late save of the old values can't land on the new template.
+    await saveDayLogDraft(id);
+    const result = await settled(() => switchPlannerDayLogTemplate(data.selectedDateKey, templateId));
+    if (!result.error) dropDayLogDraft(id);
+    adopt(result);
+  };
+  const leaveRef = useRef(onLeave);
+  useEffect(() => { leaveRef.current = onLeave; });
   useEffect(() => {
-    if (!started) return; if (!hydrated.current) { hydrated.current = true; return; }
-    setStatus('saving');
-    const timer = window.setTimeout(() => {
-      saveQueue.current = saveQueue.current.then(async () => { const result = await savePlannerDayLog(data.selectedDateKey, values, isPrivate); if (result.error) { setStatus('error'); setMessage(result.error); } else { setStatus('saved'); setLog(result.data); setMessage(''); } });
-    }, 650);
-    return () => window.clearTimeout(timer);
-  }, [data.selectedDateKey, isPrivate, started, values]);
-  if (!log) return <div><p className="text-sm text-[var(--muted-foreground)]">Start with <strong>{data.dayLogTemplate?.name ?? 'Daily log'}</strong>. The fields are snapshotted so later template edits do not change this day.</p>{data.privateLogNotice && <p className="mt-3 rounded-xl bg-[var(--secondary)] p-3 text-sm"><LockIcon /> Private log details remain hidden while Private is locked.</p>}<Button className="mt-4" disabled={!data.dayLogTemplate} isLoading={pending} onClick={() => data.dayLogTemplate && startTransition(async () => { const result = await startPlannerDayLog(data.selectedDateKey, data.dayLogTemplate!.id); if (result.error) { setStatus('error'); setMessage(result.error); } else { setLog(result.data); setValues({}); onChanged?.(); } })}>Start {data.dayLogTemplate?.name ?? 'daily log'}</Button>{message && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{message}</p>}</div>;
+    if (!logId) return;
+    const saveWhenHidden = () => { if (document.visibilityState === 'hidden') void saveDayLogDraft(logId); };
+    document.addEventListener('visibilitychange', saveWhenHidden);
+    return () => {
+      document.removeEventListener('visibilitychange', saveWhenHidden);
+      leaveRef.current(logId);
+    };
+  }, [logId]);
+  if (!log || locked) return <div><p className="text-sm text-[var(--muted-foreground)]">Start with <strong>{data.dayLogTemplate?.name ?? 'Daily log'}</strong>. The fields are snapshotted so later template edits do not change this day.</p>{data.privateLogNotice && <p className="mt-3 rounded-xl bg-[var(--secondary)] p-3 text-sm"><LockIcon /> Private log details remain hidden while Private is locked.</p>}<Button className="mt-4" disabled={!data.dayLogTemplate} isLoading={pending} onClick={() => data.dayLogTemplate && startTransition(async () => adopt(await settled(() => startPlannerDayLog(data.selectedDateKey, data.dayLogTemplate!.id))))}>Start {data.dayLogTemplate?.name ?? 'daily log'}</Button>{actionError && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{actionError}</p>}</div>;
   const fields = log.template_snapshot;
-  return <div id="daily-log"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><p className="font-semibold">{log.template_name}</p><p aria-live="polite" className={`text-xs ${status === 'error' ? 'text-[var(--danger)]' : 'text-[var(--muted-foreground)]'}`}>{status === 'saving' ? 'Saving…' : status === 'saved' ? 'Saved' : status === 'error' ? `Save error: ${message}` : 'Changes save automatically'}</p></div><label className="flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border)] px-3 text-sm"><input type="checkbox" checked={isPrivate} onChange={(e) => setPrivate(e.target.checked)} /><LockIcon /> Private</label></div><div className="space-y-4">{fields.map((field) => <LogField key={field.id} field={field} value={values[field.id] ?? (field.type === 'checkbox' ? false : '')} onChange={(value) => setValues((items) => ({ ...items, [field.id]: value }))} />)}</div>{data.logTemplates.length > 1 && <Field label="Switch template"><Select value={log.template_id ?? ''} onChange={async (e) => { const templateId = e.target.value; if (!window.confirm('Switching templates resets this day’s values. Continue?')) return; const result = await switchPlannerDayLogTemplate(data.selectedDateKey, templateId); if (result.error) { setStatus('error'); setMessage(result.error); } else { setLog(result.data); setValues({}); onChanged?.(); } }} className="planner-input"><option value={log.template_id ?? ''}>{log.template_name}</option>{data.logTemplates.filter((item) => item.id !== log.template_id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>}{status === 'error' && <Button variant="secondary" className="mt-3" onClick={() => setValues((items) => ({ ...items }))}>Retry save</Button>}</div>;
+  return <div id="daily-log"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><p className="font-semibold">{log.template_name}</p><p aria-live="polite" className={`text-xs ${status === 'error' ? 'text-[var(--danger)]' : 'text-[var(--muted-foreground)]'}`}>{status === 'saving' ? 'Saving…' : status === 'saved' ? 'Saved' : status === 'error' ? `Save error: ${message}` : 'Changes save automatically'}</p></div><label className="flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border)] px-3 text-sm"><input type="checkbox" checked={isPrivate} onChange={(e) => edit({ isPrivate: e.target.checked })} /><LockIcon /> Private</label></div><div className="space-y-4">{fields.map((field) => <LogField key={field.id} field={field} value={values[field.id] ?? (field.type === 'checkbox' ? false : '')} onChange={(value) => edit({ values: { ...values, [field.id]: value } })} />)}</div>{data.logTemplates.length > 1 && <Field label="Switch template"><Select value={log.template_id ?? ''} onChange={(e) => { void switchTemplate(log.id, e.target.value); }} className="planner-input"><option value={log.template_id ?? ''}>{log.template_name}</option>{data.logTemplates.filter((item) => item.id !== log.template_id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>}{draft?.status === 'error' && <Button variant="secondary" className="mt-3" onClick={() => { void saveDayLogDraft(log.id); }}>Retry save</Button>}</div>;
 }
 
 function LogField({ field, value, onChange }: { field: PlannerLogField; value: PlannerLogValue; onChange: (value: PlannerLogValue) => void }) {
@@ -950,10 +1027,19 @@ function WeekdayChoices({ values, onChange }: { values: string[]; onChange: Reac
   return <div className="mt-2 flex flex-wrap gap-2">{weekdayCodes.map((day) => <label key={day} className={`flex min-h-11 min-w-11 items-center justify-center rounded-lg border px-2 text-xs font-semibold ${values.includes(day) ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]' : 'border-[var(--border)]'}`}><input type="checkbox" className="sr-only" checked={values.includes(day)} onChange={() => onChange((items) => items.includes(day) ? items.filter((item) => item !== day) : [...items, day])} />{day}</label>)}</div>;
 }
 
-const DURATION_ERROR_ID_SUFFIX = 'duration-error';
 /** Client-side mirror of the server rule; returns the message to show, or null when valid. */
 function durationProblem(value: number, maxMinutes: number) {
   try { validateDurationMinutes(value, maxMinutes); return null; } catch (e) { return e instanceof Error ? e.message : 'Enter a valid duration.'; }
+}
+
+/** An editor's minutes field; `check` shows the server rule's message (none when `skip`) and focuses the field, true when valid. */
+function useDurationField(duration: number, setDuration: (value: number) => void, maxMinutes: number) {
+  const [error, setError] = useState<string | null>(null);
+  const ref = useRef<HTMLInputElement>(null);
+  const errorId = useId() + 'duration-error';
+  const check = (skip = false) => { const problem = skip ? null : durationProblem(duration, maxMinutes); setError(problem); if (problem) ref.current?.focus(); return !problem; };
+  const render = (label: string) => <Field label={label}><input ref={ref} type="number" min={5} max={maxMinutes} step={5} value={duration} onChange={(e) => { setDuration(Number(e.target.value)); if (error) setError(durationProblem(Number(e.target.value), maxMinutes)); }} aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined} className="planner-input" />{error && <p id={errorId} className="mt-1 text-xs text-[var(--danger)]">{error}</p>}</Field>;
+  return { check, render };
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) { return <label className="block text-sm font-semibold text-[var(--foreground)]">{label}<div className="mt-1 font-normal">{children}</div></label>; }

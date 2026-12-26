@@ -87,6 +87,9 @@ function renderPlanner(initialData = before(), autoResolve = true) {
   const rerender = (data: PlannerWeekData) => view.rerender(<PlannerWorkspace initialData={data} reminderCues={[]} todayKey={MONDAY} initialOrientation="vertical" initialView="day" autoResolve={autoResolve} />);
   return { ...view, rerenderWith: rerender };
 }
+/** What an automatic move to `startTime` leaves stored on a day that had no exception. */
+const movedTo = (startTime: string) => ({ isSkipped: false, movedDate: null, startTime, durationMinutes: null, keepInPlace: false });
+const STALE = 'This block was changed since, so nothing was undone.';
 const gridItem = (title: string) => screen.getByRole('button', { name: new RegExp(`^${title}, ${MONDAY} at`) });
 const movesNotice = () => screen.findByRole('region', { name: 'Automatic moves' });
 
@@ -178,7 +181,7 @@ describe('auto-resolve banner', () => {
     expect(gridItem('Meditate')).not.toHaveTextContent('Moved');
 
     fireEvent.click(within(notice).getByRole('button', { name: 'Undo moving Read 30 min' }));
-    await waitFor(() => expect(actions.restorePlannerBlockException).toHaveBeenCalledWith('hb', MONDAY, null, { keepInPlace: true }));
+    await waitFor(() => expect(actions.restorePlannerBlockException).toHaveBeenCalledWith('hb', MONDAY, null, { keepInPlace: true, expected: movedTo('10:00') }));
     expect(await screen.findByText('Move undone. Read 30 min is back at 09:00.')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Automatic moves' })).toBeNull();
     expect(gridItem('Read 30 min')).not.toHaveTextContent('Moved');
@@ -198,8 +201,8 @@ describe('auto-resolve banner', () => {
     ]);
     fireEvent.click(within(notice).getByRole('button', { name: 'Undo all' }));
     await waitFor(() => expect(actions.restorePlannerBlockException).toHaveBeenCalledTimes(2));
-    expect(actions.restorePlannerBlockException).toHaveBeenCalledWith('hb', MONDAY, null, { keepInPlace: true });
-    expect(actions.restorePlannerBlockException).toHaveBeenCalledWith('mb', MONDAY, previous, { keepInPlace: true });
+    expect(actions.restorePlannerBlockException).toHaveBeenCalledWith('hb', MONDAY, null, { keepInPlace: true, expected: movedTo('10:00') });
+    expect(actions.restorePlannerBlockException).toHaveBeenCalledWith('mb', MONDAY, previous, { keepInPlace: true, expected: { ...previous, startTime: '10:30' } });
     expect(await screen.findByText('Moves undone. Read 30 min and Meditate are back where they were.')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Automatic moves' })).toBeNull();
   });
@@ -226,7 +229,7 @@ describe('auto-resolve banner', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Move undone. Read 30 min is back at 09:00.')).toBeInTheDocument();
     expect(actions.restorePlannerBlockException).toHaveBeenCalledTimes(2);
-    expect(actions.restorePlannerBlockException).toHaveBeenLastCalledWith('hb', MONDAY, null, { keepInPlace: true });
+    expect(actions.restorePlannerBlockException).toHaveBeenLastCalledWith('hb', MONDAY, null, { keepInPlace: true, expected: movedTo('10:00') });
   });
 
   it('flags a block it couldn’t move, and Fix opens that block’s editor with the manual panel', async () => {
@@ -279,6 +282,62 @@ describe('auto-resolve banner', () => {
   });
 });
 
+describe('Undo after the block changed again', () => {
+  const failFor = (...blockIds: string[]) => actions.restorePlannerBlockException.mockImplementation(async (blockId) => ({ data: null, error: blockIds.includes(blockId as string) ? 'boom' : null }));
+  const retime = async (title: string, startTime: string) => {
+    fireEvent.keyDown(gridItem(title), { key: 'Enter' });
+    const dialog = await screen.findByRole('dialog', { name: 'Edit habit block' });
+    fireEvent.change(within(dialog).getByLabelText('Start time'), { target: { value: startTime } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  };
+
+  it('withdraws the Retry of a failed Undo all when its block is retimed by hand', async () => {
+    actions.autoResolvePlannerConflicts.mockResolvedValue(resolved({ moved: [moveOf(read(), '10:00'), moveOf(meditate(), '10:30')] }));
+    failFor('mb');
+    renderPlanner();
+    fireEvent.click(within(await movesNotice()).getByRole('button', { name: 'Undo all' }));
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    await retime('Meditate', '12:00');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(actions.restorePlannerBlockException).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps retrying only the blocks that were not changed since', async () => {
+    actions.autoResolvePlannerConflicts.mockResolvedValue(resolved({ moved: [moveOf(read(), '10:00'), moveOf(meditate(), '10:30')] }));
+    failFor('hb', 'mb');
+    renderPlanner();
+    fireEvent.click(within(await movesNotice()).getByRole('button', { name: 'Undo all' }));
+    await screen.findByText(/^Couldn’t undo 2 moves\./);
+    await retime('Meditate', '12:00');
+    expect(screen.getByText('Couldn’t undo. Read 30 min stays at 10:00.')).toBeInTheDocument();
+    actions.restorePlannerBlockException.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(actions.restorePlannerBlockException).toHaveBeenCalledTimes(1));
+    expect(actions.restorePlannerBlockException.mock.calls[0][0]).toBe('hb');
+  });
+
+  it('says a block was changed elsewhere, offers no retry and loads the current state', async () => {
+    actions.autoResolvePlannerConflicts.mockResolvedValue(resolved({ moved: [moveOf(read(), '10:00')] }));
+    actions.restorePlannerBlockException.mockResolvedValue({ data: null, error: STALE });
+    renderPlanner();
+    fireEvent.click(within(await movesNotice()).getByRole('button', { name: 'Undo moving Read 30 min' }));
+    expect(await screen.findByText(STALE)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Automatic moves' })).toBeNull();
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it('names the blocks Undo all left alone because they were changed elsewhere', async () => {
+    actions.autoResolvePlannerConflicts.mockResolvedValue(resolved({ moved: [moveOf(read(), '10:00'), moveOf(meditate(), '10:30')] }));
+    actions.restorePlannerBlockException.mockImplementation(async (blockId) => ({ data: null, error: blockId === 'mb' ? STALE : null }));
+    renderPlanner();
+    fireEvent.click(within(await movesNotice()).getByRole('button', { name: 'Undo all' }));
+    expect(await screen.findByText('Meditate was changed since, so that move was not undone.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+});
+
 describe('auto-resolve in the editors', () => {
   it('explains an automatic move in the block editor and moves it back with the pin', async () => {
     actions.autoResolvePlannerConflicts.mockResolvedValue(resolved({ moved: [moveOf(read(), '10:00')] }));
@@ -292,7 +351,7 @@ describe('auto-resolve in the editors', () => {
     const back = within(panel).getByRole('button', { name: /^Move back to 09:00/ });
     expect(back).toHaveTextContent('Will clash with Team sync again');
     fireEvent.click(back);
-    await waitFor(() => expect(actions.restorePlannerBlockException).toHaveBeenCalledWith('hb', MONDAY, null, { keepInPlace: true }));
+    await waitFor(() => expect(actions.restorePlannerBlockException).toHaveBeenCalledWith('hb', MONDAY, null, { keepInPlace: true, expected: movedTo('10:00') }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByText('Move undone. Read 30 min is back at 09:00.')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Automatic moves' })).toBeNull();

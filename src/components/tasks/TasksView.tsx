@@ -16,7 +16,7 @@ import { useAnnouncer } from '@/lib/ui/announcer';
 import { focusedRow, moveFocusOffRow } from '@/lib/ui/focus';
 import type { Task } from '@/types/database';
 
-export interface TasksViewProps {
+interface TasksViewProps {
   tasks: ListTask[];
   todayKey: string;
   timeZone: string;
@@ -360,7 +360,6 @@ export function TasksView({ tasks, todayKey, timeZone, breakDays, initialOpenTas
           task={openTask}
           status={getListTaskStatus(ticks.has(openTask.id) ? withDone(openTask, ticks.get(openTask.id)!, todayKey, timeZone) : openTask, todayKey, timeZone)}
           todayKey={todayKey}
-          timeZone={timeZone}
           fallbackFocus={titleRef}
           position={sheetPosition}
           onMove={moveOpenTask}

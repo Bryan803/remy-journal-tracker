@@ -74,6 +74,23 @@ describe('StatisticsDashboard habit entry log', () => {
     expect(screen.queryByText('When habits get done')).not.toBeInTheDocument();
   });
 
+  it('shows weekly habit results when no habit is scheduled by day', () => {
+    const weekly: StatisticsHabit = { ...habit, name: 'Gym', type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'times_per_week', schedule_config: { times: 1 } };
+    const result = buildStatisticsAnalyticsModel({
+      habits: [weekly], completions: [{ ...entry, value: null, completed_date: '2026-08-04' }], dayTasks: [],
+      range: { preset: '7', startDateKey: '2026-08-03', endDateKey: '2026-08-09' }, scope: { kind: 'all' }, timeZone: 'UTC', todayKey: '2026-08-09',
+    });
+    expect(result.totalScheduled).toBe(0);
+    render(<StatisticsDashboard model={result} habits={[weekly]} categories={[]} privacyLocked={false} habitEntryLog={null} todayDateKey="2026-08-09" failureThreshold={65} />);
+
+    expect(screen.queryByText('No scheduled habits in this view')).toBeNull();
+    expect(within(screen.getByRole('heading', { name: 'Per-habit results' }).closest('section')!).getAllByText('100%').length).toBeGreaterThan(0);
+    expect(within(screen.getByRole('heading', { name: 'Streak overview' }).closest('section')!).getByText('1 current · 1 longest weeks')).toBeVisible();
+    // The charts are per day, so they have nothing to show.
+    expect(screen.queryByRole('heading', { name: 'Daily habit completion' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Completion calendar' })).toBeNull();
+  });
+
   it('shows break days as "On break" in the completion calendar, with a legend entry', () => {
     const result = buildStatisticsAnalyticsModel({
       habits: [habit], completions: [], dayTasks: [],

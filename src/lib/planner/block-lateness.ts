@@ -10,14 +10,14 @@ import { buildPlannerOccurrences } from '@/lib/planner/occurrences';
 import type { Habit, HabitCompletion } from '@/types/database';
 import type { PlannerBlock, PlannerBlockException } from '@/types/planner';
 
-export interface HabitBlockLate {
+interface HabitBlockLate {
   /** First date of this block's own current undone run: its occurrences from here until today are undone. */
   runStart: string;
   /** Earliest runStart across the habit's blocks, as the push nudge groups by habit. N = daysLate(lateSince, today). */
   lateSince: string;
 }
 
-export interface HabitBlockLatenessInput {
+interface HabitBlockLatenessInput {
   /** All enabled blocks that can have occurred by today (not only the viewed week's). */
   blocks: readonly PlannerBlock[];
   /** Exceptions whose original or moved date falls between habitLatenessHistoryStart(today) and today (loadLatenessBlockExceptions). */

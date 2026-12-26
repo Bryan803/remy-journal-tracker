@@ -263,4 +263,76 @@ describe('DayTaskList', () => {
       expect(screen.getByRole('button', { name: 'Mark Beta complete' })).toHaveFocus();
     });
   });
+
+  describe('a lost connection', () => {
+    const make = (type: string) => ({ id: 'off', user_id: 'user-1', name: 'Stretch', task_date: '2026-08-02', type, target_value: type === 'track' ? 5 : null, target_unit: type === 'track' ? 'times' : null, current_value: type === 'track' ? 0 : null, completed_time: null, submitted_at: null, completed_at: null, source_task_id: null, created_at: '', updated_at: '' }) as unknown as DayTask;
+    const offline = new Error('Failed to fetch');
+
+    it('frees tracking progress and retries it', async () => {
+      vi.mocked(updateDayTaskProgress).mockReset().mockRejectedValueOnce(offline).mockResolvedValueOnce({ data: { ...make('track'), current_value: 1 }, error: null } as never);
+      render(<DayTaskList initialTasks={[make('track')]} date="2026-08-02" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Increase Stretch progress' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
+      expect(screen.queryByText('Saving task progress')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(screen.getByText('1 / 5 times')).toBeInTheDocument());
+      expect(updateDayTaskProgress).toHaveBeenCalledTimes(2);
+    });
+
+    it('shows the error on a yes/no tick and lets it be tapped again', async () => {
+      vi.mocked(setDayTaskCompleted).mockReset().mockRejectedValueOnce(offline).mockResolvedValueOnce({ data: { ...make('yes_no'), completed_at: 'x' }, error: null } as never);
+      render(<DayTaskList initialTasks={[make('yes_no')]} date="2026-08-02" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Mark Stretch complete' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
+      const again = screen.getByRole('button', { name: 'Mark Stretch complete' });
+      await waitFor(() => expect(again).toBeEnabled());
+      fireEvent.click(again);
+      expect(await screen.findByRole('button', { name: 'Mark Stretch incomplete' })).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('shows the error for a time entry and a delete', async () => {
+      vi.mocked(completeDayTaskAtTime).mockReset().mockRejectedValueOnce(offline);
+      vi.mocked(deleteDayTask).mockReset().mockRejectedValueOnce(offline);
+      render(<DayTaskList initialTasks={[make('time')]} date="2026-08-02" />);
+      fireEvent.change(screen.getByLabelText('Completed time for Stretch'), { target: { value: '06:30' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save time' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save time' })).toBeEnabled());
+      fireEvent.click(screen.getByRole('button', { name: 'Actions for Stretch' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not delete');
+      expect(screen.getByText('Stretch')).toBeInTheDocument();
+    });
+
+    it('keeps the add and edit forms open with the error', async () => {
+      vi.mocked(createDayTask).mockReset().mockRejectedValueOnce(offline);
+      vi.mocked(updateDayTask).mockReset().mockRejectedValueOnce(offline);
+      render(<DayTaskList initialTasks={[make('yes_no')]} date="2026-08-02" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Add task' }));
+      let dialog = screen.getByRole('dialog', { name: 'Add a day task' });
+      fireEvent.change(within(dialog).getByLabelText('Task name'), { target: { value: 'Walk' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Add task' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('Could not save');
+      await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Add task' })).toBeEnabled());
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Actions for Stretch' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      dialog = screen.getByRole('dialog', { name: 'Edit day task' });
+      expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save task' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('Could not save');
+      await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Save task' })).toBeEnabled());
+    });
+
+    it('says a note could not be saved and keeps the draft', async () => {
+      vi.mocked(updateDayTaskNote).mockReset().mockRejectedValueOnce(offline);
+      render(<DayTaskList initialTasks={[make('yes_no')]} date="2026-08-02" />);
+      fireEvent.click(screen.getByRole('button', { name: /✎ Note/ }));
+      fireEvent.change(screen.getByLabelText('Note for Stretch'), { target: { value: 'keep me' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save note' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not save note.');
+      expect(screen.getByLabelText('Note for Stretch')).toHaveValue('keep me');
+    });
+  });
 });

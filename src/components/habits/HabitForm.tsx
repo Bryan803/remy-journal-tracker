@@ -41,45 +41,22 @@ interface HabitFormProps {
     is_private?: boolean;
   };
   categories: Category[];
+  /** Today in the profile's time zone; anchors a new every-X-days schedule. */
+  today: string;
   onSuccess?: () => void;
   onCancel?: () => void;
-  /** Destructive action for Edit (e.g. <DeleteHabitButton>), rendered in a danger section at the bottom. */
-  dangerZone?: React.ReactNode;
+  /** The Archive or Restore button for Edit, shown in its own section at the bottom. */
+  archiveAction?: React.ReactNode;
 }
 
-const HABIT_TYPES: { value: HabitType; label: string; description: string }[] =
-  [
-    {
-      value: 'yes_no',
-      label: 'Yes/No',
-      description: 'Simple completion checkbox',
-    },
-    {
-      value: 'tracker',
-      label: 'Tracker',
-      description: 'Log either of two neutral responses without treating No as incomplete',
-    },
-    {
-      value: 'count',
-      label: 'Count',
-      description: 'Track a numeric goal (e.g., 8 glasses of water)',
-    },
-    {
-      value: 'timed',
-      label: 'Timed',
-      description: 'Track time spent (e.g., 30 minutes meditation)',
-    },
-    {
-      value: 'time',
-      label: 'Clock time',
-      description: 'Enter a specific time when logging it (e.g., 06:45 wake-up)',
-    },
-    {
-      value: 'input',
-      label: 'Input',
-      description: 'Write text or add images (e.g., gratitude journal)',
-    },
-  ];
+const HABIT_TYPES: { value: HabitType; label: string; description: string }[] = [
+  { value: 'yes_no', label: 'Yes/No', description: 'Simple completion checkbox' },
+  { value: 'tracker', label: 'Tracker', description: 'Log either of two neutral responses without treating No as incomplete' },
+  { value: 'count', label: 'Count', description: 'Track a numeric goal (e.g., 8 glasses of water)' },
+  { value: 'timed', label: 'Timed', description: 'Track time spent (e.g., 30 minutes meditation)' },
+  { value: 'time', label: 'Clock time', description: 'Enter a specific time when logging it (e.g., 06:45 wake-up)' },
+  { value: 'input', label: 'Input', description: 'Write text or add images (e.g., gratitude journal)' },
+];
 
 const SCHEDULE_TYPES: { value: ScheduleType; label: string }[] = [
   { value: 'daily', label: 'Every day' },
@@ -89,13 +66,8 @@ const SCHEDULE_TYPES: { value: ScheduleType; label: string }[] = [
 ];
 
 const DAYS_OF_WEEK = [
-  { value: 1, label: 'Mon' },
-  { value: 2, label: 'Tue' },
-  { value: 3, label: 'Wed' },
-  { value: 4, label: 'Thu' },
-  { value: 5, label: 'Fri' },
-  { value: 6, label: 'Sat' },
-  { value: 0, label: 'Sun' },
+  { value: 1, label: 'Mon' }, { value: 2, label: 'Tue' }, { value: 3, label: 'Wed' }, { value: 4, label: 'Thu' },
+  { value: 5, label: 'Fri' }, { value: 6, label: 'Sat' }, { value: 0, label: 'Sun' },
 ];
 
 // One shared section wrapper so every group reads with a sans title (plan rules 3, 4).
@@ -111,9 +83,10 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export function HabitForm({
   habit,
   categories,
+  today,
   onSuccess,
   onCancel,
-  dangerZone,
+  archiveAction,
 }: HabitFormProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -123,61 +96,40 @@ export function HabitForm({
   const [name, setName] = useState(habit?.name ?? '');
   const [description, setDescription] = useState(habit?.description ?? '');
   const [type, setType] = useState<HabitType>(habit?.type ?? 'yes_no');
-  const [targetValue, setTargetValue] = useState(habit?.target_value ?? 1);
-  const [targetDraft, setTargetDraft] = useState(String(habit?.target_value ?? 1));
+  // Separate per type, so switching types never turns a count into seconds. A stored habit without a target starts blank.
+  const [countDraft, setCountDraft] = useState(habit?.type === 'count' ? String(habit.target_value ?? '') : '1');
+  const [timedSeconds, setTimedSeconds] = useState(habit?.type === 'timed' ? habit.target_value ?? 0 : 60);
   const [targetUnit, setTargetUnit] = useState(habit?.target_unit ?? '');
   const [incrementStep, setIncrementStep] = useState(habit?.increment_step ?? 1);
   const [allowOverTarget, setAllowOverTarget] = useState(habit?.allow_over_target ?? false);
   const [carryOver, setCarryOver] = useState(habit?.carry_over ?? false);
-  const [targetTime, setTargetTime] = useState(
-    habit?.target_time?.slice(0, 5) ?? ''
-  );
+  const [targetTime, setTargetTime] = useState(habit?.target_time?.slice(0, 5) ?? '');
   const [trackerPositiveLabel, setTrackerPositiveLabel] = useState(habit?.tracker_positive_label ?? 'Yes');
   const [trackerNegativeLabel, setTrackerNegativeLabel] = useState(habit?.tracker_negative_label ?? 'No');
   const [trackerMode, setTrackerMode] = useState<TrackerMode>(habit?.tracker_mode ?? 'choice');
   const [trackerUnit, setTrackerUnit] = useState(habit?.type === 'tracker' ? habit.target_unit ?? '' : '');
-  const [scheduleType, setScheduleType] = useState<ScheduleType>(
-    habit?.schedule_type ?? 'daily'
-  );
-  const [selectedDays, setSelectedDays] = useState<number[]>(
-    (habit?.schedule_config as { days?: number[] })?.days ?? [1, 2, 3, 4, 5]
-  );
-  const [timesPerWeek, setTimesPerWeek] = useState(
-    (habit?.schedule_config as { times?: number })?.times ?? 3
-  );
-  const [everyXDays, setEveryXDays] = useState(
-    (habit?.schedule_config as { interval?: number })?.interval ?? 2
-  );
-  const [everyXDaysStartDate] = useState(
-    (habit?.schedule_config as { start_date?: string })?.start_date ??
-      new Date().toISOString().split('T')[0]
-  );
+  const scheduleConfig = habit?.schedule_config as { days?: number[]; times?: number; interval?: number; start_date?: string } | undefined;
+  const [scheduleType, setScheduleType] = useState<ScheduleType>(habit?.schedule_type ?? 'daily');
+  const [selectedDays, setSelectedDays] = useState<number[]>(scheduleConfig?.days ?? [1, 2, 3, 4, 5]);
+  const [timesPerWeek, setTimesPerWeek] = useState(scheduleConfig?.times ?? 3);
+  const [everyXDays, setEveryXDays] = useState(scheduleConfig?.interval ?? 2);
+  const [everyXDaysStartDate] = useState(scheduleConfig?.start_date ?? today);
   const [categoryId, setCategoryId] = useState(habit?.category_id ?? '');
-  const [isPrivate, setIsPrivate] = useState(habit?.is_private ?? false);
+  const [initialPrivate] = useState(habit?.is_private ?? false);
+  const [isPrivate, setIsPrivate] = useState(initialPrivate);
   const [availableCategories, setAvailableCategories] = useState(categories);
   const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [isCreatingCategory, setIsCreatingCategory] = useState(false);
   const [categoryName, setCategoryName] = useState('');
-  const [categoryColor, setCategoryColor] = useState(
-    DEFAULT_CATEGORY_COLORS[0]
-  );
+  const [categoryColor, setCategoryColor] = useState(DEFAULT_CATEGORY_COLORS[0]);
   const [categoryError, setCategoryError] = useState<string | null>(null);
 
   const getScheduleConfig = (): ScheduleConfig => {
     switch (scheduleType) {
-      case 'daily':
-        return {};
-      case 'specific_days':
-        return { days: selectedDays };
-      case 'times_per_week':
-        return { times: timesPerWeek };
-      case 'every_x_days':
-        return {
-          interval: everyXDays,
-          start_date: everyXDaysStartDate,
-        };
-      default:
-        return {};
+      case 'specific_days': return { days: selectedDays };
+      case 'times_per_week': return { times: timesPerWeek };
+      case 'every_x_days': return { interval: everyXDays, start_date: everyXDaysStartDate };
+      default: return {};
     }
   };
 
@@ -201,6 +153,16 @@ export function HabitForm({
       return;
     }
 
+    const targetValue = type === 'count' ? parseDecimalInput(countDraft) : type === 'timed' ? timedSeconds : null;
+    if ((type === 'count' || type === 'timed') && !(targetValue !== null && targetValue > 0)) {
+      setError('Enter a target greater than 0.');
+      return;
+    }
+    if (scheduleType === 'specific_days' && selectedDays.length === 0) {
+      setError('Choose at least one day.');
+      return;
+    }
+
     isSubmitting.current = true;
 
     startTransition(async () => {
@@ -209,8 +171,7 @@ export function HabitForm({
           name: name.trim(),
           description: description.trim() || null,
           type,
-          target_value:
-            type === 'count' || type === 'timed' ? targetValue : null,
+          target_value: targetValue,
           target_unit: type === 'count' ? targetUnit || null : type === 'tracker' && trackerMode === 'number' ? trackerUnit.trim() || null : null,
           increment_step: type === 'count' ? incrementStep : null,
           allow_over_target: type === 'count' || scheduleType === 'times_per_week' ? allowOverTarget : false,
@@ -221,27 +182,18 @@ export function HabitForm({
           tracker_mode: type === 'tracker' ? trackerMode : 'choice',
           schedule_type: scheduleType,
           schedule_config: getScheduleConfig(),
-          category_id: categoryId || undefined,
-          is_private: isPrivate,
+          category_id: categoryId || null,
+          // Only when changed, so a stale edit form cannot make a private habit public.
+          is_private: habit && isPrivate === initialPrivate ? undefined : isPrivate,
         };
 
-        let result;
-        if (habit) {
-          result = await updateHabit(habit.id, data);
-        } else {
-          result = await createHabit(data);
-        }
-
+        const result = habit ? await updateHabit(habit.id, data) : await createHabit(data);
         if (result.error) {
           setError(result.error.message);
           return;
         }
-
-        if (onSuccess) {
-          onSuccess();
-        } else {
-          router.replace(habit ? `/habits/${habit.id}` : '/habits');
-        }
+        if (onSuccess) onSuccess();
+        else router.replace(habit ? `/habits/${habit.id}` : '/habits');
       } catch {
         setError('Something went wrong. Please try again.');
       } finally {
@@ -254,15 +206,6 @@ export function HabitForm({
     setSelectedDays((prev) =>
       prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort()
     );
-  };
-
-  const handleTypeChange = (nextType: HabitType) => {
-    setType(nextType);
-
-    if (nextType === 'timed' && targetValue < 60) {
-      setTargetValue(60);
-      setTargetDraft('60');
-    }
   };
 
   const handleCreateCategory = async () => {
@@ -442,7 +385,7 @@ export function HabitForm({
                   name="type"
                   value={t.value}
                   checked={type === t.value}
-                  onChange={() => handleTypeChange(t.value)}
+                  onChange={() => setType(t.value)}
                   className="mt-1"
                 />
                 <div className="min-w-0">
@@ -499,9 +442,9 @@ export function HabitForm({
                   id="habit-count-target"
                   type="text"
                   inputMode="decimal"
-                  value={targetDraft}
-                  onChange={(e) => { setTargetDraft(e.target.value); const parsed = parseDecimalInput(e.target.value); if (parsed !== null) setTargetValue(parsed); }}
-                  onBlur={() => setTargetDraft(String(targetValue))}
+                  value={countDraft}
+                  onChange={(e) => setCountDraft(e.target.value)}
+                  onBlur={() => { const parsed = parseDecimalInput(countDraft); if (parsed !== null) setCountDraft(String(parsed)); }}
                   className={fieldClass}
                 />
               </div>
@@ -534,8 +477,8 @@ export function HabitForm({
                 id="habit-timed-target"
                 type="number"
                 min="1"
-                value={Math.max(1, Math.floor(targetValue / 60))}
-                onChange={(e) => setTargetValue((parseInt(e.target.value) || 1) * 60)}
+                value={timedSeconds > 0 ? Math.max(1, Math.floor(timedSeconds / 60)) : ''}
+                onChange={(e) => setTimedSeconds((parseInt(e.target.value) || 1) * 60)}
                 className={fieldClass}
               />
             </div>
@@ -622,12 +565,7 @@ export function HabitForm({
         )}
       </Section>
 
-      {dangerZone && (
-        <section className="space-y-3 rounded-2xl border border-[color:color-mix(in_srgb,var(--danger)_30%,transparent)] p-4">
-          <h2 className="text-base font-semibold text-[var(--danger)]">Danger zone</h2>
-          {dangerZone}
-        </section>
-      )}
+      {archiveAction && <Section title="Archive">{archiveAction}</Section>}
 
       {/* Sticky footer on phone so Create/Save is always reachable; inline on desktop (plan rule 6).
           It sticks just above the fixed BottomNav (h-16 plus the home-indicator inset), not behind it. */}

@@ -6,7 +6,7 @@ import type { CalendarIntegrationProvider, PlannerColorToken } from '@/types/pla
 const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly';
 const MAX_PROVIDER_PAGES = 10;
 
-export interface ProviderCalendar {
+interface ProviderCalendar {
   providerCalendarId: string;
   name: string;
   providerColor: string | null;
@@ -15,7 +15,7 @@ export interface ProviderCalendar {
   isVisible: boolean;
 }
 
-export interface ProviderEvent {
+interface ProviderEvent {
   providerEventId: string;
   title: string;
   isAllDay: boolean;
@@ -50,11 +50,6 @@ interface ProviderConfig {
   tokenUrl: string;
   scopes: string[];
 }
-
-export const providerLabels: Record<CalendarIntegrationProvider, string> = {
-  google: 'Google Calendar',
-  microsoft: 'Microsoft Outlook',
-};
 
 export function isCalendarProvider(value: string): value is CalendarIntegrationProvider {
   return value === 'google' || value === 'microsoft';

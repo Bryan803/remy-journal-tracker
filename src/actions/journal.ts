@@ -1,7 +1,9 @@
 'use server';
 
-import { createClient } from '@/lib/supabase/server';
+import { actionError } from '@/lib/action-error';
+import { getUserClient } from '@/lib/auth/server-client';
 import { revalidateViews } from '@/lib/revalidate-views';
+import { journalEntryImagePaths, removeJournalImageFiles } from '@/lib/storage/journal-files';
 import type { AttachmentType, Database, JournalListItem } from '@/types/database';
 
 type JournalEntryInsert =
@@ -24,7 +26,7 @@ interface JournalEntriesResult {
 
 export type JournalSort = 'newest' | 'oldest' | 'recently_edited';
 
-export interface JournalEntriesQuery {
+interface JournalEntriesQuery {
   search?: string;
   sort?: JournalSort;
 }
@@ -42,16 +44,8 @@ export async function getJournalEntry(
   userId: string,
   date: string
 ): Promise<JournalEntryResult> {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user || user.id !== userId) {
-    return { data: null, error: new Error('Unauthorized') };
-  }
+  const { supabase, user } = await getUserClient();
+  if (!user || user.id !== userId) return { data: null, error: new Error('Unauthorized') };
 
   const { data, error } = await supabase
     .from('journal_entries')
@@ -63,28 +57,21 @@ export async function getJournalEntry(
   return { data, error };
 }
 
+/** Leave `isPrivate` out for a public entry the user did not change, so an older copy cannot make a private entry public. */
 export async function upsertJournalEntry(
   userId: string,
   date: string,
   content: string | null,
-  isPrivate: boolean = false
+  isPrivate?: boolean
 ): Promise<JournalEntryResult> {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user || user.id !== userId) {
-    return { data: null, error: new Error('Unauthorized') };
-  }
+  const { supabase, user } = await getUserClient();
+  if (!user || user.id !== userId) return { data: null, error: new Error('Unauthorized') };
 
   const entryData: JournalEntryInsert = {
     user_id: userId,
     entry_date: date,
     content_markdown: content,
-    is_private: isPrivate,
+    ...(isPrivate === undefined ? {} : { is_private: isPrivate }),
   };
 
   const { data, error } = await (supabase as any)
@@ -106,16 +93,8 @@ export async function getJournalEntries(
   offset: number = 0,
   query: JournalEntriesQuery = {}
 ): Promise<JournalEntriesResult> {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user || user.id !== userId) {
-    return { data: null, error: new Error('Unauthorized') };
-  }
+  const { supabase, user } = await getUserClient();
+  if (!user || user.id !== userId) return { data: null, error: new Error('Unauthorized') };
 
   let request = (supabase as any)
     .from('journal_entries')
@@ -137,24 +116,20 @@ export async function getJournalEntries(
 }
 
 export async function deleteJournalEntry(id: string): Promise<DeleteResult> {
-  const supabase = await createClient();
+  const { supabase, user } = await getUserClient();
+  if (!user) return { error: new Error('Unauthorized') };
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    return { error: new Error('Unauthorized') };
-  }
-
+  const imagePaths = await journalEntryImagePaths(supabase, id);
   const { error } = await supabase
     .from('journal_entries')
     .delete()
     .eq('id', id)
     .eq('user_id', user.id);
 
-  if (!error) revalidateViews('journal');
+  if (!error) {
+    await removeJournalImageFiles(supabase, imagePaths);
+    revalidateViews('journal');
+  }
   return { error };
 }
 
@@ -165,20 +140,12 @@ export async function addAttachment(
   caption?: string,
   metadata?: { original_filename: string; mime_type: string; file_size_bytes: number; entry_date: string }
 ): Promise<AttachmentResult> {
-  const supabase = await createClient();
+  const { supabase, user } = await getUserClient();
+  if (!user) return { data: null, error: new Error('Unauthorized') };
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    return { data: null, error: new Error('Unauthorized') };
-  }
-
-  if (metadata && (typeof metadata.original_filename !== 'string' || metadata.original_filename.length > 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(metadata.mime_type) || !Number.isInteger(metadata.file_size_bytes) || metadata.file_size_bytes < 0 || metadata.file_size_bytes > 5 * 1024 * 1024 || !url.startsWith(`${user.id}/`))) return { data: null, error: new Error('Invalid attachment metadata') };
+  if (metadata && (typeof metadata.original_filename !== 'string' || metadata.original_filename.length > 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(metadata.mime_type) || !Number.isInteger(metadata.file_size_bytes) || metadata.file_size_bytes < 0 || metadata.file_size_bytes > 5 * 1024 * 1024 || !url.startsWith(`${user.id}/`))) return { data: null, error: actionError('Invalid attachment metadata') };
   const parent = await (supabase as any).from('journal_entries').select('entry_date').eq('id', entryId).eq('user_id', user.id).single();
-  if (parent.error || !parent.data) return { data: null, error: parent.error ?? new Error('Entry not found') };
+  if (parent.error || !parent.data) return { data: null, error: parent.error ?? actionError('Entry not found') };
 
   const { data: existingAttachments } = await (supabase as any)
     .from('journal_attachments')
@@ -215,16 +182,8 @@ export async function addAttachment(
 export async function removeAttachment(
   attachmentId: string
 ): Promise<DeleteResult> {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    return { error: new Error('Unauthorized') };
-  }
+  const { supabase, user } = await getUserClient();
+  if (!user) return { error: new Error('Unauthorized') };
 
   const { error } = await supabase
     .from('journal_attachments')
@@ -239,16 +198,8 @@ export async function reorderAttachments(
   entryId: string,
   attachmentIds: string[]
 ): Promise<DeleteResult> {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    return { error: new Error('Unauthorized') };
-  }
+  const { supabase, user } = await getUserClient();
+  if (!user) return { error: new Error('Unauthorized') };
 
   const updatePromises = attachmentIds.map((id, index) =>
     (supabase as any)
@@ -264,7 +215,7 @@ export async function reorderAttachments(
     return { error: null };
   } catch (error) {
     return {
-      error: error instanceof Error ? error : new Error('Reorder failed'),
+      error: actionError(error instanceof Error ? error : 'Reorder failed'),
     };
   }
 }

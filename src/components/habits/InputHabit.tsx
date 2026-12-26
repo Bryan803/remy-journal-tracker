@@ -43,9 +43,11 @@ export function InputHabit({
   const [imagePath, setImagePath] = useCompletionDraft(completion?.input_image_url ?? '', saveError);
   const [imageUrl, setImageUrl] = useState('');
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadFailed, setUploadFailed] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isCompleted = isHabitCompletionComplete(habit, completion);
+  const isUnsaved = isUploading || inputText !== (completion?.input_text ?? '') || imagePath !== (completion?.input_image_url ?? '');
   if (closeAfterSave && !isPending) {
     setCloseAfterSave(false);
     if (!saveError) setIsExpanded(false);
@@ -60,10 +62,13 @@ export function InputHabit({
     return () => { current = false; };
   }, [imagePath]);
 
+  // An empty draft is only worth saving when it clears a saved entry.
+  const nothingToSave = !inputText && !imagePath && !completion?.input_text && !completion?.input_image_url;
+
   const handleSave = () => {
-    if (!inputText && !imagePath) return;
+    if (nothingToSave) return;
     setCloseAfterSave(true);
-    save({ completed: true, inputText: inputText || undefined, inputImageUrl: imagePath || undefined });
+    save({ completed: Boolean(inputText || imagePath), inputText: inputText || undefined, inputImageUrl: imagePath || undefined });
   };
 
   const handleSaveNote = async (note: string) => {
@@ -77,6 +82,9 @@ export function InputHabit({
     const file = e.target.files?.[0];
     if (!file) return;
 
+    // Lets the same file be picked again after a failure.
+    e.target.value = '';
+    setUploadFailed(false);
     setIsUploading(true);
     try {
       const result = await uploadJournalImage(file, userId);
@@ -84,9 +92,11 @@ export function InputHabit({
         setImagePath(result.data.path);
         setImageUrl(result.data.signedUrl);
       } else if (result.error) {
+        setUploadFailed(true);
         console.error('Failed to upload image:', result.error);
       }
     } catch (error) {
+      setUploadFailed(true);
       console.error('Failed to upload image:', error);
     } finally {
       setIsUploading(false);
@@ -96,14 +106,12 @@ export function InputHabit({
   const handleRemoveImage = () => {
     setImagePath('');
     setImageUrl('');
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
   };
 
   return (
     <div
       data-testid={`habit-input-${habit.id}`}
+      data-unsaved={isUnsaved || undefined}
       className={`habit-row ${
         flat
           ? `rounded-2xl border p-3 ${isCompleted ? 'border-[var(--done-border)] bg-[var(--done-soft)]' : 'border-[var(--border)]'}`
@@ -223,13 +231,15 @@ export function InputHabit({
             <div className="flex-1" />
             <Button
               onClick={handleSave}
-              disabled={isPending || (!inputText && !imageUrl)}
+              disabled={isPending || isUploading || nothingToSave}
               isLoading={isPending}
               size="sm"
             >
               Save
             </Button>
           </div>
+
+          {uploadFailed && <p role="alert" className="text-sm text-[var(--danger)]">Could not upload the image. Try again.</p>}
 
           {completion?.input_text && completion.input_text !== inputText && (
             <div className="border-t border-[var(--border)] pt-2">

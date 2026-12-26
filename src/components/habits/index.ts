@@ -8,4 +8,4 @@ export { TodayHabitList } from './TodayHabitList';
 export { HabitList } from './HabitList';
 export { HabitForm } from './HabitForm';
 export { HabitTodayProgress } from './HabitTodayProgress';
-export { DeleteHabitButton } from './DeleteHabitButton';
+export { ArchiveHabitButton } from './ArchiveHabitButton';

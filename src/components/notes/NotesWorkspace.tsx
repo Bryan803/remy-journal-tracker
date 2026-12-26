@@ -10,7 +10,7 @@ import { PlusIcon } from './icons';
 import { NoteSheet, type SheetDraft } from './NoteSheet';
 import { NotesList } from './NotesList';
 import { NoteView, type NoteViewHandle } from './NoteView';
-import type { NoteContent } from './useNoteAutosave';
+import { withLeftText, type NoteContent } from './useNoteAutosave';
 
 const NOTE_PARAM = 'note';
 
@@ -66,7 +66,7 @@ export function NotesWorkspace({
   initialNoteId?: string | null;
 }) {
   const { addToast } = useToast();
-  const [notes, setNotes] = useState(initialNotes);
+  const [notes, setNotes] = useState(() => withLeftText(initialNotes));
   const [selectedId, setSelectedId] = useState<string | null>(initialNoteId);
   // True while the open note is the desktop default (not chosen by the user, not from `?note=`).
   const [autoDefault, setAutoDefault] = useState(false);
@@ -190,7 +190,7 @@ export function NotesWorkspace({
   const togglePin = async (note: Note) => {
     const pinned = !note.is_pinned;
     patch(note.id, { is_pinned: pinned });
-    const result = await setNotePinned(note.id, pinned);
+    const result = await setNotePinned(note.id, pinned).catch((error: Error) => ({ error }));
     if (result.error) {
       patch(note.id, { is_pinned: !pinned });
       addToast("Couldn't update the pin. Please try again.", 'error');
@@ -199,7 +199,7 @@ export function NotesWorkspace({
 
   const toggleDone = async (note: Note, done: boolean) => {
     setBusyId(note.id);
-    const result = await setNoteStatus(note.id, done ? 'completed' : 'active');
+    const result = await setNoteStatus(note.id, done ? 'completed' : 'active').catch((error: Error) => ({ error }));
     setBusyId(null);
     if (result.error) {
       addToast("Couldn't update that reminder. Please try again.", 'error');
@@ -215,8 +215,8 @@ export function NotesWorkspace({
   };
 
   const makePrivate = async (note: Note, content: NoteContent) => {
-    const result = await saveNote({ title: content.title, body: content.body, type: note.type, reminder_at: note.reminder_at, is_private: true }, note.id);
-    if (result.error || !result.data) {
+    const result = await saveNote({ title: content.title, body: content.body, type: note.type, reminder_at: note.reminder_at, is_private: true }, note.id).catch(() => null);
+    if (!result || result.error || !result.data) {
       addToast("Couldn't move this note to Private. Please try again.", 'error');
       return false;
     }
@@ -227,7 +227,7 @@ export function NotesWorkspace({
   };
 
   const removeNote = async (note: Note) => {
-    const result = await deleteNote(note.id);
+    const result = await deleteNote(note.id).catch((error: Error) => ({ error }));
     if (result.error) {
       addToast("Couldn't delete this note. Please try again.", 'error');
       return false;

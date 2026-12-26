@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadPlannerEventsForWeek } from '@/lib/planner/event-reads';
+import { loadPlannerEventsForWeek, withMissingParents } from '@/lib/planner/event-reads';
 import { buildPlannerOccurrences } from '@/lib/planner/occurrences';
 import type { PlannerCalendar, PlannerEvent } from '@/types/planner';
 
@@ -73,5 +73,34 @@ describe('planner week events that start before Monday', () => {
     expect(weekOccurrences(oneOff({ all_day_duration_days: 1 }))).toEqual([]);
     expect(weekOccurrences(oneOff({ is_all_day: false, start_time: '20:00', duration_minutes: 60 }))).toEqual([]);
     expect(weekOccurrences(oneOff({ start_date: '2026-08-20', recurrence_until: '2026-08-20', all_day_duration_days: 4 }))).toEqual([]);
+  });
+});
+
+describe('withMissingParents', () => {
+  const row = (id: string) => ({ id }) as PlannerEvent;
+  /** Records each id list and answers with those rows, or with an error. */
+  function parentClient(error: { message: string } | null = null) {
+    const requests: { table: string; owner: string; ids: string[] }[] = [];
+    const client = { from: (table: string) => ({ select: () => ({ eq: (_column: string, owner: string) => ({ in: async (_id: string, ids: string[]) => {
+      requests.push({ table, owner, ids });
+      return error ? { data: null, error } : { data: ids.map(row), error: null };
+    } }) }) }) };
+    return { client: client as never, requests };
+  }
+
+  it('adds each missing parent once, for the owner, in short id lists', async () => {
+    const { client, requests } = parentClient();
+    const ids = Array.from({ length: 150 }, (_, index) => `p${index}`);
+    const result = await withMissingParents(client, 'planner_events', 'user', [row('loaded')], ['loaded', ...ids, 'p0']);
+    expect(result.data?.map((item) => item.id)).toEqual(['loaded', ...ids]);
+    expect(requests.map((request) => [request.table, request.owner, request.ids.length])).toEqual([['planner_events', 'user', 100], ['planner_events', 'user', 50]]);
+  });
+
+  it('reads nothing when every parent is loaded and passes an error on', async () => {
+    const idle = parentClient();
+    expect((await withMissingParents(idle.client, 'planner_events', 'user', [row('loaded')], ['loaded'])).data).toEqual([row('loaded')]);
+    expect(idle.requests).toEqual([]);
+    const failing = parentClient({ message: 'offline' });
+    expect(await withMissingParents(failing.client, 'planner_events', 'user', [], ['p1'])).toEqual({ data: null, error: { message: 'offline' } });
   });
 });

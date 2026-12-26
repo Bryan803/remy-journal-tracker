@@ -56,3 +56,34 @@ it('reports malformed YAML before enabling import', async () => {
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Line 1, app'));
   expect(screen.queryByRole('button', { name: 'Import selected sections' })).not.toBeInTheDocument();
 });
+
+const seeded = '00000000-0000-4000-8000-000000000009';
+const category = { id, name: 'Health', color: '#fff' };
+const categoryFile = stringifyBackup({ ...backup, sections: { categories: { categories: [category] } } });
+const oddHabit = `  habits:\n    habits:\n      - id: ${seeded}\n        name: Odd\n        type: yes_no\n        schedule_type: specific_days\n        schedule_config:\n          days: 42\n`;
+it.each(['Merge', 'Replace'])('%s writes onto an existing row with the same name and another id', async (mode) => {
+  const current = stringifyBackup({ ...backup, sections: { categories: { categories: [{ ...category, id: seeded }] } } });
+  actions.buildBackup.mockResolvedValue({ data: current + oddHabit, error: null });
+  render(<FullBackup privateUnlocked={false} />); await upload(categoryFile); await screen.findByText('categories · 1 rows');
+  if (mode === 'Replace') {
+    fireEvent.click(screen.getByRole('combobox', { name: 'categories import mode' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Replace' }));
+    fireEvent.change(screen.getByLabelText('Confirm Replace categories'), { target: { value: 'categories' } });
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Import selected sections' }));
+  await screen.findByText('Import complete. Reload other pages to see your restored data.');
+  expect(actions.importBackupChunk).toHaveBeenCalledWith(expect.objectContaining({ rows: [{ ...category, id: seeded }] }));
+  expect(actions.removeReplacedBackupRows).not.toHaveBeenCalled();
+  expect(URL.createObjectURL).toHaveBeenCalledTimes(mode === 'Replace' ? 1 : 0);
+});
+it('writes nothing when a Replace needs two names that have swapped rows since', async () => {
+  const named = (first: string, second: string) => stringifyBackup({ ...backup, sections: { categories: { categories: [{ ...category, name: first }, { ...category, id: seeded, name: second }] } } });
+  actions.buildBackup.mockResolvedValue({ data: named('Life', 'Work'), error: null });
+  render(<FullBackup privateUnlocked={false} />); await upload(named('Work', 'Life')); await screen.findByText('categories · 2 rows');
+  fireEvent.click(screen.getByRole('combobox', { name: 'categories import mode' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Replace' }));
+  fireEvent.change(screen.getByLabelText('Confirm Replace categories'), { target: { value: 'categories' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Import selected sections' }));
+  await screen.findByText(/“Work” now belongs to another row.*nothing was imported/);
+  expect(actions.importBackupChunk).not.toHaveBeenCalled();
+});

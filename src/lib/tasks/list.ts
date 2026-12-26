@@ -4,7 +4,7 @@ import type { DayTask, Task, TaskItem } from '@/types/database';
 
 /** `dayTask` is the linked day task with its latest state (on or before today) already applied. */
 export interface ListTask extends Task { items: TaskItem[]; dayTask: DayTask | null }
-export type ListTaskKind = 'plain' | 'scheduled_yes_no' | 'scheduled_typed';
+type ListTaskKind = 'plain' | 'scheduled_yes_no' | 'scheduled_typed';
 
 export interface ListTaskStatus {
   kind: ListTaskKind;
@@ -78,6 +78,15 @@ export function splitListTasks(tasks: ListTask[], todayKey: string, timeZone: st
   open.sort((a, b) => a.rank - b.rank);
   done.sort((a, b) => b.completedOn.localeCompare(a.completedOn) || b.at.localeCompare(a.at));
   return { open, done: done.slice(0, DONE_LIMIT).map((entry) => entry.task) };
+}
+
+/** How many open tasks Home's card shows. */
+export const HOME_TASKS_SHOWN = 5;
+
+/** The tasks Home's card can show: open, and not already in Home's day lists (`shownDayTaskIds`). */
+export function homeCardTasks(tasks: ListTask[], shownDayTaskIds: Iterable<string>, todayKey: string, timeZone: string): ListTask[] {
+  const onDayList = new Set(shownDayTaskIds);
+  return splitListTasks(tasks, todayKey, timeZone).open.filter((task) => !(task.dayTask && onDayList.has(task.dayTask.id)));
 }
 
 const cleanQuickAddLine = (line: string) => line.trim().replace(/^(?:[-*]\s+\[[ xX]?\]\s+|[-*]\s+|\d+[.)]\s+)/, '').trim();

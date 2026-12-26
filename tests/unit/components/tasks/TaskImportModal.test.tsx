@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { TaskImportModal } from '@/components/tasks/TaskImportModal';
 
@@ -19,6 +19,16 @@ describe('TaskImportModal', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Spreadsheet (CSV)' }));
     expect(tasks.getAttribute('placeholder')).not.toMatch(/effort/i);
     expect(tasks.getAttribute('placeholder')).toMatch(/^name\n/);
+  });
+
+  it('reads the app\'s own text export line by line, commas included', async () => {
+    const onImport = show();
+    const text = 'Buy milk, eggs\nCall Bob, Ann';
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File([text], 'remy-tasks (1).txt')] } });
+    await waitFor(() => expect(screen.getByLabelText('Tasks')).toHaveValue(text));
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Import 2' }));
+    expect(onImport).toHaveBeenCalledWith([expect.objectContaining({ name: 'Buy milk, eggs' }), expect.objectContaining({ name: 'Call Bob, Ann' })]);
   });
 
   it('still reads an old plain-text line with "| 3" as just the name', () => {

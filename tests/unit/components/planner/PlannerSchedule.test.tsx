@@ -136,6 +136,52 @@ describe('PlannerSchedule', () => {
     expect(standup).not.toHaveAccessibleName(/, done/);
   });
 
+  it.each([['title', 'Outlook review'], ['time', /^08:00/]])('opens a read-only card when its %s is clicked', (_part, text) => {
+    const external: PlannerOccurrence = { ...occurrence, kind: 'external', title: 'Outlook review', isReadOnly: true, hasConflict: false };
+    const onOpen = vi.fn();
+    render(<PlannerSchedule dates={dates} selectedDate={dates[1]} todayKey={dates[1]} orientation="vertical" occurrences={[external]} onSelectDate={vi.fn()} onCreate={vi.fn()} onOpen={onOpen} onReschedule={vi.fn()} />);
+    fireEvent.click(within(screen.getByRole('button', { name: /^Outlook review,/ })).getByText(text));
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(external);
+  });
+
+  describe.each(['pointerCancel', 'lostPointerCapture'] as const)('a gesture ended by %s', (end) => {
+    it('puts a dragged card back, saves nothing and allows a new drag', () => {
+      usePointerEvents();
+      const onReschedule = vi.fn();
+      const onOpen = vi.fn();
+      render(<PlannerSchedule dates={dates} selectedDate={dates[1]} todayKey={dates[1]} orientation="vertical" hourHeight={60} occurrences={[habitBlock]} onSelectDate={vi.fn()} onCreate={vi.fn()} onOpen={onOpen} onReschedule={onReschedule} />);
+      const card = screen.getByRole('button', { name: /^Read,/ });
+      card.setPointerCapture = vi.fn();
+      const top = card.style.top;
+      fireEvent.pointerDown(card, { pointerId: 1, clientY: 100 });
+      fireEvent.pointerMove(card, { pointerId: 1, clientY: 160 });
+      expect(card).toHaveClass('is-dragging');
+      fireEvent[end](card, { pointerId: 1 });
+      expect(card).not.toHaveClass('is-dragging');
+      expect(card.style.top).toBe(top);
+      fireEvent.pointerMove(card, { pointerId: 1, clientY: 200 });
+      fireEvent.pointerUp(card, { pointerId: 1, clientY: 200 });
+      expect(onReschedule).not.toHaveBeenCalled();
+      expect(onOpen).not.toHaveBeenCalled();
+      fireEvent.pointerDown(card, { pointerId: 2, clientY: 100 });
+      fireEvent.pointerMove(card, { pointerId: 2, clientY: 160 });
+      fireEvent.pointerUp(card, { pointerId: 2, clientY: 160 });
+      expect(onReschedule).toHaveBeenCalledExactlyOnceWith(habitBlock, '11:00');
+    });
+
+    it('creates nothing from an empty slot', () => {
+      usePointerEvents();
+      const onCreate = vi.fn();
+      render(<PlannerSchedule dates={[dates[1]]} selectedDate={dates[1]} todayKey={dates[1]} orientation="vertical" occurrences={[]} onSelectDate={vi.fn()} onCreate={onCreate} onOpen={vi.fn()} />);
+      const grid = screen.getByRole('gridcell', { name: /^Timeline for/ });
+      grid.setPointerCapture = vi.fn();
+      fireEvent.pointerDown(grid, { pointerId: 1, clientY: 100 });
+      fireEvent[end](grid, { pointerId: 1 });
+      fireEvent.pointerUp(grid, { pointerId: 1, clientY: 200 });
+      expect(onCreate).not.toHaveBeenCalled();
+    });
+  });
+
   describe('lane layout', () => {
     const at = (key: string, title: string, startTime: string, durationMinutes: number, dateKey = dates[1], endDateKey = dateKey): PlannerOccurrence => ({ ...occurrence, id: key, occurrenceKey: key, sourceId: key, title, startTime, durationMinutes, dateKey, endDateKey, hasConflict: false });
     const blockFor = (name: RegExp) => screen.getByRole('button', { name }) as HTMLElement;

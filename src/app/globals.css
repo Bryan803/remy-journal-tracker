@@ -338,19 +338,6 @@ h3 {
   animation: slide-in 0.3s ease-out;
 }
 
-@keyframes fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-.animate-fade-in {
-  animation: fade-in 0.2s ease-out;
-}
-
 /* Heavy, cinematic fade-up used for primary page content on mount. Honors the
  * reduced-motion block below. */
 @keyframes rise-in {
@@ -366,18 +353,6 @@ h3 {
 
 .animate-rise-in {
   animation: rise-in 0.6s cubic-bezier(0.32, 0.72, 0, 1) backwards;
-}
-
-/* Microscopic uppercase label that precedes major headings. */
-.eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--accent);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -413,9 +388,7 @@ h3 {
   background: var(--foreground);
 }
 
-.cozy-form input:not([type='checkbox']):not([type='radio']),
-select,
-.cozy-form textarea {
+select {
   border-color: var(--border) !important;
   background-color: var(--background) !important;
   color: var(--foreground) !important;
@@ -466,12 +439,6 @@ select,
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 25%, transparent);
 }
 
-.cozy-form input::placeholder,
-.cozy-form textarea::placeholder {
-  color: var(--muted-foreground) !important;
-  opacity: 1;
-}
-
 select {
   appearance: none;
   background-image: linear-gradient(45deg, transparent 50%, var(--muted-foreground) 50%), linear-gradient(135deg, var(--muted-foreground) 50%, transparent 50%);
@@ -486,75 +453,6 @@ select option {
   color: var(--foreground);
 }
 
-.cozy-form button:not([role='radio']) {
-  box-shadow: 0 3px 10px rgb(48 61 52 / 8%);
-  transition: transform 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
-}
-
-@media (hover: hover) {
-  .cozy-form button:not([role='radio']):hover:not(:disabled) {
-    transform: translateY(-1px);
-    box-shadow: 0 6px 14px rgb(48 61 52 / 12%);
-  }
-}
-
-.cozy-form input[type='checkbox'],
-.cozy-form input[type='radio'] {
-  accent-color: var(--primary);
-}
-
-.cozy-form .border-green-500 {
-  border-color: var(--ring) !important;
-}
-
-.cozy-form .bg-green-50,
-.cozy-form .bg-green-500 {
-  background-color: var(--primary-soft) !important;
-}
-
-.cozy-form .bg-green-500 {
-  background-color: var(--primary) !important;
-  color: var(--primary-foreground) !important;
-}
-
-.cozy-form .text-green-700,
-.cozy-form .text-green-600 {
-  color: var(--primary) !important;
-}
-
-.cozy-form input:focus,
-.cozy-form select:focus,
-.cozy-form textarea:focus {
-  border-color: var(--ring) !important;
-  outline: none;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 25%, transparent) !important;
-}
-
-.dark .cozy-form [class*='dark:bg-green-900'],
-.peach-blossom .cozy-form [class*='dark:bg-green-900'] {
-  background-color: var(--primary-soft) !important;
-}
-
-.dark .cozy-form [class*='dark:text-green'],
-.peach-blossom .cozy-form [class*='dark:text-green'] {
-  color: var(--accent) !important;
-}
-
-.cozy-form .text-gray-900,
-.cozy-form .text-gray-700,
-.cozy-form [class*='dark:text-white'] {
-  color: var(--foreground) !important;
-}
-
-.cozy-form .text-gray-600,
-.cozy-form [class*='dark:text-gray'] {
-  color: var(--muted-foreground) !important;
-}
-
-.cozy-form .bg-gray-100,
-.cozy-form [class*='dark:bg-gray'] {
-  background-color: var(--secondary) !important;
-}
 @keyframes navigation-progress {
   from { transform: translateX(-110%); }
   to { transform: translateX(210%); }

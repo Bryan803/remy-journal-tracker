@@ -43,13 +43,6 @@ export function dateKeyFromDate(date: Date, timeZone: string): string {
   return dateKeyFromTimestamp(date.toISOString(), timeZone);
 }
 
-/** Converts a browser calendar tile to its visible YYYY-MM-DD label; never use this on the server. */
-export function dateKeyFromCalendarTile(date: Date): string {
-  const dateKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-  assertDateKey(dateKey);
-  return dateKey;
-}
-
 export function addCalendarDays(dateKey: string, days: number): string {
   assertDateKey(dateKey);
   const date = new Date(`${dateKey}T00:00:00.000Z`);

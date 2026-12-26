@@ -61,6 +61,7 @@ private storage with short-lived signed URLs.
 - **Habits:** Yes/No, Count, Timed, Clock time, Input, and Tracker (choice or
   signed number). Daily, specific-weekday, weekly-quota, and interval schedules;
   categories, per-entry notes, decimal count inputs, and configurable button steps.
+  Archiving hides a habit and keeps its history until you restore it.
 - **Home and statistics:** selected-date editing, carried day tasks, completion
   calendars, streaks, rolling averages, range/scope filters, and full habit entry logs.
 - **Tasks:** quick-capture list with notes, checklist items, due dates,
@@ -174,7 +175,8 @@ Private is unlocked.
 
 For restore, choose a YAML file, review section counts, and select a mode:
 
-- **Merge:** insert new IDs and skip existing IDs.
+- **Merge:** insert new IDs and skip existing ones, including rows with the same
+  name or date.
 - **Replace:** apply edits and remove omitted rows after successful writes.
   Requires typing the section name and downloads a safety backup first.
 
@@ -200,7 +202,7 @@ not a standalone image archive or a cross-account storage transfer.
 | `npm run verify` | Lint, typecheck, unit tests, build, and production audit |
 
 `npm run verify` currently passes clean: ESLint (0 errors, 0 warnings),
-TypeScript, **87 unit files / 489 tests**, the production build, and the
+TypeScript, **220 unit files / 2,490 tests**, the production build, and the
 production audit with zero vulnerabilities. Some component tests emit React
 `act` warnings. These checks do not establish authenticated browser coverage.
 

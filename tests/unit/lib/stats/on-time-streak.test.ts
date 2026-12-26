@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { calculateHabitStats, calculateStreak, currentOnTimeStreak, isOnTimeDone } from '@/lib/stats/calculations';
 import { habitDaysLate } from '@/lib/habits/lateness';
 import type { Habit, HabitCompletion } from '@/types/database';
@@ -15,6 +15,9 @@ const done = (date: string, overrides: Partial<HabitCompletion> = {}): HabitComp
 });
 const days = (start: string, end: string) => { const out: string[] = []; for (let d = start; d <= end; d = new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)) out.push(d); return out; };
 const WINDOW = '2026-08-01';
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-11-30T12:00:00Z')); });
+afterEach(() => { vi.useRealTimers(); });
 
 describe('isOnTimeDone', () => {
   it('is complete and not late', () => {
@@ -39,7 +42,7 @@ describe('calculateStreak with late entries', () => {
     const rows = days('2026-08-20', '2026-08-25').map((d) => done(d));
     expect(calculateStreak(habit(), rows, '2026-08-26', 'UTC', undefined, '2026-08-26').current).toBe(6);
     expect(calculateStreak(habit(), rows, '2026-08-26', 'UTC', undefined, '2026-11-30').current).toBe(0);
-    // Default today is the real current date, so a 2026-08 range end is in the past.
+    // Default today is the current date (frozen at 2026-11-30), so a 2026-08 range end is in the past.
     expect(calculateStreak(habit(), rows, '2026-08-26', 'UTC').current).toBe(0);
   });
   it('longest only counts this habit\'s entries', () => {

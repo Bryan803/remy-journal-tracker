@@ -1,20 +1,17 @@
 'use server';
 
-import { createClient } from '@/lib/supabase/server';
+import { requireClaimsClient } from '@/lib/auth/server-client';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 import { backupReader } from '@/lib/backup/server';
 import { backupSections, backupTables, stringifyBackup, type Backup, type BackupSection } from '@/lib/backup/schema';
-import { validateBackup, tableColumns, references, withImportDefaults, type BackupRow } from '@/lib/backup/schema';
+import { validateBackup, checkSchedules, tableColumns, references, withImportDefaults, type BackupRow } from '@/lib/backup/schema';
 import { parseTaskHistory } from '@/lib/tasks/history';
 import { revalidatePath } from 'next/cache';
 
 export async function buildBackup(options: { sections: BackupSection[]; includePrivate: boolean }): Promise<{ data: string | null; error: string | null }> {
   try {
     if (!Array.isArray(options.sections) || !options.sections.length || options.sections.some((section) => !backupSections.includes(section))) throw new Error('Choose valid backup sections');
-    const supabase = await createClient();
-    const { data, error } = await supabase.auth.getClaims();
-    const userId = data?.claims.sub;
-    if (error || !userId) throw new Error('Unauthorized');
+    const { supabase, userId } = await requireClaimsClient();
     const reader = backupReader(supabase, userId, options.includePrivate === true && await isPrivacyUnlocked());
     const backup: Backup = { version: 1, exported_at: new Date().toISOString(), app: 're;my', sections: {} };
     for (const section of backupSections.filter((section) => options.sections.includes(section))) {
@@ -30,21 +27,22 @@ export async function importBackupChunk(input: { section: BackupSection; table: 
     if (!['merge', 'replace'].includes(input.mode)) throw new Error('Unknown import mode');
     if (input.mode === 'replace' && input.confirmation !== input.section) throw new Error(`Type ${input.section} to confirm Replace`);
     if (!Array.isArray(input.rows) || input.rows.length > 100 || new TextEncoder().encode(JSON.stringify(input.rows)).length > 400000) throw new Error('Import chunk is too large');
-    validateBackup({ version: 1, app: 're;my', exported_at: new Date().toISOString(), sections: { [input.section]: { [input.table]: input.rows } } });
-    const supabase: any = await createClient();
-    const { data, error } = await supabase.auth.getClaims(); const userId = data?.claims.sub;
-    if (error || !userId) throw new Error('Unauthorized');
+    checkSchedules(validateBackup({ version: 1, app: 're;my', exported_at: new Date().toISOString(), sections: { [input.section]: { [input.table]: input.rows } } }));
+    const { supabase: client, userId } = await requireClaimsClient();
+    const supabase: any = client;
     const unlocked = await isPrivacyUnlocked();
     const reader = backupReader(supabase, userId, unlocked);
-    // Note: bounded chunk + paginated ownership reads; move to a bulk RPC if very large restores become slow.
-    const owned = new Set((await reader.owned(input.table)).map((row) => row.id));
-    const visible = new Set((await reader.visible(input.table)).map((row) => row.id));
-    const parents = await Promise.all(Object.entries(references[input.table] ?? {}).map(async ([field, table]) => [field, new Set((await reader.visible(table)).map((row) => row.id))] as const));
+    // Every read is limited to the ids this chunk touches.
+    const chunkIds = input.rows.map((row) => row.id);
+    const owned = new Set((await reader.owned(input.table, chunkIds)).map((row) => row.id));
+    const visible = new Set((await reader.visible(input.table, chunkIds)).map((row) => row.id));
+    const parents = await Promise.all(Object.entries(references[input.table] ?? {}).map(async ([field, table]) => [field, new Set((await reader.visible(table, input.rows.map((row) => row[field]))).map((row) => row.id))] as const));
     let source = input.rows;
     // Links to rows absent from the file/account are dropped rather than failing the import.
     if (input.table === 'day_tasks') {
-      const tasks = new Set((await reader.owned('tasks')).map((row) => row.id));
-      const taken = new Set((await reader.owned('day_tasks')).filter((row) => !input.rows.some((r) => r.id === row.id)).map((row) => row.source_task_id));
+      const links = input.rows.map((row) => row.source_task_id);
+      const tasks = new Set((await reader.owned('tasks', links)).map((row) => row.id));
+      const taken = new Set((await reader.owned('day_tasks', links, 'source_task_id')).filter((row) => !chunkIds.includes(row.id)).map((row) => row.source_task_id));
       source = input.rows.map((row) => {
         const link = row.source_task_id;
         if (link == null) return row;
@@ -54,7 +52,7 @@ export async function importBackupChunk(input: { section: BackupSection; table: 
     }
     let missingItems = 0;
     if (input.table === 'task_items') {
-      const tasks = new Set((await reader.owned('tasks')).map((row) => row.id));
+      const tasks = new Set((await reader.owned('tasks', input.rows.map((row) => row.task_id))).map((row) => row.id));
       source = input.rows.filter((row) => typeof row.task_id === 'string' && tasks.has(row.task_id));
       missingItems = input.rows.length - source.length;
     }
@@ -75,6 +73,8 @@ export async function importBackupChunk(input: { section: BackupSection; table: 
     const skipped = missingItems + (input.mode === 'merge' ? rows.filter((row) => owned.has(row.id)).length : 0);
     if (input.mode === 'merge') rows = rows.filter((row) => !owned.has(row.id));
     if (!rows.length) return { imported: 0, skipped, error: null };
+    // A trigger clears the old default when one is written, and one statement cannot write a row twice: the default goes last.
+    rows.sort((a, b) => Number(a.is_default === true) - Number(b.is_default === true));
     const result = input.table === 'task_history'
       ? await supabase.rpc(input.mode === 'replace' ? 'replace_task_history' : 'import_task_history', { p_rows: rows })
       : await (input.mode === 'merge' ? supabase.from(input.table).insert(rows) : supabase.from(input.table).upsert(rows, { onConflict: 'id' }));
@@ -91,17 +91,16 @@ export async function removeReplacedBackupRows(input: { section: BackupSection; 
     if (!backupSections.includes(input.section) || !(backupTables[input.section] as readonly string[]).includes(input.table) || input.confirmation !== input.section) throw new Error('Confirm a valid Replace section');
     if (!Array.isArray(input.ids) || input.ids.length > 100 || input.ids.some((id) => typeof id !== 'string' || !/^[\da-f-]{36}$/i.test(id))) throw new Error('Invalid removal IDs');
     if (input.table === 'profiles') return { removed: 0, error: null };
-    const supabase: any = await createClient();
-    const { data, error } = await supabase.auth.getClaims(); const userId = data?.claims.sub;
-    if (error || !userId) throw new Error('Unauthorized');
+    const { supabase: client, userId } = await requireClaimsClient();
+    const supabase: any = client;
     const reader = backupReader(supabase, userId, await isPrivacyUnlocked());
-    const visible = new Set((await reader.visible(input.table)).map((row) => row.id));
+    const visible = new Set((await reader.visible(input.table, input.ids)).map((row) => row.id));
     if (input.ids.some((id) => !visible.has(id))) throw new Error('Cannot remove missing, private or unowned rows');
     if (!input.ids.length) return { removed: 0, error: null };
     // Never silently cascade into an unselected section or a locked private row.
     for (const [child, refs] of Object.entries(references)) {
       const fields = Object.entries(refs).filter(([, parent]) => parent === input.table).map(([field]) => field);
-      if (fields.length && (await reader.owned(child)).some((row) => fields.some((field) => typeof row[field] === 'string' && input.ids.includes(row[field])))) throw new Error(`${input.table}: still referenced by ${child}. Replace/remove dependent rows first.`);
+      for (const field of fields) if ((await reader.owned(child, input.ids, field)).some((row) => typeof row[field] === 'string' && input.ids.includes(row[field]))) throw new Error(`${input.table}: still referenced by ${child}. Replace/remove dependent rows first.`);
     }
     let query = supabase.from(input.table).delete().in('id', input.ids);
     if (tableColumns(input.table).includes('user_id')) query = query.eq('user_id', userId);

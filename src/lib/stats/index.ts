@@ -20,13 +20,13 @@ export {
 export {
   buildStatisticsAnalyticsModel,
   filterHabitsForScope,
+  statisticsWeekEnd,
 } from './analytics';
 
 export {
   calculateDailyProgress,
   calculateDailyProgressFromIndex,
   createDailyProgressIndex,
-  getAssignedDayTasks,
   getCarryoverDayTasksAsOf,
   getDayTaskCompletionDate,
   isDayTaskCompleteAsOf,

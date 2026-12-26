@@ -19,12 +19,22 @@ export function EntryNoteEditor({ label, initialNote, open, onSave, onSaved }: {
   const id = useId();
   const [draft, setDraft] = useState(initialNote ?? '');
   const [saved, setSaved] = useState(initialNote ?? '');
+  const [seen, setSeen] = useState(initialNote ?? '');
   const [error, setError] = useState('');
   const [pending, startTransition] = useTransition();
+  // Follow a newer saved note; typed text stays.
+  const incoming = initialNote ?? '';
+  if (incoming !== seen) {
+    setSeen(incoming);
+    setSaved(incoming);
+    if (draft === saved) setDraft(incoming);
+  }
 
-  if (!open) return null;
+  const unsaved = draft !== saved || undefined;
+  // A closed note keeps its typed text, so a new day still waits for it (see useDayRollover).
+  if (!open) return unsaved ? <span hidden data-unsaved /> : null;
 
-  return <form className="mt-2 space-y-2 rounded-xl border border-[var(--border)] bg-[var(--card)]/70 p-3" onSubmit={(event) => {
+  return <form data-unsaved={unsaved} className="mt-2 space-y-2 rounded-xl border border-[var(--border)] bg-[var(--card)]/70 p-3" onSubmit={(event) => {
     event.preventDefault();
     setError('');
     startTransition(async () => {

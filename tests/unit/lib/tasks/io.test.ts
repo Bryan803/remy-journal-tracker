@@ -160,3 +160,57 @@ describe('serializeTaskList completion and csv round-trip', () => {
     expect(parseTaskList(text, 'csv').items).toEqual(items);
   });
 });
+
+describe('csv cells that span lines', () => {
+  it.each(['\n', '\r\n'])('reads a quoted multi-line cell as one task (%j)', (eol) => {
+    const text = ['name,effort', '"First, ""big""', 'Second",2', 'Plain,1'].join(eol);
+    expect(parseTaskList(text, 'csv')).toEqual({ items: [{ name: `First, "big"${eol}Second`, effort: 2 }, { name: 'Plain', effort: 1 }], errors: [] });
+    expect(detectTaskListFormat(text)).toBe('csv');
+  });
+
+  it('exports and re-imports a name with a line break unchanged', () => {
+    const items = [{ name: 'First\nSecond', effort: null }, { name: 'Next', effort: 4 }];
+    expect(parseTaskList(serializeTaskList(items, 'csv'), 'csv')).toEqual({ items, errors: [] });
+  });
+
+  it.each(['txt', 'md'] as const)('writes such a name on one line in %s, so it stays one task', (format) => {
+    const text = serializeTaskList([{ name: 'Call\nthe plumber', effort: null }], format);
+    expect(parseTaskList(text, format).items.map((item) => item.name)).toEqual(['Call the plumber']);
+  });
+
+  it('counts errors by line in the file', () => {
+    expect(parseTaskList('name,priority\n"A\nB",low\nC,urgent', 'csv').errors).toEqual(['Line 4: invalid priority "urgent".']);
+  });
+
+  it('reports a quote that never closes and still reads the lines after it', () => {
+    const { items, errors } = parseTaskList('name,effort\nA,1\n"B,2\nC,3', 'csv');
+    expect(items).toEqual([{ name: 'A', effort: 1 }, { name: 'C', effort: 3 }]);
+    expect(errors).toEqual([expect.stringMatching(/^Line 3: .*quote/)]);
+  });
+
+  it('keeps a quote mark inside unquoted text', () => {
+    expect(parseTaskList('name,effort\nBuy 5" pipe,1\nPaint,2', 'csv')).toEqual({ items: [{ name: 'Buy 5" pipe', effort: 1 }, { name: 'Paint', effort: 2 }], errors: [] });
+  });
+});
+
+describe('csv text that looks like a formula', () => {
+  const items = [
+    { name: '=HYPERLINK("http://x.test","a")', effort: null, tags: ['=1+1', 'b'] },
+    { name: '-5 degrees', effort: 2 }, { name: '+1', effort: null }, { name: '@home', effort: null }, { name: "'=quoted", effort: null },
+  ];
+
+  it('is exported as plain text and comes back unchanged', () => {
+    const text = serializeTaskList(items, 'csv');
+    expect(text.split('\n').slice(1)).toEqual([
+      `"'=HYPERLINK(""http://x.test"",""a"")",,,,'=1+1;b`, "'-5 degrees,2,,,", "'+1,,,,", "'@home,,,,", "''=quoted,,,,",
+    ]);
+    expect(parseTaskList(text, 'csv')).toEqual({ items, errors: [] });
+  });
+});
+
+describe('txt/md names that end like an effort', () => {
+  it.each(['txt', 'md'] as const)('%s round-trips them', (format) => {
+    const items = [{ name: 'Budget | 3', effort: null }, { name: 'Plan | 3', effort: 2 }, { name: 'Odd | 4 |', effort: null }, { name: 'Loose |', effort: null }];
+    expect(parseTaskList(serializeTaskList(items, format), format)).toEqual({ items, errors: [] });
+  });
+});

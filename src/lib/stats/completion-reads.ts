@@ -4,7 +4,7 @@ import type { HabitCompletion } from '@/types/database';
 
 type ServerSupabaseClient = Awaited<ReturnType<typeof createClient>>;
 
-export interface StatisticsCompletionsRange {
+interface StatisticsCompletionsRange {
   userId: string;
   endDateKey: string;
   startDateKey: string;
@@ -13,7 +13,7 @@ export interface StatisticsCompletionsRange {
 
 /**
  * The owner's habit completions from startDateKey (the earlier of the previous period's start and the streak history
- * start) through the range end, paged past the API row limit with unique order keys. Consumers narrow to the selected
+ * start) through endDateKey, paged past the API row limit with unique order keys. Consumers narrow to the selected
  * range themselves.
  */
 export function loadStatisticsCompletions(supabase: ServerSupabaseClient, range: StatisticsCompletionsRange): Promise<PagedResult<HabitCompletion>> {

@@ -5,7 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { NotesWorkspace } from '@/components/notes/NotesWorkspace';
 import { dateKeyFromDate } from '@/lib/calendar-date';
 import { breakLookbackStart, loadUserBreaks } from '@/lib/breaks/server';
-import type { Note } from '@/types/database';
+import { loadPublicNotes } from '@/lib/notes/list';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,15 +21,15 @@ async function NotesPage({ searchParams }: { searchParams: Promise<{ note?: stri
       // Break days never count toward a reminder's Late badge.
       return { timeZone: zone, todayKey: today, breaks: await loadUserBreaks(supabase, userId, breakLookbackStart(today), today) };
     }),
-    // Private notes never render on this page. The page lists, searches and filters every note, so the read is not bounded.
-    supabase.from('notes').select('*').eq('user_id', userId).eq('is_private', false).order('is_pinned', { ascending: false }).order('updated_at', { ascending: false }),
+    // Private notes never render on this page. The page lists, searches and filters every note, so it reads them all.
+    loadPublicNotes(supabase, userId),
     searchParams,
   ]);
   const noteParam = Array.isArray(params.note) ? params.note[0] : params.note;
 
   return (
     <NotesWorkspace
-      initialNotes={(notesResult.data ?? []) as Note[]}
+      initialNotes={notesResult.data ?? []}
       timeZone={timeZone}
       todayKey={todayKey}
       breakDays={[...breaks.days]}

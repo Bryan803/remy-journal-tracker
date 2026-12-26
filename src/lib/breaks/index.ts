@@ -1,7 +1,7 @@
 import { addCalendarDays, assertDateKey, calendarDaysBetween, formatCalendarDateKey } from '@/lib/calendar-date';
 import { daysLate } from '@/lib/lateness';
 
-export interface BreakRange { id?: string; start_date: string; end_date: string }
+interface BreakRange { id?: string; start_date: string; end_date: string }
 export interface BreakInput { startDate: string; endDate: string; label?: string | null }
 export interface ValidBreak { start_date: string; end_date: string; label: string | null }
 
@@ -111,21 +111,33 @@ export function planMarkDay(breaks: readonly BreakRecord[], day: string): BreakD
 
 /**
  * Plans taking `day` off break: deletes a 1-day break, trims a first or last day, or splits the break around a
- * middle day (shorten first, then insert the tail with the same label). Not on break: no ops.
+ * middle day (insert the tail with the same label first, then shorten). When saved breaks overlap on the day, one
+ * keeps the days before, one the days after, and the rest are deleted. Every step leaves all other days covered, so
+ * stopping halfway never loses any. Not on break: no ops.
  */
 export function planUnmarkDay(breaks: readonly BreakRecord[], day: string): BreakDayPlan {
   validateBreakDay(day);
-  const current = activeBreak(breaks, day);
-  if (!current) return plan([], `${shortDay(day)} is not a break day`);
-  const { id, start_date: start, end_date: end, label } = current;
-  if (start === end) return plan([{ type: 'delete', id }], `${shortDay(day)} is no longer a break day`);
-  const shorten = (values: ValidBreak): BreakDayOp => ({ type: 'update', id, values, checkOverlap: false, ignoreIds: [] });
-  if (day === start) return plan([shorten({ start_date: addCalendarDays(day, 1), end_date: end, label })], `Break now ${describeRange(addCalendarDays(day, 1), end)}`);
-  if (day === end) return plan([shorten({ start_date: start, end_date: addCalendarDays(day, -1), label })], `Break now ${describeRange(start, addCalendarDays(day, -1))}`);
-  const head = { start_date: start, end_date: addCalendarDays(day, -1), label };
-  const tail = { start_date: addCalendarDays(day, 1), end_date: end, label };
-  return plan(
-    [shorten(head), { type: 'insert', values: tail, checkOverlap: false }],
-    `Break now ${describeRange(head.start_date, head.end_date)} and ${describeRange(tail.start_date, tail.end_date)}`,
-  );
+  const covering = breaks.filter((item) => item.start_date <= day && day <= item.end_date);
+  if (covering.length === 0) return plan([], `${shortDay(day)} is not a break day`);
+  const first = covering.reduce((best, item) => (item.start_date < best.start_date ? item : best));
+  // On a tie prefer another row than `first`, so it can become the tail without an insert.
+  const last = covering.reduce((best, item) => (item.end_date > best.end_date || (item.end_date === best.end_date && best.id === first.id) ? item : best));
+  const head = first.start_date < day ? { start_date: first.start_date, end_date: addCalendarDays(day, -1), label: first.label } : null;
+  const tail = last.end_date > day ? { start_date: addCalendarDays(day, 1), end_date: last.end_date, label: last.label } : null;
+  const shorten = (id: string, values: ValidBreak): BreakDayOp => ({ type: 'update', id, values, checkOverlap: false, ignoreIds: [] });
+  const ops: BreakDayOp[] = [];
+  const kept = new Set<string>();
+  if (tail && !(head && last.id === first.id)) {
+    ops.push(shorten(last.id, tail));
+    kept.add(last.id);
+  } else if (tail && !breaks.some((item) => item.start_date === tail.start_date && item.end_date >= tail.end_date)) {
+    ops.push({ type: 'insert', values: tail, checkOverlap: false });
+  }
+  if (head) {
+    ops.push(shorten(first.id, head));
+    kept.add(first.id);
+  }
+  for (const item of covering) if (!kept.has(item.id)) ops.push({ type: 'delete', id: item.id });
+  const left = [head, tail].flatMap((range) => (range ? [describeRange(range.start_date, range.end_date)] : []));
+  return plan(ops, left.length ? `Break now ${left.join(' and ')}` : `${shortDay(day)} is no longer a break day`);
 }

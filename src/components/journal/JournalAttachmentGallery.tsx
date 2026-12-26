@@ -1,10 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { JournalAttachment } from '@/types/database';
-import { createSignedJournalImageUrl } from '@/lib/storage/journal';
 import { Spinner } from '@/components/ui/Spinner';
 import { ImageLightbox, type LightboxImage } from './ImageLightbox';
+import { useSignedImageUrls } from './useSignedImageUrls';
 
 interface JournalAttachmentGalleryProps {
   attachments: JournalAttachment[];
@@ -13,44 +13,8 @@ interface JournalAttachmentGalleryProps {
 export function JournalAttachmentGallery({
   attachments,
 }: JournalAttachmentGalleryProps) {
-  const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
+  const { signedUrls, refresh } = useSignedImageUrls(attachments.map((attachment) => attachment.url));
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const refreshedPaths = useRef(new Set<string>());
-
-  const refreshSignedUrl = useCallback(async (path: string) => {
-    if (refreshedPaths.current.has(path)) return;
-    refreshedPaths.current.add(path);
-
-    const signed = await createSignedJournalImageUrl(path);
-    if (signed) {
-      setSignedUrls((current) => ({
-        ...current,
-        [signed.path]: signed.signedUrl,
-      }));
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    refreshedPaths.current.clear();
-
-    void Promise.all(
-      attachments.map((attachment) =>
-        createSignedJournalImageUrl(attachment.url)
-      )
-    ).then((signed) => {
-      if (!active) return;
-      setSignedUrls(
-        Object.fromEntries(
-          signed.flatMap((item) => (item ? [[item.path, item.signedUrl]] : []))
-        )
-      );
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [attachments]);
 
   if (attachments.length === 0) {
     return null;
@@ -102,7 +66,7 @@ export function JournalAttachmentGallery({
                 <img
                   src={signedUrls[attachment.url]}
                   alt={attachment.original_filename ?? attachment.caption ?? 'Journal attachment'}
-                  onError={() => void refreshSignedUrl(attachment.url)}
+                  onError={() => void refresh(attachment.url)}
                   className="h-full w-full object-cover transition-transform duration-200 hover:scale-105"
                 />
               </button>
@@ -127,7 +91,7 @@ export function JournalAttachmentGallery({
             setActiveIndex(nextAttachmentIndex >= 0 ? nextAttachmentIndex : null);
           }}
           onClose={() => setActiveIndex(null)}
-          onRefreshImage={(path) => void refreshSignedUrl(path)}
+          onRefreshImage={(path) => void refresh(path)}
         />
       )}
     </section>

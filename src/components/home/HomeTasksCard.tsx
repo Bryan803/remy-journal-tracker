@@ -7,11 +7,10 @@ import { createTasks, setTaskCompleted } from '@/actions/tasks';
 import { QuickAdd } from '@/components/tasks/QuickAdd';
 import { TaskRow } from '@/components/tasks/TaskRow';
 import { Card, useToast } from '@/components/ui';
-import { getListTaskStatus, splitListTasks, type ListTask } from '@/lib/tasks/list';
+import { getListTaskStatus, HOME_TASKS_SHOWN, homeCardTasks, type ListTask } from '@/lib/tasks/list';
 import { useAnnouncer } from '@/lib/ui/announcer';
 import type { Task } from '@/types/database';
 
-const SHOWN = 5;
 const LIST = 'divide-y divide-[color-mix(in_srgb,var(--border)_70%,transparent)]';
 
 const asListTask = (task: Task): ListTask => ({ ...task, items: [], dayTask: null });
@@ -88,15 +87,13 @@ export function HomeTasksCard({ tasks, dayTaskIds, todayKey, timeZone, breakDays
       return count === 0;
     });
     const isAdded = (task: ListTask) => addedIds.has(task.id) || claimed.has(task.id);
-    const onDayList = new Set(dayTaskIds);
-    const { open } = splitListTasks([...shownAdding, ...saved], todayKey, timeZone);
-    const unmarked = open.filter((task) => !marks.has(task.id) && !(task.dayTask && onDayList.has(task.dayTask.id)));
+    const unmarked = homeCardTasks([...shownAdding, ...saved], dayTaskIds, todayKey, timeZone).filter((task) => !marks.has(task.id));
     // A marked row uses fresh data while the server still lists it, else its snapshot; sorting by rank keeps its slot.
     const byId = new Map(saved.map((task) => [task.id, task]));
     const marked = [...marks.values()].map(({ snapshot }) => byId.get(snapshot.id) ?? snapshot);
     // Marked and added rows are never cut. Marked rows that were already here take their slots first, so ticking
     // never pulls a new row in or drops one out; added rows sit on top of the cap, so adding never drops one either.
-    const slots = SHOWN - marked.filter((task) => !isAdded(task)).length;
+    const slots = HOME_TASKS_SHOWN - marked.filter((task) => !isAdded(task)).length;
     const existing = unmarked.filter((task) => !isAdded(task)).slice(0, Math.max(0, slots));
     return [...unmarked.filter(isAdded), ...existing, ...marked].sort((a, b) => a.rank - b.rank);
   }, [adding, saved, knownIds, addedIds, marks, dayTaskIds, todayKey, timeZone]);

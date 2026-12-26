@@ -26,6 +26,8 @@ export function TaskImportModal({ isOpen, pending, existingNames, onClose, onImp
     const lower = file.name.toLowerCase();
     if (lower.endsWith('.csv')) setFormat('csv');
     else if (lower.endsWith('.md')) setFormat('md');
+    // The app's own export: always one task per line, even when the names look like columns.
+    else if (/^remy-tasks.*\.txt$/.test(lower)) setFormat('txt');
     else setFormat('auto');
     const reader = new FileReader();
     reader.onload = () => setText(String(reader.result ?? ''));

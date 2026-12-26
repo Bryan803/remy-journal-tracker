@@ -4,7 +4,7 @@ import { TaskFieldsEditor, type TaskFieldsValue } from '@/components/tasks/TaskF
 import { Button } from '@/components/ui';
 
 export interface ReviewItem { key: number; value: TaskFieldsValue }
-export type DuplicateKind = 'existing' | 'paste' | null;
+type DuplicateKind = 'existing' | 'paste' | null;
 
 /** Flag each card: already in Tasks, or a repeat of an earlier card (case-insensitive on the trimmed name). */
 export function findDuplicates(items: readonly ReviewItem[], existingNames: readonly string[]): DuplicateKind[] {
