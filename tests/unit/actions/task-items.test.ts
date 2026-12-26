@@ -88,4 +88,26 @@ describe('reorderTaskItems', () => {
     expect(calls.map((c) => c.values)).toEqual([{ position: 0 }, { position: 1 }]);
     expect(calls[0].eqs).toEqual([['id', 'b'], ['task_id', 't'], ['user_id', 'user-1']]);
   });
+
+  it('puts the old positions back when one of the writes fails', async () => {
+    const stored = new Map([['a', 0], ['b', 1], ['c', 2]]);
+    let failOnce = true;
+    from.mockImplementation(() => ({
+      select: () => chain({ data: [...stored].map(([id, position]) => ({ id, position })), error: null }),
+      update: ({ position }: { position: number }) => {
+        const eqs: Array<[string, unknown]> = [];
+        const node = chain({ error: null }, eqs);
+        node.then = (resolve: (value: unknown) => unknown) => {
+          const filters = Object.fromEntries(eqs) as { id: string; user_id: string; position?: number };
+          expect(filters.user_id).toBe('user-1');
+          if (failOnce && filters.id === 'a') { failOnce = false; return resolve({ error: new Error('offline') }); }
+          if (filters.position === undefined || stored.get(filters.id) === filters.position) stored.set(filters.id, position);
+          return resolve({ error: null });
+        };
+        return node;
+      },
+    }));
+    expect((await reorderTaskItems('t', ['c', 'a', 'b'])).error?.message).toBe('offline');
+    expect(Object.fromEntries(stored)).toEqual({ a: 0, b: 1, c: 2 });
+  });
 });

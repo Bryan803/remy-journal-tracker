@@ -23,7 +23,9 @@ const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'F
 
 export function StatisticsDashboard({ model, habits, categories, privacyLocked, habitEntryLog, todayDateKey, failureThreshold, completionsByHour }: StatisticsDashboardProps) {
   const rangeLabel = `${formatDate(model.range.startDateKey)}–${formatDate(model.range.endDateKey)}`;
-  const hasData = model.totalScheduled > 0;
+  // Weekly habits have results but no daily schedule, so the per-day charts can be empty on their own.
+  const hasDaily = model.totalScheduled > 0;
+  const hasData = hasDaily || model.habits.length > 0;
   const trendPath = model.rollingAverage.map((rate, index) => rate === null ? '' : `${index > 0 && model.rollingAverage[index - 1] !== null ? 'L' : 'M'} ${index * 10 + 5} ${100 - rate}`).join(' ');
 
   return (
@@ -49,8 +51,8 @@ export function StatisticsDashboard({ model, habits, categories, privacyLocked, 
         </section>
       ) : (
         <>
-          <div className="mb-8 grid grid-cols-1 gap-6 lg:grid-cols-[1.6fr_1fr_1fr] lg:items-start">
-            <section className="min-w-0 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6" aria-labelledby="trend-title">
+          <div className={`mb-8 grid grid-cols-1 gap-6 ${hasDaily ? 'lg:grid-cols-[1.6fr_1fr_1fr] lg:items-start' : ''}`}>
+            {hasDaily && <><section className="min-w-0 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6" aria-labelledby="trend-title">
               <h2 id="trend-title" className="text-xl font-semibold">Daily habit completion</h2>
               <p className="mt-1 text-sm text-[var(--muted-foreground)]">{model.comparison.currentRate}% complete{model.comparison.percentagePointDelta === null ? '; no comparable prior period.' : ` · ${formatDelta(model.comparison.percentagePointDelta)} from the prior period`}</p>
               <div className="relative mt-5" role="img" aria-label={`Daily completion bars and rolling seven-day completion rate for ${rangeLabel}. ${trendSummary(model)}`}>
@@ -69,7 +71,7 @@ export function StatisticsDashboard({ model, habits, categories, privacyLocked, 
                 {model.weekday.map((day) => <WeekdayColumn key={day.weekday} weekday={day.weekday} rate={day.completionRate} scheduled={day.scheduled} completed={day.completed} />)}
               </div>
               <ChartTable caption="Weekday completion data" headers={['Weekday', 'Completed', 'Rate']} rows={model.weekday.map((day) => [weekdayNames[day.weekday], `${day.completed}/${day.scheduled}`, day.completionRate === null ? 'No habits scheduled' : `${day.completionRate}%`])} />
-            </section>
+            </section></>}
 
             <section className="min-w-0 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6" aria-labelledby="callouts-title">
               <h2 id="callouts-title" className="text-xl font-semibold">Best and needs attention</h2>
@@ -80,8 +82,8 @@ export function StatisticsDashboard({ model, habits, categories, privacyLocked, 
             </section>
           </div>
 
-          <div className="mb-8 grid gap-6 lg:grid-cols-2">
-            <section className="min-w-0 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6" aria-labelledby="heatmap-title">
+          <div className={`mb-8 grid gap-6 ${hasDaily ? 'lg:grid-cols-2' : ''}`}>
+            {hasDaily && <section className="min-w-0 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6" aria-labelledby="heatmap-title">
               <h2 id="heatmap-title" className="text-xl font-semibold">Completion calendar</h2>
               <p className="mt-2 text-sm leading-6 text-[var(--muted-foreground)]">Each cell shows a date and its rate. A dash means no habit was scheduled; private habits are excluded while locked.</p>
               <div className="habit-calendar mt-4 grid grid-cols-7 gap-1.5" role="list" aria-label={`Completion calendar for ${rangeLabel}`}>
@@ -89,7 +91,7 @@ export function StatisticsDashboard({ model, habits, categories, privacyLocked, 
               </div>
               <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-[var(--muted-foreground)]" aria-label="Completion calendar legend"><span><b className="text-[var(--foreground)]">Green</b> complete</span><span><b className="text-[var(--foreground)]">Yellow–green</b> {failureThreshold}–99%</span><span><b className="text-[var(--foreground)]">Red</b> below {failureThreshold}%</span><span><b className="text-[var(--foreground)]">—</b> no scheduled habit</span>{model.daily.some((day) => day.isBreak) && <span><b className="text-[var(--foreground)]">Dashed</b> on break</span>}{privacyLocked && <span><b className="text-[var(--foreground)]">Private</b> hidden</span>}</div>
               <ChartTable caption="Completion calendar data" headers={['Date', 'Completed', 'State']} rows={model.daily.map((day) => [formatDate(day.date), `${day.completed}/${day.scheduled}`, day.scheduled === 0 ? 'No habits scheduled' : day.completionRate === 0 ? 'None complete' : `${day.completionRate}% complete`])} />
-            </section>
+            </section>}
 
             <section className="min-w-0 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 sm:p-6" aria-labelledby="streak-title"><h2 id="streak-title" className="text-xl font-semibold">Streak overview</h2><p className="mt-2 text-sm text-[var(--muted-foreground)]">{model.habits.filter((habit) => habit.currentStreak > 0).length} of {model.habits.length} habits have an active streak.</p><ul className="mt-4 max-h-80 divide-y divide-[var(--border)] overflow-y-auto overscroll-contain pr-1">{model.habits.map((habit) => <li key={habit.habitId} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><Link href={`/stats?scope=habit:${habit.habitId}`} className="min-w-0 break-words font-medium text-[var(--primary)] underline-offset-2 hover:underline">{habit.habitName}</Link><span className="shrink-0 tabular-nums">{habit.currentStreak} current · {habit.longestStreak} longest {habit.scheduleType === 'times_per_week' ? 'weeks' : 'days'}</span></li>)}</ul></section>
           </div>

@@ -12,7 +12,7 @@ import { isHabitCompletionComplete } from '@/lib/habits/status';
 import type { Category, Habit, HabitCompletion } from '@/types/database';
 
 export interface HabitWithCategory extends Habit { categories: Category | null }
-export interface CategoryChip { id: string; name: string; color: string; count: number }
+interface CategoryChip { id: string; name: string; color: string; count: number }
 type DisplayFilter = 'all' | 'incomplete' | 'completed';
 type SortMode = 'name' | 'status';
 type ViewMode = 'grid' | 'list';

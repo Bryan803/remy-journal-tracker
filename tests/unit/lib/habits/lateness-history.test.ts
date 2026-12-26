@@ -1,5 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { loadHabitLatenessHistory } from '@/lib/habits/lateness-history';
+
+// React only memoizes inside a server render; stand in with a by-argument memo.
+vi.mock('react', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react')>()),
+  cache: (load: (...args: unknown[]) => unknown) => {
+    const seen: { args: unknown[]; value: unknown }[] = [];
+    return (...args: unknown[]) => {
+      const hit = seen.find((entry) => entry.args.every((arg, index) => arg === args[index]));
+      if (hit) return hit.value;
+      const value = load(...args);
+      seen.push({ args, value });
+      return value;
+    };
+  },
+}));
 
 /** Minimal chainable stand-in for the Supabase query builder: records filters and serves pages of `rows`. */
 function fakeClient(rows: { id: string; habit_id: string; completed_date: string }[], failAt?: number) {
@@ -36,6 +51,12 @@ describe('loadHabitLatenessHistory', () => {
     expect(calls[0].filters).toEqual(expect.arrayContaining([
       'from:habit_completions', 'eq:habits.user_id=user', 'gte:completed_date=2026-06-22', 'lte:completed_date=2026-08-26',
     ]));
+  });
+
+  it('reads the history once for two callers in the same render', async () => {
+    const { client, calls } = fakeClient(rows(2));
+    await Promise.all([loadHabitLatenessHistory(client as never, 'user', '2026-08-26'), loadHabitLatenessHistory(client as never, 'user', '2026-08-26')]);
+    expect(calls).toHaveLength(1);
   });
 
   it('returns undefined when any page fails, so no badges are guessed', async () => {

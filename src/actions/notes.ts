@@ -1,6 +1,8 @@
 'use server';
 
-import { createClient } from '@/lib/supabase/server';
+import { actionError } from '@/lib/action-error';
+import type { createClient } from '@/lib/supabase/server';
+import { getUserClient } from '@/lib/auth/server-client';
 import { revalidateViews } from '@/lib/revalidate-views';
 import {
   validateNoteContent,
@@ -9,6 +11,7 @@ import {
   type NoteInput,
   type NoteValues,
 } from '@/lib/notes/validation';
+import { loadPublicNotes } from '@/lib/notes/list';
 import type { Note } from '@/types/database';
 
 export type { NoteInput, NoteContentInput };
@@ -35,36 +38,19 @@ function notesTable(supabase: Awaited<ReturnType<typeof createClient>>) {
   return supabase.from('notes') as unknown as NoteMutationTable;
 }
 
-async function currentUser() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-  return { supabase, user, error };
-}
-
 export async function getNotes() {
-  const { supabase, user, error } = await currentUser();
-  if (error || !user) return { data: null, error: new Error(UNAUTHORIZED) };
+  const { supabase, user } = await getUserClient();
+  if (!user) return { data: null, error: new Error(UNAUTHORIZED) };
 
-  const result = await supabase
-    .from('notes')
-    .select('*')
-    .eq('user_id', user.id)
-    .eq('is_private', false)
-    .order('is_pinned', { ascending: false })
-    .order('updated_at', { ascending: false });
-
-  return { data: result.data as Note[] | null, error: result.error };
+  return loadPublicNotes(supabase, user.id);
 }
 
 export async function saveNote(input: NoteInput, id?: string) {
-  const { supabase, user, error } = await currentUser();
-  if (error || !user) return { data: null, error: new Error(UNAUTHORIZED) };
+  const { supabase, user } = await getUserClient();
+  if (!user) return { data: null, error: new Error(UNAUTHORIZED) };
 
   const validation = validateNoteInput(input);
-  if (!validation.ok) return { data: null, error: new Error(validation.message) };
+  if (!validation.ok) return { data: null, error: actionError(validation.message) };
   const { is_pinned, is_private, ...fields } = validation.value;
 
   const result = id
@@ -90,11 +76,11 @@ export async function saveNote(input: NoteInput, id?: string) {
 
 /** In-place autosave: owner-scoped partial update of title and/or body only. */
 export async function updateNoteContent(id: string, input: NoteContentInput) {
-  const { supabase, user, error } = await currentUser();
-  if (error || !user) return { data: null, error: new Error(UNAUTHORIZED) };
+  const { supabase, user } = await getUserClient();
+  if (!user) return { data: null, error: new Error(UNAUTHORIZED) };
 
   const validation = validateNoteContent(input);
-  if (!validation.ok) return { data: null, error: new Error(validation.message) };
+  if (!validation.ok) return { data: null, error: actionError(validation.message) };
 
   const result = await notesTable(supabase)
     .update(validation.value)
@@ -108,8 +94,8 @@ export async function updateNoteContent(id: string, input: NoteContentInput) {
 }
 
 export async function setNoteStatus(id: string, status: 'active' | 'completed') {
-  const { supabase, user, error } = await currentUser();
-  if (error || !user) return { error: new Error(UNAUTHORIZED) };
+  const { supabase, user } = await getUserClient();
+  if (!user) return { error: new Error(UNAUTHORIZED) };
 
   const result = await notesTable(supabase)
     .update({ is_completed: status === 'completed', is_dismissed: false })
@@ -121,8 +107,8 @@ export async function setNoteStatus(id: string, status: 'active' | 'completed') 
 }
 
 export async function setNotePinned(id: string, pinned: boolean) {
-  const { supabase, user, error } = await currentUser();
-  if (error || !user) return { error: new Error(UNAUTHORIZED) };
+  const { supabase, user } = await getUserClient();
+  if (!user) return { error: new Error(UNAUTHORIZED) };
 
   const result = await notesTable(supabase)
     .update({ is_pinned: pinned === true })
@@ -134,8 +120,8 @@ export async function setNotePinned(id: string, pinned: boolean) {
 }
 
 export async function deleteNote(id: string) {
-  const { supabase, user, error } = await currentUser();
-  if (error || !user) return { error: new Error(UNAUTHORIZED) };
+  const { supabase, user } = await getUserClient();
+  if (!user) return { error: new Error(UNAUTHORIZED) };
 
   const result = await supabase
     .from('notes')

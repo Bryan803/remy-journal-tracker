@@ -34,7 +34,7 @@ async function attempt<T>(run: () => Promise<{ data: T | null; error: unknown }>
 }
 const failure = (what: string, message: string) => (message ? `${what}: ${message}` : `${what}. Try again.`);
 
-export interface ScheduleSectionProps {
+interface ScheduleSectionProps {
   task: ListTask;
   status: ListTaskStatus;
   /** Today in the profile time zone. */

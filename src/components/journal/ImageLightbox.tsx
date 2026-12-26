@@ -5,11 +5,16 @@ import {
   useEffect,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type WheelEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { lockScroll } from '@/lib/ui/scroll-lock';
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, PlusIcon, strokeIcon } from '@/components/ui/strokeIcon';
+
+const DownloadIcon = strokeIcon('M12 3v12m0 0l-4-4m4 4l4-4M5 21h14');
+const MinusIcon = strokeIcon('M20 12H4');
 
 export interface LightboxImage {
   id: string;
@@ -29,6 +34,7 @@ interface ImageLightboxProps {
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
 const ZOOM_STEP = 0.25;
+const clampZoom = (value: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value));
 
 export function ImageLightbox({
   images,
@@ -41,15 +47,10 @@ export function ImageLightbox({
   const [zoom, setZoom] = useState(MIN_ZOOM);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
-  const dragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    panX: number;
-    panY: number;
-  } | null>(null);
+  const dragRef = useRef<{ pointerId: number; startX: number; startY: number; panX: number; panY: number } | null>(null);
   const touchPointsRef = useRef(new Map<number, { x: number; y: number }>());
   const pinchDistanceRef = useRef<number | null>(null);
 
@@ -60,21 +61,16 @@ export function ImageLightbox({
 
   const changeZoom = useCallback((amount: number) => {
     setZoom((current) => {
-      const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, current + amount));
-      if (next === MIN_ZOOM) {
-        setPan({ x: 0, y: 0 });
-      }
+      const next = clampZoom(current + amount);
+      if (next === MIN_ZOOM) setPan({ x: 0, y: 0 });
       return next;
     });
   }, []);
 
-  const changeImage = useCallback(
-    (index: number) => {
-      onActiveIndexChange(index);
-      resetView();
-    },
-    [onActiveIndexChange, resetView]
-  );
+  const changeImage = useCallback((index: number) => {
+    onActiveIndexChange(index);
+    resetView();
+  }, [onActiveIndexChange, resetView]);
 
   useEffect(() => {
     previousFocusRef.current = document.activeElement as HTMLElement | null;
@@ -88,6 +84,8 @@ export function ImageLightbox({
         changeImage(activeIndex - 1);
       } else if (event.key === 'ArrowRight' && activeIndex < images.length - 1) {
         changeImage(activeIndex + 1);
+      } else if (event.key === 'Tab') {
+        keepTabInside(event, dialogRef.current);
       }
     };
 
@@ -103,17 +101,11 @@ export function ImageLightbox({
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const point = getPointerPoint(event);
-    touchPointsRef.current.set(event.pointerId, {
-      x: point.x,
-      y: point.y,
-    });
+    touchPointsRef.current.set(event.pointerId, point);
 
     if (touchPointsRef.current.size === 2) {
       const [first, second] = [...touchPointsRef.current.values()];
-      pinchDistanceRef.current = Math.hypot(
-        first.x - second.x,
-        first.y - second.y
-      );
+      pinchDistanceRef.current = Math.hypot(first.x - second.x, first.y - second.y);
       dragRef.current = null;
       setIsDragging(false);
       return;
@@ -123,33 +115,20 @@ export function ImageLightbox({
       if (typeof event.currentTarget.setPointerCapture === 'function') {
         event.currentTarget.setPointerCapture(event.pointerId);
       }
-      dragRef.current = {
-        pointerId: event.pointerId,
-        startX: point.x,
-        startY: point.y,
-        panX: pan.x,
-        panY: pan.y,
-      };
+      dragRef.current = { pointerId: event.pointerId, startX: point.x, startY: point.y, panX: pan.x, panY: pan.y };
       setIsDragging(true);
     }
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const point = getPointerPoint(event);
-    if (touchPointsRef.current.has(event.pointerId)) {
-      touchPointsRef.current.set(event.pointerId, {
-        x: point.x,
-        y: point.y,
-      });
-    }
+    if (touchPointsRef.current.has(event.pointerId)) touchPointsRef.current.set(event.pointerId, point);
 
     if (touchPointsRef.current.size === 2 && pinchDistanceRef.current) {
       const [first, second] = [...touchPointsRef.current.values()];
       const distance = Math.hypot(first.x - second.x, first.y - second.y);
       const ratio = distance / pinchDistanceRef.current;
-      setZoom((current) =>
-        Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, current * ratio))
-      );
+      setZoom((current) => clampZoom(current * ratio));
       pinchDistanceRef.current = distance;
       return;
     }
@@ -184,6 +163,7 @@ export function ImageLightbox({
   // Portaled to the body, like Modal, so no page-level stacking context can put it under the bottom nav.
   return createPortal(
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Image viewer"
@@ -199,7 +179,7 @@ export function ImageLightbox({
 
       <div className="absolute right-4 top-4 flex items-center gap-2">
         <a
-          href={image.src}
+          href={downloadUrl(image.src)}
           download
           onClick={(event) => event.stopPropagation()}
           className="rounded-lg bg-white/15 p-2 text-white transition-colors hover:bg-white/25 focus:outline-none focus:ring-2 focus:ring-white"
@@ -210,10 +190,7 @@ export function ImageLightbox({
         <button
           ref={closeButtonRef}
           type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            onClose();
-          }}
+          onClick={stopThen(onClose)}
           className="rounded-lg bg-white/15 p-2 text-white transition-colors hover:bg-white/25 focus:outline-none focus:ring-2 focus:ring-white"
           aria-label="Close image viewer"
         >
@@ -223,10 +200,7 @@ export function ImageLightbox({
 
       <button
         type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          changeImage(activeIndex - 1);
-        }}
+        onClick={stopThen(() => changeImage(activeIndex - 1))}
         disabled={!canGoPrevious}
         className="absolute left-4 top-1/2 -translate-y-1/2 rounded-full bg-white/15 p-3 text-white transition-colors hover:bg-white/25 disabled:cursor-not-allowed disabled:opacity-30 focus:outline-none focus:ring-2 focus:ring-white"
         aria-label="Previous image"
@@ -264,10 +238,7 @@ export function ImageLightbox({
 
       <button
         type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          changeImage(activeIndex + 1);
-        }}
+        onClick={stopThen(() => changeImage(activeIndex + 1))}
         disabled={!canGoNext}
         className="absolute right-4 top-1/2 -translate-y-1/2 rounded-full bg-white/15 p-3 text-white transition-colors hover:bg-white/25 disabled:cursor-not-allowed disabled:opacity-30 focus:outline-none focus:ring-2 focus:ring-white"
         aria-label="Next image"
@@ -279,10 +250,7 @@ export function ImageLightbox({
       <div className="absolute bottom-4 flex items-center gap-2 rounded-xl bg-black/60 p-2">
         <button
           type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            changeZoom(-ZOOM_STEP);
-          }}
+          onClick={stopThen(() => changeZoom(-ZOOM_STEP))}
           disabled={zoom <= MIN_ZOOM}
           className="rounded-lg p-2 text-white hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-30 focus:outline-none focus:ring-2 focus:ring-white"
           aria-label="Zoom out"
@@ -291,10 +259,7 @@ export function ImageLightbox({
         </button>
         <button
           type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            resetView();
-          }}
+          onClick={stopThen(resetView)}
           className="min-w-16 rounded-lg px-2 py-1 text-sm font-medium text-white hover:bg-white/15 focus:outline-none focus:ring-2 focus:ring-white"
           aria-label="Reset zoom"
         >
@@ -302,10 +267,7 @@ export function ImageLightbox({
         </button>
         <button
           type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            changeZoom(ZOOM_STEP);
-          }}
+          onClick={stopThen(() => changeZoom(ZOOM_STEP))}
           disabled={zoom >= MAX_ZOOM}
           className="rounded-lg p-2 text-white hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-30 focus:outline-none focus:ring-2 focus:ring-white"
           aria-label="Zoom in"
@@ -318,57 +280,33 @@ export function ImageLightbox({
   );
 }
 
+/** A click handler that keeps the click from reaching the backdrop (which closes the viewer), then runs `action`. */
+function stopThen(action: () => void) {
+  return (event: ReactMouseEvent) => { event.stopPropagation(); action(); };
+}
+
+/** Wraps Tab at the first and last enabled control. */
+function keepTabInside(event: KeyboardEvent, dialog: HTMLElement | null) {
+  const items = dialog?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])');
+  if (!dialog || !items?.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  const inside = dialog.contains(active);
+  if (!event.shiftKey && (!inside || active === last)) { event.preventDefault(); first.focus(); }
+  else if (event.shiftKey && (!inside || active === first)) { event.preventDefault(); last.focus(); }
+}
+
+/** Storage is another origin, where browsers ignore the `download` attribute; this makes storage send the file as a download. */
+function downloadUrl(signedUrl: string) {
+  const url = new URL(signedUrl);
+  url.searchParams.set('download', '');
+  return url.toString();
+}
+
 function getPointerPoint(event: ReactPointerEvent<HTMLDivElement>) {
   return {
     x: Number.isFinite(event.clientX) ? event.clientX : 0,
     y: Number.isFinite(event.clientY) ? event.clientY : 0,
   };
-}
-
-function CloseIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-    </svg>
-  );
-}
-
-function DownloadIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14" />
-    </svg>
-  );
-}
-
-function ChevronLeftIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-    </svg>
-  );
-}
-
-function ChevronRightIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-    </svg>
-  );
-}
-
-function MinusIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 12H4" />
-    </svg>
-  );
-}
-
-function PlusIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-    </svg>
-  );
 }

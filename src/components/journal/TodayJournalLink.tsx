@@ -1,19 +1,20 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { format } from 'date-fns';
+import { useTodayKey } from './useTodayKey';
 
 interface TodayJournalLinkProps {
+  timeZone: string;
   className: string;
   children: React.ReactNode;
 }
 
 export function TodayJournalLink({
+  timeZone,
   className,
   children,
 }: TodayJournalLinkProps) {
-  const today = useBrowserToday();
+  const today = useTodayKey(timeZone);
 
   return (
     <Link
@@ -23,16 +24,4 @@ export function TodayJournalLink({
       {children}
     </Link>
   );
-}
-
-function useBrowserToday() {
-  return useSyncExternalStore(
-    subscribe,
-    () => format(new Date(), 'yyyy-MM-dd'),
-    () => null
-  );
-}
-
-function subscribe() {
-  return () => {};
 }

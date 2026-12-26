@@ -5,7 +5,7 @@ import type { DayTaskType, Profile } from '@/types/database';
 
 type ServerClient = Awaited<ReturnType<typeof createClient>>;
 
-export const DAY_TASK_TYPES: readonly DayTaskType[] = ['yes_no', 'track', 'time'];
+const DAY_TASK_TYPES: readonly DayTaskType[] = ['yes_no', 'track', 'time'];
 
 /** Rounds a track target to 2 dp and defaults the unit. Non-track types carry no target. */
 function cleanTarget(type: DayTaskType, rawTarget: number | undefined, rawUnit: string | undefined) {

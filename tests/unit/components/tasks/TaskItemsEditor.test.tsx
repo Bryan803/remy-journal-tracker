@@ -201,6 +201,7 @@ describe('TaskItemsEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move Socks up' }));
     expect(screen.getByRole('button', { name: 'Move Socks up' })).toHaveAttribute('aria-disabled', 'true');
     expect(reorderTaskItems).toHaveBeenCalledTimes(1);
+    await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Move Passport down' }));
     expect(reorderTaskItems).toHaveBeenLastCalledWith('a', ['2', '3', '1']);
     await settle();
@@ -213,6 +214,35 @@ describe('TaskItemsEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move Socks up' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t save the new order. Try again.');
     expect(names()).toEqual(['Passport', 'Socks']);
+  });
+
+  it('a move made while an order is being saved is sent after it, and a failure goes back to the last saved order', async () => {
+    const answers: Array<(value: unknown) => void> = [];
+    vi.mocked(reorderTaskItems).mockImplementation((() => new Promise((resolve) => { answers.push(resolve); })) as never);
+    render(<Harness initial={[item('1', 'Passport', 0), item('2', 'Socks', 1), item('3', 'Charger', 2)]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Reorder' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move Charger up' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move Charger up' }));
+    expect(names()).toEqual(['Charger', 'Passport', 'Socks']);
+    expect(reorderTaskItems).toHaveBeenCalledTimes(1);
+    await act(async () => answers[0]({ data: ['1', '3', '2'], error: null }));
+    expect(vi.mocked(reorderTaskItems).mock.calls).toEqual([['a', ['1', '3', '2']], ['a', ['3', '1', '2']]]);
+    await act(async () => answers[1]({ data: null, error: { message: 'offline' } }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t save the new order. Try again.');
+    expect(names()).toEqual(['Passport', 'Charger', 'Socks']);
+  });
+
+  it('an older rename that fails after a newer one saved is not reported', async () => {
+    const answers: Array<(value: unknown) => void> = [];
+    vi.mocked(updateTaskItem).mockImplementation((() => new Promise((resolve) => { answers.push(resolve); })) as never);
+    render(<Harness initial={[item('1', 'Passport', 0)]} />);
+    const renameTo = (value: string) => { const field = screen.getByRole('textbox', { name: /^Item:/ }); fireEvent.change(field, { target: { value } }); fireEvent.blur(field); };
+    renameTo('Passport and visa');
+    renameTo('Passport, visa');
+    await act(async () => answers[1]({ data: null, error: null }));
+    await act(async () => answers[0]({ data: null, error: { message: 'offline' } }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(names()).toEqual(['Passport, visa']);
   });
 
   it('Reorder is only offered when there are at least two items', () => {

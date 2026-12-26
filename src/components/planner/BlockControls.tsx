@@ -132,6 +132,8 @@ export function HabitBlockControl({ habit, dateKey, todayKey, completion, onDone
   const numericTracker = habit.type === 'tracker' && habit.tracker_mode === 'number';
   const usesStepper = habit.type === 'count' || numericTracker;
   const { done } = local;
+  // Going over the target is off: stop there. A value already above it stays until it is lowered.
+  const max = habit.type === 'count' && !habit.allow_over_target ? Math.max(habit.target_value ?? 1, draft) : undefined;
 
   const record = (payload: { completed: boolean; value?: number; trackerValue?: number }) => {
     setError(null);
@@ -161,7 +163,7 @@ export function HabitBlockControl({ habit, dateKey, todayKey, completion, onDone
     return <div className="planner-done-row">
       <DoneButton anchorRef={anchorRef} done={done} pending={saving} expanded={popoverOpen} onClick={open} onEscape={() => setPopoverOpen(false)} />
       <BlockPopover anchorRef={anchorRef} open={popoverOpen} label={`Log ${habit.name}`} onClose={() => setPopoverOpen(false)}>
-        <NumberStepper value={draft} step={habit.increment_step ?? 1} label={`${habit.name}${habit.target_value ? ` / ${habit.target_value}` : ''}${habit.target_unit ? ` ${habit.target_unit}` : ''}`} ariaLabel={`${habit.name} value`} onCommit={setDraft} />
+        <NumberStepper value={draft} step={habit.increment_step ?? 1} max={max} label={`${habit.name}${habit.target_value ? ` / ${habit.target_value}` : ''}${habit.target_unit ? ` ${habit.target_unit}` : ''}`} ariaLabel={`${habit.name} value`} onCommit={setDraft} />
         <div className="mt-2 flex justify-end"><Button type="button" isLoading={saving} onClick={() => record(numericTracker ? { completed: true, trackerValue: draft } : { completed: draft >= (habit.target_value ?? 1), value: draft })}>Log</Button></div>
         {error && <p role="alert" className="mt-1 text-xs text-[var(--danger)]">{error}</p>}
       </BlockPopover>

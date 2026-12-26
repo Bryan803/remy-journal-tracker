@@ -60,6 +60,9 @@ async function HabitsPage({ searchParams }: { searchParams: Promise<{ page?: str
 
   const fetchedHabits = (habitsResult.data ?? []) as HabitWithCategory[];
   const shownHabits = fetchedHabits.slice(0, PAGE_SIZE);
+  // Completions of hidden private habits must not reach the browser.
+  const shownIds = new Set(shownHabits.map((habit) => habit.id));
+  const completions = ((completionsResult.data ?? []) as HabitCompletion[]).filter((completion) => shownIds.has(completion.habit_id));
   // A failed history read shows no chips rather than guessing.
   const streaks = history ? streakChipsAsOf(shownHabits, history, today, timeZone, breaks.days) : {};
 
@@ -79,7 +82,7 @@ async function HabitsPage({ searchParams }: { searchParams: Promise<{ page?: str
     </div>
     <HabitList
       habits={shownHabits}
-      completions={(completionsResult.data ?? []) as HabitCompletion[]}
+      completions={completions}
       streaks={streaks}
       page={page}
       hasNextPage={fetchedHabits.length > PAGE_SIZE}

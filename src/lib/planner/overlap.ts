@@ -1,7 +1,7 @@
 import { segmentForDate } from '@/lib/planner/segments';
 import type { PlannerOccurrence } from '@/types/planner';
 
-export interface PlannerLayoutOptions {
+interface PlannerLayoutOptions {
   /** Pixels per hour on the time axis. */
   hourHeight: number;
   /** Smallest drawn block length in pixels (height when vertical, width when horizontal). */

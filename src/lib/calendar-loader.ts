@@ -7,14 +7,10 @@ import {
 import { loadUserBreaks } from '@/lib/breaks/server';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 import { loadProfileForUser } from '@/lib/auth/current';
+import { loadStatisticsCompletions } from '@/lib/stats/completion-reads';
+import { loadStatisticsTaskRows } from '@/lib/stats/task-reads';
 import type { createClient } from '@/lib/supabase/server';
-import type {
-  DayTask,
-  DayTaskAssignmentEvent,
-  DayTaskState,
-  Habit,
-  HabitCompletion,
-} from '@/types/database';
+import type { Habit } from '@/types/database';
 
 type ServerSupabaseClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -93,38 +89,14 @@ export async function loadCalendarRangeForUser({
   const [
     habitsResult,
     completionsResult,
-    dayTasksResult,
-    dayTaskStatesResult,
-    assignmentEventsResult,
+    taskRows,
     journalsResult,
     remindersResult,
     loadedBreaks,
   ] = await Promise.all([
     habitsQuery,
-    supabase
-      .from('habit_completions')
-      .select('*, habits!inner(user_id)')
-      .eq('habits.user_id', userId)
-      .gte('completed_date', startDateKey)
-      .lte('completed_date', endDateKey),
-    supabase
-      .from('day_tasks')
-      .select('*')
-      .eq('user_id', userId)
-      .order('task_date')
-      .order('created_at'),
-    supabase
-      .from('day_task_states')
-      .select('*')
-      .eq('user_id', userId)
-      .lte('state_date', endDateKey)
-      .order('state_date'),
-    supabase
-      .from('day_task_assignment_events')
-      .select('*')
-      .eq('user_id', userId)
-      .lt('effective_at', remindersEnd)
-      .order('effective_at'),
+    loadStatisticsCompletions(supabase, { userId, startDateKey, endDateKey, includePrivate }),
+    loadStatisticsTaskRows(supabase, userId, endDateKey),
     journalsQuery,
     remindersQuery,
     loadUserBreaks(supabase, userId, startDateKey, endDateKey),
@@ -137,12 +109,12 @@ export async function loadCalendarRangeForUser({
     { startDateKey, endDateKey, timeZone, failureThreshold },
     {
       habits: visibleHabits,
-      completions: ((completionsResult.data ?? []) as HabitCompletion[]).filter(
+      completions: (completionsResult.data ?? []).filter(
         (completion) => visibleHabitIds.has(completion.habit_id)
       ),
-      dayTasks: (dayTasksResult.data ?? []) as DayTask[],
-      dayTaskStates: (dayTaskStatesResult.data ?? []) as DayTaskState[],
-      assignmentEvents: (assignmentEventsResult.data ?? []) as DayTaskAssignmentEvent[],
+      dayTasks: taskRows.dayTasks.data ?? [],
+      dayTaskStates: taskRows.taskStates.data ?? [],
+      assignmentEvents: taskRows.assignmentEvents.data ?? [],
       journalDates: (journalsResult.data ?? []).map(
         (entry: { entry_date: string }) => entry.entry_date
       ),

@@ -1,7 +1,7 @@
 import type { Habit } from '@/types/database';
 import type { PlannerBlock, PlannerOccurrence } from '@/types/planner';
 
-export interface SelectUnplannedDueHabitsInput {
+interface SelectUnplannedDueHabitsInput {
   /** All visible habits (used to resolve any habit-block links). */
   habits: Habit[];
   /** Habits already computed as due on the selected date (may contain duplicates). */

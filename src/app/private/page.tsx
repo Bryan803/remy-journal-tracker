@@ -1,4 +1,4 @@
-import { getCurrentUserClaims } from '@/lib/auth/current';
+import { getCurrentProfile, getCurrentUserClaims } from '@/lib/auth/current';
 import { createClient } from '@/lib/supabase/server';
 import { withServerTimingPage } from '@/lib/server-timing';
 import { redirect } from 'next/navigation';
@@ -50,7 +50,7 @@ async function PrivatePage() {
     );
   }
 
-  const [habits, entries, notes] = await Promise.all([
+  const [habits, entries, notes, { data: profile }] = await Promise.all([
     supabase
       .from('habits')
       .select('id, name, is_active')
@@ -66,6 +66,7 @@ async function PrivatePage() {
       .select('id, title, body, type, reminder_at, is_completed')
       .eq('is_private', true)
       .order('updated_at', { ascending: false }),
+    getCurrentProfile(),
   ]);
 
   return (
@@ -82,6 +83,7 @@ async function PrivatePage() {
         </Link>
       </div>
       <PrivateItems
+        timeZone={profile?.timezone ?? 'UTC'}
         habits={(habits.data ?? []) as PrivateHabitItem[]}
         initialEntries={(entries.data ?? []) as PrivateJournalItem[]}
         initialNotes={(notes.data ?? []) as PrivateNoteItem[]}

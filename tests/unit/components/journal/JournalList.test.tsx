@@ -7,6 +7,7 @@ describe('JournalList', () => {
     render(
       <JournalList
         userId="user-1"
+        timeZone="UTC"
         initialEntries={[
           {
             id: 'entry-1',

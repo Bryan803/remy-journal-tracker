@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import type { Habit, HabitCompletion, Category } from '@/types/database';
 import { YesNoHabit } from './YesNoHabit';
 import { CountHabit } from './CountHabit';
@@ -24,59 +23,15 @@ export function HabitTodayProgress({
   dateKey,
   userId,
 }: HabitTodayProgressProps) {
-  const [localCompletion, setLocalCompletion] = useState(completion);
-  const update = (next?: HabitCompletion) => next && setLocalCompletion(next);
-
+  const props = { habit, completion, dateKey };
   let control;
   switch (habit.type) {
-    case 'yes_no':
-      control = (
-        <YesNoHabit
-          habit={habit}
-          completion={localCompletion}
-          dateKey={dateKey}
-          onUpdate={update}
-        />
-      ); break;
-    case 'count':
-      control = (
-        <CountHabit
-          habit={habit}
-          completion={localCompletion}
-          dateKey={dateKey}
-          onUpdate={update}
-        />
-      ); break;
-    case 'timed':
-      control = (
-        <TimedHabit
-          habit={habit}
-          completion={localCompletion}
-          dateKey={dateKey}
-          onUpdate={update}
-        />
-      ); break;
-    case 'time':
-      control = (
-        <TimeHabit
-          habit={habit}
-          completion={localCompletion}
-          dateKey={dateKey}
-          onUpdate={update}
-        />
-      ); break;
-    case 'input':
-      control = (
-        <InputHabit
-          habit={habit}
-          completion={localCompletion}
-          dateKey={dateKey}
-          userId={userId}
-          onUpdate={update}
-        />
-      ); break;
-    case 'tracker':
-      control = <TrackerHabit habit={habit} completion={localCompletion} dateKey={dateKey} onUpdate={update} />;
+    case 'yes_no': control = <YesNoHabit {...props} />; break;
+    case 'count': control = <CountHabit {...props} />; break;
+    case 'timed': control = <TimedHabit {...props} />; break;
+    case 'time': control = <TimeHabit {...props} />; break;
+    case 'input': control = <InputHabit {...props} userId={userId} />; break;
+    case 'tracker': control = <TrackerHabit {...props} />;
   }
   return <div>{control}</div>;
 }

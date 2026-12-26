@@ -4,16 +4,18 @@ import { createClient } from '@/lib/supabase/server';
 import { addCalendarDays, assertDateKey, dateKeyFromDate, localDayIntervalUtc } from '@/lib/calendar-date';
 import { breakLookbackStart, loadUserBreaks } from '@/lib/breaks/server';
 import { calculateDailyProgress, getCarryoverDayTasksAsOf, getTaskAssignmentDateAsOf } from '@/lib/daily-progress';
-import { getHabitsDueOnDate } from '@/lib/habits/schedule-rules';
+import { isHabitAvailableOnDate, startOfMondayWeek } from '@/lib/habits/schedule-rules';
 import { loadHabitLatenessHistory } from '@/lib/habits/lateness-history';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 import { applyDayTaskStatesAsOf } from '@/lib/day-tasks/state';
-import type { Category, DayTask, DayTaskAssignmentEvent, DayTaskState, Habit, HabitCompletion, JournalEntry, Note, Profile } from '@/types/database';
+import { loadStatisticsCompletions } from '@/lib/stats/completion-reads';
+import { loadStatisticsTaskRows } from '@/lib/stats/task-reads';
+import type { Category, DayTask, Habit, HabitCompletion, JournalEntry, Note, Profile } from '@/types/database';
 
 /** The break covering the selected date, for the mark/remove controls. */
-export interface DayBreakRecord { id: string; start: string; end: string; label: string | null }
+interface DayBreakRecord { id: string; start: string; end: string; label: string | null }
 
-export type DayDetailHabit = Habit & { categories: Category | null };
+type DayDetailHabit = Habit & { categories: Category | null };
 
 export interface DayDetailData {
   userId: string;
@@ -21,6 +23,7 @@ export interface DayDetailData {
   todayKey: string;
   timeZone: string;
   habits: DayDetailHabit[];
+  /** The listed habits' completions for the whole Monday to Sunday week of `dateKey`: weekly counts need it. */
   completions: HabitCompletion[];
   /**
    * Completions from habitLatenessHistoryStart(todayKey) through todayKey for the listed habits (streak chips, and
@@ -60,13 +63,12 @@ export async function loadDayDetail(dateKey: string): Promise<DayDetailData> {
   const activeReminders = () => supabase.from('notes').select('*').eq('user_id', userId).eq('type', 'reminder').eq('is_completed', false).eq('is_dismissed', false).eq('is_private', false);
 
   const earliest = dateKey < todayKey ? dateKey : todayKey;
+  const weekStart = startOfMondayWeek(dateKey);
   const weekEnd = addCalendarDays(dateKey, 6);
-  const [habitsResult, completionsResult, allTasksResult, taskStatesResult, assignmentEventsResult, remindersResult, overdueResult, journalResult, unlocked, breaks, lateHistoryRows] = await Promise.all([
+  const [habitsResult, completionsResult, taskRows, remindersResult, overdueResult, journalResult, unlocked, breaks, lateHistoryRows] = await Promise.all([
     supabase.from('habits').select('*, categories (*)').eq('user_id', userId).eq('is_active', true).eq('is_private', false).order('name'),
-    supabase.from('habit_completions').select('*, habits!inner(user_id)').eq('habits.user_id', userId).eq('completed_date', dateKey),
-    supabase.from('day_tasks').select('*').eq('user_id', userId).order('task_date').order('created_at'),
-    supabase.from('day_task_states').select('*').eq('user_id', userId).lte('state_date', dateKey).order('state_date'),
-    supabase.from('day_task_assignment_events').select('*').eq('user_id', userId).lt('effective_at', end).order('effective_at'),
+    loadStatisticsCompletions(supabase, { userId, startDateKey: weekStart, endDateKey: addCalendarDays(weekStart, 6), includePrivate: false }),
+    loadStatisticsTaskRows(supabase, userId, dateKey),
     activeReminders().gte('reminder_at', start).lt('reminder_at', end).order('reminder_at'),
     dateKey === todayKey ? activeReminders().lt('reminder_at', start).order('reminder_at') : Promise.resolve({ data: [] }),
     supabase.from('journal_entries').select('*').eq('user_id', userId).eq('entry_date', dateKey).maybeSingle(),
@@ -77,22 +79,23 @@ export async function loadDayDetail(dateKey: string): Promise<DayDetailData> {
   ]);
 
   const habits = (habitsResult.data ?? []) as DayDetailHabit[];
-  const completions = (completionsResult.data ?? []) as HabitCompletion[];
   // Same privacy filter as Home: only completions of the habits this view lists.
   const visibleHabitIds = new Set(habits.map((habit) => habit.id));
+  const completions = (completionsResult.data ?? []).filter((completion) => visibleHabitIds.has(completion.habit_id));
   const lateHistory = lateHistoryRows?.filter((completion) => visibleHabitIds.has(completion.habit_id));
-  const assignmentEvents = (assignmentEventsResult.data ?? []) as DayTaskAssignmentEvent[];
-  const resolvedTasks = ((allTasksResult.data ?? []) as DayTask[]).flatMap((task) => {
+  const assignmentEvents = taskRows.assignmentEvents.data ?? [];
+  const resolvedTasks = (taskRows.dayTasks.data ?? []).flatMap((task) => {
     const assignmentDate = getTaskAssignmentDateAsOf(task, assignmentEvents, dateKey, timeZone);
     return assignmentDate ? [{ ...task, task_date: assignmentDate }] : [];
   });
-  const tasksAsOfDate = applyDayTaskStatesAsOf(resolvedTasks, (taskStatesResult.data ?? []) as DayTaskState[], dateKey);
+  const tasksAsOfDate = applyDayTaskStatesAsOf(resolvedTasks, taskRows.taskStates.data ?? [], dateKey);
   const assignedTasks = tasksAsOfDate.filter((task) => task.task_date === dateKey);
   const carryoverTasks = getCarryoverDayTasksAsOf(tasksAsOfDate, dateKey, timeZone);
   const journalEntry = (journalResult.data ?? null) as JournalEntry | null;
   const visibleJournalEntry = journalEntry?.is_private && !unlocked ? null : journalEntry;
   // Listed without breaks: on a break day these stay available for optional logging, while progress skips the day.
-  const applicableHabits = getHabitsDueOnDate(habits, dateKey, timeZone) as DayDetailHabit[];
+  // Includes weekly quota habits, which progress leaves out of the daily score.
+  const applicableHabits = habits.filter((habit) => isHabitAvailableOnDate(habit, dateKey, timeZone));
   const progress = calculateDailyProgress({ dateKey, timeZone, habits, completions, dayTasks: assignedTasks, breakDays: breaks.days });
 
   return {

@@ -1,7 +1,9 @@
 'use server';
 
+import { actionError } from '@/lib/action-error';
 import { revalidateViews } from '@/lib/revalidate-views';
-import { createClient } from '@/lib/supabase/server';
+import { getClaimsClient } from '@/lib/auth/server-client';
+import { selectAllPages } from '@/lib/supabase/paging';
 import { assertDateKey } from '@/lib/calendar-date';
 import { cleanName, cleanNote, MAX_BATCH_TASKS, normalizeTags, TASK_PRIORITIES, type TaskPriority } from '@/lib/tasks/fields';
 import { dayTaskNameFrom, profileTodayKey, validateDayTaskSchedule } from '@/lib/day-tasks/validation';
@@ -9,12 +11,6 @@ import { deleteDayTask, updateDayTask, type CreateDayTaskInput } from '@/actions
 import type { DayTask, Task } from '@/types/database';
 
 export interface TaskInput { name: string; note?: string | null; due_date?: string | null; tags?: string[] | string; priority?: TaskPriority }
-
-async function authenticatedClient() {
-  const supabase = await createClient();
-  const { data: claims, error } = await supabase.auth.getClaims();
-  return { supabase, userId: claims?.claims.sub, error };
-}
 
 /** Validates the user-editable fields. Create applies defaults; update keeps only the fields the caller sent. Unknown keys (rank, completed_at, user_id, effort) are never copied. */
 function validateTaskFields(input: Partial<TaskInput>, partial: boolean) {
@@ -48,9 +44,9 @@ async function lowestRank(supabase: unknown, userId: string) {
 
 export async function createTask(input: TaskInput & { effort?: never }) {
   let values;
-  try { values = validateTaskFields(input, false); } catch (error) { return { data: null, error: error as Error }; }
-  const { supabase, userId, error: authError } = await authenticatedClient();
-  if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
+  try { values = validateTaskFields(input, false); } catch (error) { return { data: null, error: actionError(error) }; }
+  const { supabase, userId } = await getClaimsClient();
+  if (!userId) return { data: null, error: new Error('Unauthorized') };
   const lowest = await lowestRank(supabase, userId);
   if (lowest.error) return { data: null, error: lowest.error };
   const result = await (supabase as any).from('tasks').insert({ user_id: userId, ...values, rank: lowest.min === null ? 0 : lowest.min - 1 }).select().single();
@@ -65,9 +61,9 @@ export async function createTasks(names: string[]) {
     if (!Array.isArray(names) || names.length === 0) throw new Error('Enter at least one task.');
     if (names.length > MAX_BATCH_TASKS) throw new Error(`Add at most ${MAX_BATCH_TASKS} tasks at a time.`);
     cleaned = names.map(cleanName);
-  } catch (error) { return { data: null, error: error as Error }; }
-  const { supabase, userId, error: authError } = await authenticatedClient();
-  if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
+  } catch (error) { return { data: null, error: actionError(error) }; }
+  const { supabase, userId } = await getClaimsClient();
+  if (!userId) return { data: null, error: new Error('Unauthorized') };
   const lowest = await lowestRank(supabase, userId);
   if (lowest.error) return { data: null, error: lowest.error };
   const start = lowest.min === null ? 0 : lowest.min - cleaned.length;
@@ -79,10 +75,10 @@ export async function createTasks(names: string[]) {
 
 export async function updateTask(taskId: string, input: Partial<TaskInput>) {
   let values;
-  try { values = validateTaskFields(input, true); } catch (error) { return { data: null, error: error as Error }; }
-  if (Object.keys(values).length === 0) return { data: null, error: new Error('Nothing to update.') };
-  const { supabase, userId, error: authError } = await authenticatedClient();
-  if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
+  try { values = validateTaskFields(input, true); } catch (error) { return { data: null, error: actionError(error) }; }
+  if (Object.keys(values).length === 0) return { data: null, error: actionError('Nothing to update.') };
+  const { supabase, userId } = await getClaimsClient();
+  if (!userId) return { data: null, error: new Error('Unauthorized') };
   const result = await (supabase as any).from('tasks').update(values).eq('id', taskId).eq('user_id', userId).select().single();
   if (result.error) return { data: null, error: result.error };
   refreshTasks();
@@ -90,14 +86,14 @@ export async function updateTask(taskId: string, input: Partial<TaskInput>) {
   // rename stands either way; a failed day rename is returned as the error so the caller can retry it.
   if (values.name !== undefined) {
     const synced = await (supabase as any).from('day_tasks').update({ name: dayTaskNameFrom(values.name) }).eq('source_task_id', taskId).eq('user_id', userId);
-    if (synced.error) return { data: result.data as Task, error: new Error('Renamed in your list, but not on its day. Try again.') };
+    if (synced.error) return { data: result.data as Task, error: actionError('Renamed in your list, but not on its day. Try again.') };
   }
   return { data: result.data as Task, error: null };
 }
 
 export async function deleteTask(taskId: string) {
-  const { supabase, userId, error: authError } = await authenticatedClient();
-  if (authError || !userId) return { error: new Error('Unauthorized') };
+  const { supabase, userId } = await getClaimsClient();
+  if (!userId) return { error: new Error('Unauthorized') };
   const result = await (supabase as any).from('tasks').delete().eq('id', taskId).eq('user_id', userId);
   if (!result.error) refreshTasks();
   return result;
@@ -105,9 +101,9 @@ export async function deleteTask(taskId: string) {
 
 /** `orderedIds` must be exactly the caller's open tasks; the RPC validates that and rewrites ranks atomically. */
 export async function reorderTasks(orderedIds: string[]) {
-  if (!Array.isArray(orderedIds)) return { data: null, error: new Error('Invalid task order.') };
-  const { supabase, error: authError, userId } = await authenticatedClient();
-  if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
+  if (!Array.isArray(orderedIds)) return { data: null, error: actionError('Invalid task order.') };
+  const { supabase, userId } = await getClaimsClient();
+  if (!userId) return { data: null, error: new Error('Unauthorized') };
   const result = await (supabase as any).rpc('reorder_list_tasks', { p_ordered_ids: orderedIds });
   if (result.error) return { data: null, error: result.error };
   refreshTasks();
@@ -120,9 +116,9 @@ export async function reorderTasks(orderedIds: string[]) {
  * moving a future day task to today first). Linked track/time tasks are rejected by the RPC.
  */
 export async function setTaskCompleted(taskId: string, completed: boolean) {
-  if (typeof completed !== 'boolean') return { data: null, error: new Error('Invalid request.') };
-  const { supabase, userId, error: authError } = await authenticatedClient();
-  if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
+  if (typeof completed !== 'boolean') return { data: null, error: actionError('Invalid request.') };
+  const { supabase, userId } = await getClaimsClient();
+  if (!userId) return { data: null, error: new Error('Unauthorized') };
   const todayKey = await profileTodayKey(supabase, userId);
   const result = await (supabase as any).rpc('set_list_task_completed', { p_task_id: taskId, p_today: todayKey, p_completed: completed });
   if (result.error) return { data: null, error: result.error };
@@ -133,9 +129,9 @@ export async function setTaskCompleted(taskId: string, completed: boolean) {
 /** Schedule a list task onto a day: creates the linked day task. The list task stays. */
 export async function scheduleTask(taskId: string, input: Omit<CreateDayTaskInput, 'name'>) {
   let validated;
-  try { validated = validateDayTaskSchedule(input); } catch (error) { return { data: null, error: error as Error }; }
-  const { supabase, userId, error: authError } = await authenticatedClient();
-  if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
+  try { validated = validateDayTaskSchedule(input); } catch (error) { return { data: null, error: actionError(error) }; }
+  const { supabase, userId } = await getClaimsClient();
+  if (!userId) return { data: null, error: new Error('Unauthorized') };
   const track = input.type === 'track';
   const result = await (supabase as any).rpc('schedule_list_task', {
     p_task_id: taskId,
@@ -161,21 +157,21 @@ export async function scheduleTask(taskId: string, input: Omit<CreateDayTaskInpu
 async function linkedDayTask(supabase: unknown, userId: string, taskId: string) {
   const result = await (supabase as any).from('day_tasks').select('*').eq('source_task_id', taskId).eq('user_id', userId).maybeSingle();
   if (result.error) return { data: null, error: result.error };
-  if (!result.data) return { data: null, error: new Error('This task is not scheduled.') };
+  if (!result.data) return { data: null, error: actionError('This task is not scheduled.') };
   return { data: result.data as DayTask, error: null };
 }
 
 /** Move a scheduled list task to another day, through the same validation and update as editing the day task. */
 export async function rescheduleTask(taskId: string, dateKey: string) {
-  try { assertDateKey(dateKey); } catch { return { data: null, error: new Error('Choose a valid date.') }; }
-  const { supabase, userId, error: authError } = await authenticatedClient();
-  if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
+  try { assertDateKey(dateKey); } catch { return { data: null, error: actionError('Choose a valid date.') }; }
+  const { supabase, userId } = await getClaimsClient();
+  if (!userId) return { data: null, error: new Error('Unauthorized') };
   const linked = await linkedDayTask(supabase, userId, taskId);
   if (!linked.data) return { data: null, error: linked.error };
   const dayTask = linked.data;
   const completed = await (supabase as any).rpc('day_task_completed_at', { p_day_task_id: dayTask.id });
   if (completed.error) return { data: null, error: completed.error };
-  if (completed.data) return { data: null, error: new Error('This task is done. Un-tick it before moving it.') };
+  if (completed.data) return { data: null, error: actionError('This task is done. Un-tick it before moving it.') };
   const result = await updateDayTask(dayTask.id, {
     name: dayTaskNameFrom(dayTask.name),
     taskDate: dateKey,
@@ -189,8 +185,8 @@ export async function rescheduleTask(taskId: string, dateKey: string) {
 
 /** Remove a list task from its day: deletes the linked day task only (a completed one keeps the task done). */
 export async function unscheduleTask(taskId: string) {
-  const { supabase, userId, error: authError } = await authenticatedClient();
-  if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
+  const { supabase, userId } = await getClaimsClient();
+  if (!userId) return { data: null, error: new Error('Unauthorized') };
   const linked = await linkedDayTask(supabase, userId, taskId);
   if (!linked.data) return { data: null, error: linked.error };
   const result = await deleteDayTask(linked.data.id);
@@ -199,8 +195,8 @@ export async function unscheduleTask(taskId: string) {
   return { data: { id: taskId }, error: null };
 }
 
-export interface ImportTaskItem { name: string; effort?: number | null; due_date?: string | null; tags?: string[] | string; priority?: TaskPriority }
-export interface ImportTasksResult { inserted: number; skipped: number; invalid: number; tasks: Task[] }
+interface ImportTaskItem { name: string; effort?: number | null; due_date?: string | null; tags?: string[] | string; priority?: TaskPriority }
+interface ImportTasksResult { inserted: number; skipped: number; invalid: number; tasks: Task[] }
 
 function validateImportItem(item: ImportTaskItem) {
   const values = validateTaskFields(item, false) as { name: string };
@@ -209,22 +205,21 @@ function validateImportItem(item: ImportTaskItem) {
   return { ...values, effort };
 }
 
-
 /**
  * Bulk-import backlog tasks (Task 24). Authenticated, capped at 500 items per call. Server-side
  * validation and case-insensitive de-duplication against both the payload and the existing backlog;
  * new rows are inserted in one batch above the existing tasks (min rank - count), in file order.
  */
 export async function importTasks(items: ImportTaskItem[]): Promise<{ data: ImportTasksResult | null; error: Error | null }> {
-  const { supabase, userId, error: authError } = await authenticatedClient();
-  if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
-  if (!Array.isArray(items)) return { data: null, error: new Error('Invalid import payload.') };
-  if (items.length > 500) return { data: null, error: new Error('Import is limited to 500 tasks at a time.') };
+  const { supabase, userId } = await getClaimsClient();
+  if (!userId) return { data: null, error: new Error('Unauthorized') };
+  if (!Array.isArray(items)) return { data: null, error: actionError('Invalid import payload.') };
+  if (items.length > 500) return { data: null, error: actionError('Import is limited to 500 tasks at a time.') };
 
-  const existing = await (supabase as any).from('tasks').select('name, rank').eq('user_id', userId);
-  if (existing.error) return { data: null, error: existing.error };
-  const seen = new Set<string>(((existing.data ?? []) as Array<{ name: string }>).map((task) => task.name.trim().toLowerCase()));
-  const minRank = ((existing.data ?? []) as Array<{ rank: number }>).reduce<number | null>((min, task) => (min === null ? task.rank : Math.min(min, task.rank)), null);
+  const existing = await selectAllPages<{ name: string; rank: number }>((start, end) => (supabase as any).from('tasks').select('name, rank').eq('user_id', userId).order('id').range(start, end));
+  if (existing.error) return { data: null, error: actionError(existing.error.message) };
+  const seen = new Set<string>(existing.data.map((task) => task.name.trim().toLowerCase()));
+  const minRank = existing.data.reduce<number | null>((min, task) => (min === null ? task.rank : Math.min(min, task.rank)), null);
 
   let invalid = 0;
   let skipped = 0;

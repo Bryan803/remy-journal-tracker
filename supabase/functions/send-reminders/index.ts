@@ -2,7 +2,7 @@
 // Expands each subscribed user's Planner events + habit/task blocks, collects reminders whose fire
 // time fell in the catch-up window plus one daily "Late N days" nudge per undone item (merged with that item's
 // at-start reminder when both fall in the same tick; block reminders and nudges are skipped on break days), claims each in
-// reminder_deliveries (dedupe), then sends Web Push. Pure logic lives in ../_shared (unit-tested).
+// reminder_deliveries (dedupe), then sends Web Push; a claim is released only if a temporary error stopped every send. Pure logic lives in ../_shared (unit-tested).
 
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
@@ -28,14 +28,17 @@ import {
   reminderTtlSeconds,
 } from '../_shared/reminders.ts';
 
-// ponytail: 5-min catch-up window so a skipped/late cron tick still delivers; the
+// shortcut: 5-min catch-up window so a skipped/late cron tick still delivers; the
 // reminder_deliveries unique key makes re-scanning the same window idempotent.
 const CATCH_UP_MINUTES = 5;
 const DELIVERY_RETENTION_DAYS = 14;
 const NUDGE_TTL_SECONDS = 15 * 60;
-// PostgREST caps each response (Supabase default max_rows = 1000). History reads are paged so a missing
-// completion can never read as "undone" and nudge wrongly. Keep this equal to the project's max_rows.
+// PostgREST caps each response (Supabase default max_rows = 1000). Growing reads are paged so a missing
+// completion or exception can never nudge or remind wrongly. Keep this equal to the project's max_rows.
 const PAGE_SIZE = 1000;
+const EVENT_COLUMNS = 'id, calendar_id, title, is_all_day, start_date, start_time, recurrence, recurrence_until, reminder_offsets';
+const BLOCK_COLUMNS = 'id, source_type, task_id, habit_id, start_date, start_time, reminder_offsets, quota_weekdays';
+const BLOCK_EXCEPTION_COLUMNS = 'block_id, original_date, is_skipped, moved_date, start_time';
 
 Deno.serve(async () => {
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
@@ -76,33 +79,60 @@ Deno.serve(async () => {
       const historyStart = startOfCalendarWeek(addCalendarDays(todayKey, -NUDGE_LOOKBACK_DAYS));
 
       // Private calendars/habits are excluded: notification titles show on the lock screen.
-      // Blocks and block exceptions are paged: a truncated skip/move list would turn into false "late" nudges.
+      // Events, blocks and their exceptions are paged: a truncated skip/move list would remind or nudge wrongly.
       // Break days (B6/B7) are read like the profile: a failed read skips the user this tick (selectAll throws) rather
       // than nudging or reminding someone who is on a break.
-      const [calendars, events, eventExceptions, habits, userBlocks, blockExceptions, userBreaks] = await Promise.all([
+      const [calendars, windowEvents, eventExceptions, habits, windowBlocks, historyExceptions, userBreaks] = await Promise.all([
         supabase.from('planner_calendars').select('id').eq('user_id', userId).eq('is_visible', true).eq('is_private', false),
-        supabase.from('planner_events').select('id, calendar_id, title, is_all_day, start_date, start_time, recurrence, reminder_offsets')
-          .eq('user_id', userId).lte('start_date', rangeEnd).or(`recurrence_until.is.null,recurrence_until.gte.${rangeStart}`),
-        supabase.from('planner_event_exceptions').select('event_id, original_date, is_cancelled, moved_date, override_data').eq('user_id', userId),
+        selectAll((from, to) => supabase.from('planner_events').select(EVENT_COLUMNS)
+          .eq('user_id', userId).lte('start_date', rangeEnd).or(`recurrence_until.is.null,recurrence_until.gte.${rangeStart}`)
+          .order('id').range(from, to)),
+        selectAll((from, to) => supabase.from('planner_event_exceptions').select('event_id, original_date, is_cancelled, moved_date, override_data')
+          .eq('user_id', userId).order('event_id').order('original_date').range(from, to)),
         supabase.from('habits').select('id, name, type, tracker_mode, target_value, schedule_type, schedule_config, created_at')
           .eq('user_id', userId).eq('is_active', true).eq('is_private', false),
-        selectAll((from, to) => supabase.from('planner_blocks')
-          .select('id, source_type, task_id, habit_id, start_date, start_time, reminder_offsets, quota_weekdays')
+        selectAll((from, to) => supabase.from('planner_blocks').select(BLOCK_COLUMNS)
           .eq('user_id', userId).eq('is_enabled', true).lte('start_date', rangeEnd).order('id').range(from, to)),
         // Only exceptions that can touch the history window or the reminder range (both start on/after historyStart).
-        selectAll((from, to) => supabase.from('planner_block_exceptions').select('block_id, original_date, is_skipped, moved_date, start_time')
+        selectAll((from, to) => supabase.from('planner_block_exceptions').select(BLOCK_EXCEPTION_COLUMNS)
           .eq('user_id', userId).or(`original_date.gte.${historyStart},moved_date.gte.${historyStart}`)
           .order('block_id').order('original_date').range(from, to)),
         selectAll<{ start_date: string; end_date: string }>((from, to) => supabase.from('user_breaks').select('start_date, end_date')
           .eq('user_id', userId).lte('start_date', rangeEnd).gte('end_date', historyStart)
           .order('start_date').order('id').range(from, to)),
       ]);
-      const firstError = [calendars, events, eventExceptions, habits].find((r) => r.error)?.error;
+      const firstError = [calendars, habits].find((r) => r.error)?.error;
       if (firstError) throw new Error(firstError.message);
+
+      // An occurrence can be moved into the range from a series or block whose own dates lie outside it.
+      const movedInParents = (rows: { id: string }[], exceptions: { parentId: string; moved_date: string | null }[], from: string) => {
+        const loaded = new Set(rows.map((row) => row.id));
+        return [...new Set(exceptions
+          .filter((item) => item.moved_date && item.moved_date >= from && item.moved_date <= rangeEnd && !loaded.has(item.parentId))
+          .map((item) => item.parentId))];
+      };
+      const events = [...windowEvents, ...await selectAllIn(
+        movedInParents(windowEvents, eventExceptions.map((item) => ({ parentId: item.event_id, moved_date: item.moved_date })), rangeStart),
+        (ids, from, to) => supabase.from('planner_events').select(EVENT_COLUMNS)
+          .eq('user_id', userId).in('id', ids).order('id').range(from, to),
+      )];
+      // Blocks reach back over the whole history: an undone session pulled forward is nudged every day.
+      const userBlocks = [...windowBlocks, ...await selectAllIn(
+        movedInParents(windowBlocks, historyExceptions.map((item) => ({ parentId: item.block_id, moved_date: item.moved_date })), historyStart),
+        (ids, from, to) => supabase.from('planner_blocks').select(BLOCK_COLUMNS)
+          .eq('user_id', userId).eq('is_enabled', true).in('id', ids).order('id').range(from, to),
+      )];
+      // A one-off task block keeps its date forever, so its skip or move counts however old it is.
+      const taskBlockIds = userBlocks.filter((b) => b.source_type === 'task').map((b) => b.id as string);
+      const taskExceptions = await selectAllIn(taskBlockIds, (ids, from, to) => supabase.from('planner_block_exceptions')
+        .select(BLOCK_EXCEPTION_COLUMNS).eq('user_id', userId).in('block_id', ids)
+        .order('block_id').order('original_date').range(from, to));
+      const oneOff = new Set(taskBlockIds);
+      const blockExceptions = [...historyExceptions.filter((item) => !oneOff.has(item.block_id)), ...taskExceptions];
 
       const breakDays = breakDaySet(userBreaks, historyStart, rangeEnd);
       const visibleCalendars = new Set((calendars.data ?? []).map((c) => c.id));
-      const userEvents = (events.data ?? []).filter((e) => visibleCalendars.has(e.calendar_id));
+      const userEvents = events.filter((e) => visibleCalendars.has(e.calendar_id));
       const habitMap = new Map((habits.data ?? []).map((h) => [h.id, h as NudgeHabit]));
       const taskIds = [...new Set(userBlocks.flatMap((b) => (b.task_id ? [b.task_id as string] : [])))];
       // Only linked non-private habits: a private habit's history is never read.
@@ -138,8 +168,8 @@ Deno.serve(async () => {
       type Claim = { occurrenceKey: string; offsetMinutes: number; fireAtIso: string };
       // Claims every key of one push in ONE upsert statement (sorted for a fixed lock order). Postgres makes an
       // overlapping run wait on this run's uncommitted unique rows and then return 0 rows, so two runs can never both
-      // win part of a combined push. True when at least one key was newly claimed (a key left by an earlier send still
-      // lets a not-yet-sent key through, so it sends once, never twice and never zero). A failed statement claims nothing.
+      // win part of a combined push. Returns the newly claimed ids (a key left by an earlier send still lets a
+      // not-yet-sent key through, so it sends once, never twice and never zero). A failed statement claims nothing.
       const claimAll = async (claims: Claim[]) => {
         const rows = [...claims]
           .sort((a, b) => a.occurrenceKey.localeCompare(b.occurrenceKey) || a.offsetMinutes - b.offsetMinutes)
@@ -147,38 +177,49 @@ Deno.serve(async () => {
         const { data: claimed, error: claimError } = await supabase.from('reminder_deliveries')
           .upsert(rows, { onConflict: 'user_id,occurrence_key,offset_minutes,fire_at', ignoreDuplicates: true })
           .select('id');
-        return !claimError && Boolean(claimed?.length);
+        return claimError ? [] : (claimed ?? []).map((row) => row.id as string);
       };
 
       // Claim every key first (all of them, so a combined push also blocks its separate twins), then send once
       // if any claim was won.
+      // shortcut: claims are per user, so one failed device is not retried once another received the push, and a run
+      // that dies before sending keeps its claim; track delivery per subscription if that happens in practice.
       const deliver = async (
         claims: Claim[],
         message: (sendNow: Date) => { title: string; body: string; url: string; tag: string; ttl: number },
       ) => {
         const won = await claimAll(claims);
-        if (!won) return;
+        if (!won.length) return;
 
         // Body and TTL are computed at send time (after the claim) so a late tick never says "In N min".
         const { ttl, ...notification } = message(new Date());
         const payload = JSON.stringify(notification);
+        let delivered = 0;
+        let temporary = false;
         for (const sub of userSubs) {
           try {
             await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, { TTL: ttl, urgency: 'high' });
             sent += 1;
+            delivered += 1;
           } catch (error) {
             const { statusCode, body } = error as { statusCode?: number; body?: string };
             console.error('push failed', statusCode, body, sub.endpoint.slice(0, 40));
             failures.push({ status: statusCode, body });
+            temporary ||= !statusCode || statusCode === 408 || statusCode === 429 || statusCode >= 500;
             if (statusCode === 404 || statusCode === 410) {
               await supabase.from('push_subscriptions').delete().eq('user_id', userId).eq('endpoint', sub.endpoint);
             }
           }
         }
+        // Nobody got it and it may work in a minute: free this run's claims so the next tick retries.
+        if (!delivered && temporary) {
+          const { error } = await supabase.from('reminder_deliveries').delete().eq('user_id', userId).in('id', won);
+          if (error) console.error('claim release failed', userId, error.message);
+        }
       };
 
       const occurrences = [
-        ...expandEventOccurrences(userEvents, eventExceptions.data ?? [], rangeStart, rangeEnd),
+        ...expandEventOccurrences(userEvents, eventExceptions, rangeStart, rangeEnd),
         // Block occurrences carry isDone so after-start reminders are skipped once the item is done
         // (and drop after-start offsets when done state is unknown).
         ...expandBlockOccurrencesWithDone(sources, rangeStart, rangeEnd),

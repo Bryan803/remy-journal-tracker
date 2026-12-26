@@ -1,15 +1,17 @@
-import { getCurrentUserClaims } from '@/lib/auth/current';
+import { getCurrentProfile, getCurrentUserClaims } from '@/lib/auth/current';
 import { createClient } from '@/lib/supabase/server';
 import { withServerTimingPage } from '@/lib/server-timing';
 import { redirect } from 'next/navigation';
 import { JournalList, TodayJournalLink } from '@/components/journal';
 import { buttonClass } from '@/components/ui';
 import type { JournalListItem } from '@/types/database';
+import { PlusIcon } from '@/components/ui/strokeIcon';
 
 export const dynamic = 'force-dynamic';
 
 async function JournalPage() {
-  const [supabase, { data: claimsData }] = await Promise.all([createClient(), getCurrentUserClaims()]);
+  const [supabase, { data: claimsData }, { data: profile }] = await Promise.all([createClient(), getCurrentUserClaims(), getCurrentProfile()]);
+  const timeZone = profile?.timezone ?? 'UTC';
   const userId = claimsData?.claims.sub;
 
   if (!userId) {
@@ -33,33 +35,15 @@ async function JournalPage() {
             Small moments, held onto a little longer.
           </p>
         </div>
-        <TodayJournalLink className={buttonClass('primary', 'md')}>
+        <TodayJournalLink timeZone={timeZone} className={buttonClass('primary', 'md')}>
           <PlusIcon className="w-5 h-5" />
           <span className="hidden sm:inline">Write today</span>
           <span className="sm:hidden">New</span>
         </TodayJournalLink>
       </div>
 
-      <JournalList userId={userId} initialEntries={(entries ?? []) as JournalListItem[]} />
+      <JournalList userId={userId} timeZone={timeZone} initialEntries={(entries ?? []) as JournalListItem[]} />
     </div>
-  );
-}
-
-function PlusIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-        d="M12 4v16m8-8H4"
-      />
-    </svg>
   );
 }
 

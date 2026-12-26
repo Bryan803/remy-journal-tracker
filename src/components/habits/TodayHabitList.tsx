@@ -56,12 +56,14 @@ interface TodayHabitListProps {
 
 type HabitRow = { key: string; habit: HabitWithCategory; dateKey: string; carried: boolean };
 
-export const BREAK_PAUSED_LINE = 'Habits are paused while you’re away.';
+const BREAK_PAUSED_LINE = 'Habits are paused while you’re away.';
 
 export function TodayHabitList({ habits, completions, dateKey, todayKey, timeZone, userId, onUpdate, heading = "Today's Habits", lateHistory, breakDays, completionStore, hideMetWeeklyQuotas = false, carriedRows }: TodayHabitListProps) {
   const [ownedStore] = useState(() => completionStore ?? createHabitCompletionStore(completions, onUpdate));
   const store = completionStore ?? ownedStore;
   const localCompletions = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  // A passed-in store is kept current by its owner.
+  useEffect(() => { if (!completionStore) store.mergeServerRows(completions); }, [completionStore, store, completions]);
   const breakSet = useMemo(() => new Set(breakDays ?? []), [breakDays]);
   const onBreak = breakSet.has(dateKey);
   const dueHabits = useMemo(() => getHabitsDueOnDate(habits, dateKey, timeZone) as HabitWithCategory[], [habits, dateKey, timeZone]);

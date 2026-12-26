@@ -1,7 +1,11 @@
 'use server';
 
-import { createClient } from '@/lib/supabase/server';
+import { getUserClient } from '@/lib/auth/server-client';
+import { scheduleSupportsCarryOver } from '@/lib/habits/carry-over';
+import { scheduleConfigProblem } from '@/lib/habits/schedule-rules';
+import { isPrivacyUnlocked } from '@/lib/privacy';
 import { revalidateApp } from '@/lib/revalidate-views';
+import { CATEGORY_NAME_MAX, HABIT_DESCRIPTION_MAX, HABIT_NAME_MAX, TRACKER_LABEL_MAX } from '@/lib/text-limits';
 import type { HabitType, ScheduleType, ScheduleConfig, TrackerMode } from '@/types/database';
 
 interface ImportResult {
@@ -17,6 +21,10 @@ interface HabitImportData {
   type: HabitType;
   target_value?: number | null;
   target_unit?: string | null;
+  increment_step?: number | null;
+  allow_over_target?: boolean;
+  carry_over?: boolean;
+  is_private?: boolean;
   target_time?: string | null;
   tracker_positive_label?: string | null;
   tracker_negative_label?: string | null;
@@ -44,62 +52,23 @@ function validateScheduleType(type: any): type is ScheduleType {
   return VALID_SCHEDULE_TYPES.includes(type);
 }
 
-function validateScheduleConfig(
-  scheduleType: ScheduleType,
-  config: any
-): { valid: boolean; error?: string } {
-  if (scheduleType === 'daily') {
-    return { valid: true };
-  }
-
-  if (scheduleType === 'specific_days') {
-    if (!config.days || !Array.isArray(config.days)) {
-      return { valid: false, error: 'specific_days requires days array' };
-    }
-    if (
-      !config.days.every((d: any) => typeof d === 'number' && d >= 0 && d <= 6)
-    ) {
-      return { valid: false, error: 'days must be numbers 0-6' };
-    }
-    return { valid: true };
-  }
-
-  if (scheduleType === 'times_per_week') {
-    if (!config.times || typeof config.times !== 'number' || config.times < 1) {
-      return { valid: false, error: 'times_per_week requires times > 0' };
-    }
-    return { valid: true };
-  }
-
-  if (scheduleType === 'every_x_days') {
-    if (
-      !config.interval ||
-      typeof config.interval !== 'number' ||
-      config.interval < 1
-    ) {
-      return { valid: false, error: 'every_x_days requires interval > 0' };
-    }
-    if (!config.start_date || typeof config.start_date !== 'string') {
-      return { valid: false, error: 'every_x_days requires start_date string' };
-    }
-    return { valid: true };
-  }
-
-  return { valid: false, error: 'Unknown schedule type' };
-}
-
 function sanitizeString(str: any): string {
   if (typeof str !== 'string') return '';
-  return str
-    .replace(/[<>\"\'&]/g, '')
-    .trim()
-    .slice(0, 500);
+  return str.replace(/[<>]/g, '').trim();
+}
+
+function lengthProblem(label: string, value: string | null | undefined, max: number): string | null {
+  return value && value.length > max ? `${label} must be ${max} characters or fewer` : null;
 }
 
 function validateHabitImportData(
   habit: any,
   index: number
 ): { valid: boolean; error?: string; sanitized?: HabitImportData } {
+  if (!habit || typeof habit !== 'object' || Array.isArray(habit)) {
+    return { valid: false, error: `Habit ${index + 1}: must be a habit object` };
+  }
+
   if (
     !habit.name ||
     typeof habit.name !== 'string' ||
@@ -122,15 +91,14 @@ function validateHabitImportData(
     };
   }
 
-  const scheduleValidation = validateScheduleConfig(
-    habit.schedule_type,
-    habit.schedule_config || {}
-  );
-  if (!scheduleValidation.valid) {
-    return {
-      valid: false,
-      error: `Habit ${index + 1}: ${scheduleValidation.error}`,
-    };
+  const scheduleProblem = scheduleConfigProblem(habit.schedule_type, habit.schedule_config);
+  if (scheduleProblem) {
+    return { valid: false, error: `Habit ${index + 1}: ${scheduleProblem}` };
+  }
+
+  const step = habit.type === 'count' ? habit.increment_step ?? 1 : null;
+  if (step !== null && (!Number.isInteger(step) || step < 1 || step > 10000)) {
+    return { valid: false, error: `Habit ${index + 1}: Increment step must be an integer from 1 to 10000.` };
   }
 
   const sanitized: HabitImportData = {
@@ -145,11 +113,15 @@ function validateHabitImportData(
       /^\d{2}:\d{2}(:\d{2})?$/.test(habit.target_time ?? '')
         ? habit.target_time.slice(0, 5)
         : null,
+    increment_step: step,
+    allow_over_target: (habit.type === 'count' || habit.schedule_type === 'times_per_week') && habit.allow_over_target === true,
+    carry_over: scheduleSupportsCarryOver(habit.schedule_type) && habit.carry_over === true,
+    is_private: habit.is_private === true,
     tracker_positive_label: habit.type === 'tracker'
-      ? sanitizeString(habit.tracker_positive_label || 'Yes').slice(0, 80) || 'Yes'
+      ? sanitizeString(habit.tracker_positive_label) || 'Yes'
       : 'Yes',
     tracker_negative_label: habit.type === 'tracker'
-      ? sanitizeString(habit.tracker_negative_label || 'No').slice(0, 80) || 'No'
+      ? sanitizeString(habit.tracker_negative_label) || 'No'
       : 'No',
     tracker_mode: habit.type === 'tracker' && habit.tracker_mode === 'number' ? 'number' : 'choice',
     schedule_type: habit.schedule_type,
@@ -163,18 +135,21 @@ function validateHabitImportData(
     is_active: typeof habit.is_active === 'boolean' ? habit.is_active : true,
   };
 
+  const tooLong =
+    lengthProblem('Name', sanitized.name, HABIT_NAME_MAX) ??
+    lengthProblem('Description', sanitized.description, HABIT_DESCRIPTION_MAX) ??
+    lengthProblem('Unit', sanitized.target_unit, TRACKER_LABEL_MAX) ??
+    lengthProblem('Tracker label', sanitized.tracker_positive_label, TRACKER_LABEL_MAX) ??
+    lengthProblem('Tracker label', sanitized.tracker_negative_label, TRACKER_LABEL_MAX) ??
+    lengthProblem('Category name', sanitized.category_name, CATEGORY_NAME_MAX);
+  if (tooLong) return { valid: false, error: `Habit ${index + 1}: ${tooLong}` };
+
   return { valid: true, sanitized };
 }
 
 export async function importHabits(jsonData: string): Promise<ImportResult> {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
+  const { supabase, user } = await getUserClient();
+  if (!user) {
     return {
       success: false,
       imported: 0,
@@ -213,6 +188,8 @@ export async function importHabits(jsonData: string): Promise<ImportResult> {
     (existingHabits || []).map((h: any) => h.name.toLowerCase())
   );
 
+  const privateUnlocked = await isPrivacyUnlocked();
+  const categoryIds = new Map<string, string>();
   let imported = 0;
   let skipped = 0;
   const errors: string[] = [];
@@ -227,6 +204,11 @@ export async function importHabits(jsonData: string): Promise<ImportResult> {
     }
 
     const habit = validation.sanitized;
+    if (habit.is_private && !privateUnlocked) {
+      errors.push(`Habit ${i + 1}: unlock Private to import a private habit`);
+      skipped++;
+      continue;
+    }
     let finalName = habit.name;
 
     if (existingNames.has(habit.name.toLowerCase())) {
@@ -236,11 +218,17 @@ export async function importHabits(jsonData: string): Promise<ImportResult> {
       }
       finalName = `${habit.name} (${counter})`;
     }
+    const renamedTooLong = lengthProblem('Name', finalName, HABIT_NAME_MAX);
+    if (renamedTooLong) {
+      errors.push(`Habit ${i + 1}: ${renamedTooLong} once a number is added to this duplicate name`);
+      skipped++;
+      continue;
+    }
 
     existingNames.add(finalName.toLowerCase());
 
-    let categoryId: string | null = null;
-    if (habit.category_name && habit.category_color) {
+    let categoryId: string | null = (habit.category_name && categoryIds.get(habit.category_name)) || null;
+    if (!categoryId && habit.category_name && habit.category_color) {
       const { data: existingCategory } = await supabase
         .from('categories')
         .select('id')
@@ -267,6 +255,7 @@ export async function importHabits(jsonData: string): Promise<ImportResult> {
           categoryId = newCategory.id;
         }
       }
+      if (categoryId) categoryIds.set(habit.category_name, categoryId);
     }
 
     const { error: insertError } = await (supabase as any)
@@ -278,6 +267,10 @@ export async function importHabits(jsonData: string): Promise<ImportResult> {
         type: habit.type,
         target_value: habit.target_value,
         target_unit: habit.target_unit,
+        increment_step: habit.increment_step,
+        allow_over_target: habit.allow_over_target,
+        carry_over: habit.carry_over,
+        is_private: habit.is_private,
         target_time: habit.target_time,
         tracker_positive_label: habit.tracker_positive_label,
         tracker_negative_label: habit.tracker_negative_label,

@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import type { createClient } from '@/lib/supabase/server';
 import type { HabitCompletion } from '@/types/database';
 import { selectAllPages } from '@/lib/supabase/paging';
@@ -8,9 +9,9 @@ type ServerSupabaseClient = Awaited<ReturnType<typeof createClient>>;
 /**
  * The user's habit completions from habitLatenessHistoryStart(todayKey) through todayKey (about 67 days), paged
  * past the API row limit: a truncated history would turn done days into false "late" badges. Returns undefined when
- * a read fails so callers show no badges instead of guessing. Callers still filter rows to their visible habits.
+ * a read fails so callers show no badges instead of guessing. Read once per render. Callers still filter rows to their visible habits.
  */
-export async function loadHabitLatenessHistory(supabase: ServerSupabaseClient, userId: string, todayKey: string): Promise<HabitCompletion[] | undefined> {
+export const loadHabitLatenessHistory = cache(async (supabase: ServerSupabaseClient, userId: string, todayKey: string): Promise<HabitCompletion[] | undefined> => {
   const result = await selectAllPages<HabitCompletion>((from, to) => supabase
     .from('habit_completions')
     .select('*, habits!inner(user_id)')
@@ -21,4 +22,4 @@ export async function loadHabitLatenessHistory(supabase: ServerSupabaseClient, u
     .order('id')
     .range(from, to));
   return result.data ?? undefined;
-}
+});

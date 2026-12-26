@@ -20,6 +20,9 @@ export interface PlannerAutoNotice {
   error: { label: string; partial: boolean } | null;
 }
 
+/** What restorePlannerBlockException answers when the block no longer is as the undone change left it. */
+export const STALE_UNDO_ERROR = 'This block was changed since, so nothing was undone.';
+
 export const EMPTY_AUTO_NOTICE: PlannerAutoNotice = Object.freeze({ moves: [], stuck: [], error: null }) as PlannerAutoNotice;
 
 export function isAutoNoticeEmpty(notice: PlannerAutoNotice) {

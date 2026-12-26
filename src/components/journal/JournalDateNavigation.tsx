@@ -1,20 +1,23 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { addDays, format, parseISO, subDays } from 'date-fns';
 import { buttonClass } from '@/components/ui';
+import { ChevronLeftIcon, ChevronRightIcon } from '@/components/ui/strokeIcon';
+import { useTodayKey } from './useTodayKey';
 
 interface JournalDateNavigationProps {
   date: string;
+  timeZone: string;
   mode?: 'read' | 'edit';
 }
 
 export function JournalDateNavigation({
   date,
+  timeZone,
   mode = 'read',
 }: JournalDateNavigationProps) {
-  const today = useBrowserToday();
+  const today = useTodayKey(timeZone);
   const currentDate = parseISO(date);
   const prevDate = format(subDays(currentDate, 1), 'yyyy-MM-dd');
   const nextDate = format(addDays(currentDate, 1), 'yyyy-MM-dd');
@@ -49,33 +52,5 @@ export function JournalDateNavigation({
         </Link>
       )}
     </div>
-  );
-}
-
-function useBrowserToday() {
-  return useSyncExternalStore(
-    subscribe,
-    () => format(new Date(), 'yyyy-MM-dd'),
-    () => null
-  );
-}
-
-function subscribe() {
-  return () => {};
-}
-
-function ChevronLeftIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-    </svg>
-  );
-}
-
-function ChevronRightIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-    </svg>
   );
 }

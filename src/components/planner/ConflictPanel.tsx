@@ -18,7 +18,7 @@ export interface PlannerSlotSearch {
   loadedThrough: string;
 }
 
-export type PlannerConflictRequest =
+type PlannerConflictRequest =
   | { type: 'move'; occurrence: PlannerOccurrence; slot: PlannerFreeSlot }
   | { type: 'skip'; occurrence: PlannerOccurrence }
   | { type: 'tray'; occurrence: PlannerOccurrence };

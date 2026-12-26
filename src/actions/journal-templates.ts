@@ -1,6 +1,7 @@
 'use server';
 
-import { createClient } from '@/lib/supabase/server';
+import { actionError } from '@/lib/action-error';
+import { getClaimsClient } from '@/lib/auth/server-client';
 import { revalidateViews } from '@/lib/revalidate-views';
 import type { JournalTemplate } from '@/types/database';
 
@@ -24,15 +25,8 @@ function validateTemplate(input: JournalTemplateInput): JournalTemplateInput | E
   return { ...input, name, description: input.description?.trim() || null };
 }
 
-async function authenticatedClient() {
-  const supabase = await createClient();
-  const { data: claims, error } = await supabase.auth.getClaims();
-  const userId = claims?.claims.sub;
-  return { supabase, userId: error ? undefined : userId };
-}
-
 export async function getJournalTemplates(): Promise<TemplatesResult> {
-  const { supabase, userId } = await authenticatedClient();
+  const { supabase, userId } = await getClaimsClient();
   if (!userId) return { data: [], error: new Error('Unauthorized') };
   const { data, error } = await (supabase as any)
     .from('journal_templates')
@@ -46,8 +40,8 @@ export async function getJournalTemplates(): Promise<TemplatesResult> {
 
 export async function createJournalTemplate(input: JournalTemplateInput): Promise<TemplateResult> {
   const validated = validateTemplate(input);
-  if (validated instanceof Error) return { data: null, error: validated };
-  const { supabase, userId } = await authenticatedClient();
+  if (validated instanceof Error) return { data: null, error: actionError(validated) };
+  const { supabase, userId } = await getClaimsClient();
   if (!userId) return { data: null, error: new Error('Unauthorized') };
   const { data, error } = await (supabase as any)
     .from('journal_templates')
@@ -60,8 +54,8 @@ export async function createJournalTemplate(input: JournalTemplateInput): Promis
 
 export async function updateJournalTemplate(id: string, input: JournalTemplateInput): Promise<TemplateResult> {
   const validated = validateTemplate(input);
-  if (validated instanceof Error) return { data: null, error: validated };
-  const { supabase, userId } = await authenticatedClient();
+  if (validated instanceof Error) return { data: null, error: actionError(validated) };
+  const { supabase, userId } = await getClaimsClient();
   if (!userId) return { data: null, error: new Error('Unauthorized') };
   const { data, error } = await (supabase as any)
     .from('journal_templates')
@@ -70,13 +64,13 @@ export async function updateJournalTemplate(id: string, input: JournalTemplateIn
     .eq('user_id', userId)
     .select()
     .maybeSingle();
-  if (!error && !data) return { data: null, error: new Error('Template not found.') };
+  if (!error && !data) return { data: null, error: actionError('Template not found.') };
   if (!error) revalidateViews('journalTemplates');
   return { data: data as JournalTemplate | null, error };
 }
 
 export async function deleteJournalTemplate(id: string): Promise<ActionResult> {
-  const { supabase, userId } = await authenticatedClient();
+  const { supabase, userId } = await getClaimsClient();
   if (!userId) return { error: new Error('Unauthorized') };
   const { error } = await (supabase as any).from('journal_templates').delete().eq('id', id).eq('user_id', userId);
   if (!error) revalidateViews('journalTemplates');

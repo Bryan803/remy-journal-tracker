@@ -44,3 +44,25 @@ describe('loadDayDetail lateness history', () => {
     expect((await loadDayDetail('2026-11-30')).lateHistory).toBeUndefined();
   });
 });
+
+describe('loadDayDetail habits and completions', () => {
+  const habit = (id: string, extra: object = {}) => ({ id, user_id: 'owner', name: id, schedule_type: 'daily', schedule_config: {}, created_at: '2026-11-01T00:00:00Z', categories: null, ...extra });
+
+  it('never returns completions of habits the view does not list', async () => {
+    mocks.history.mockResolvedValue([]);
+    mocks.tables.habit_completions = [entry('run'), { ...entry('private-habit'), input_text: 'private text', note: 'private note' }];
+    const detail = await loadDayDetail('2026-11-29');
+    expect(detail.completions.map((row) => row.habit_id)).toEqual(['run']);
+    expect(JSON.stringify(detail)).not.toContain('private');
+  });
+
+  it('lists weekly habits with their week of completions without adding them to the daily score', async () => {
+    mocks.history.mockResolvedValue([]);
+    mocks.tables.habits = [habit('swim', { schedule_type: 'times_per_week', schedule_config: { times: 3 } })];
+    mocks.tables.habit_completions = [{ ...entry('swim'), completed_date: '2026-11-24' }];
+    const detail = await loadDayDetail('2026-11-26');
+    expect(detail.habits.map((item) => item.id)).toEqual(['swim']);
+    expect(detail.completions.map((row) => row.completed_date)).toEqual(['2026-11-24']);
+    expect(detail.progress).toMatchObject({ habitsScheduled: 0, habitsCompleted: 0 });
+  });
+});

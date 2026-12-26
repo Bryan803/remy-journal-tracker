@@ -1,4 +1,4 @@
-export interface PlannerPreferences {
+interface PlannerPreferences {
   /** Start of the daily working window, `HH:MM` in the profile time zone. */
   workStart: string;
   /** End of the daily working window, `HH:MM`, always after `workStart`. */
@@ -18,7 +18,7 @@ export const DEFAULT_PLANNER_PREFERENCES: PlannerPreferences = Object.freeze({
   autoResolve: false,
 });
 
-export const WORKING_HOURS_STEP_MINUTES = 5;
+const WORKING_HOURS_STEP_MINUTES = 5;
 export const PLANNER_PREFERENCES_COLUMNS = 'planner_work_start, planner_work_end, planner_auto_resolve';
 
 const HOUR_MINUTE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;

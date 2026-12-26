@@ -11,9 +11,25 @@ vi.mock('@/actions/private-items', () => ({
 }));
 
 describe('PrivateItems', () => {
+  it.each([
+    ['Asia/Jakarta', 'Reminder · 25 December 2026, 01:00'],
+    ['America/Los_Angeles', 'Reminder · 24 December 2026, 10:00'],
+  ])('shows a reminder time in the profile zone %s', (timeZone, label) => {
+    render(
+      <PrivateItems
+        timeZone={timeZone}
+        habits={[]}
+        initialEntries={[]}
+        initialNotes={[{ id: 'note', title: 'Call', body: '', type: 'reminder', reminder_at: '2026-12-24T18:00:00Z', is_completed: false }]}
+      />,
+    );
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
   it('offers Archive for a private habit and Restore for an archived one, never Delete', () => {
     render(
       <PrivateItems
+        timeZone="UTC"
         habits={[{ id: 'read', name: 'Read', is_active: true }, { id: 'swim', name: 'Swim', is_active: false }]}
         initialEntries={[]}
         initialNotes={[]}

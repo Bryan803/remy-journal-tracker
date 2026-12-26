@@ -12,12 +12,11 @@ import type { ListTask, ListTaskStatus } from '@/lib/tasks/list';
 import { useAnnouncer } from '@/lib/ui/announcer';
 import type { DayTask } from '@/types/database';
 
-export interface TaskSheetProps {
+interface TaskSheetProps {
   task: ListTask;
   status: ListTaskStatus;
   /** Today in the profile time zone. */
   todayKey: string;
-  timeZone: string;
   onClose: () => void;
   /** The task after a change made here (fields, sub-items or its day), for the list behind the sheet. */
   onChanged: (task: ListTask) => void;
@@ -64,7 +63,7 @@ export function TaskSheet({ task, status, todayKey, onClose, onChanged, onDelete
   const [closing, setClosing] = useState<'idle' | 'saving' | 'blocked'>('idle');
   // Set when a close-time save has taken longer than CLOSE_WAIT_MS, so the way out is offered.
   const [slowClose, setSlowClose] = useState(false);
-  // Set when closing could not add the item still typed in the checklist box.
+  // Set when closing could not save a checklist change.
   const [itemUnsaved, setItemUnsaved] = useState(false);
   const itemsRef = useRef<TaskItemsEditorHandle>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -168,8 +167,8 @@ export function TaskSheet({ task, status, todayKey, onClose, onChanged, onDelete
   const close = async () => {
     if (closingNow.current) return;
     const noteFits = typed.current.note!.trim().length <= TASK_NOTE_MAX;
-    // A checklist item typed but not sent is added first (null when there is none).
-    const itemSave = itemsRef.current?.flush() ?? null;
+    // Unsaved checklist changes go first (null when there are none).
+    let itemSave = itemsRef.current?.flush() ?? null;
     // Nothing to save and nothing on its way: close straight away.
     if (!itemSave && !queue.current && noteFits && Object.keys(changes(typed.current, ALL_FIELDS)).length === 0) { onClose(); return; }
     closingNow.current = true;
@@ -185,7 +184,9 @@ export function TaskSheet({ task, status, todayKey, onClose, onChanged, onDelete
         ok = await save(ALL_FIELDS);
         if (Object.keys(changes(typed.current, ALL_FIELDS)).length === 0) break;
       }
-      const itemOk = itemSave ? await itemSave : true;
+      // Again if the checklist changed while its last save was on its way.
+      for (let round = 0; itemSave && round < 5 && await itemSave; round++) itemSave = itemsRef.current?.flush() ?? null;
+      const itemOk = !itemSave;
       if (!itemOk && mounted.current) setItemUnsaved(true);
       ok = ok && itemOk;
     } finally {

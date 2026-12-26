@@ -12,7 +12,7 @@ export interface BlockEditorForm {
   weekdays: number[];
 }
 
-export type BlockSavePlan =
+type BlockSavePlan =
   | { action: 'create'; input: PlannerBlockInput }
   | { action: 'update'; id: string; input: PlannerBlockInput }
   | { action: 'exception'; id: string; originalDate: string; input: { movedDate: string | null; startTime: string; durationMinutes: number } };

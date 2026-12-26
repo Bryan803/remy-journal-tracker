@@ -1,6 +1,7 @@
 import { LineCounter, parseDocument, stringify } from 'yaml';
 import { scheduleSupportsCarryOver } from '@/lib/habits/carry-over';
 import { validateWorkingHours } from '@/lib/planner/working-hours';
+import { scheduleConfigProblem } from '@/lib/habits/schedule-rules';
 import type { ScheduleType } from '@/types/database';
 
 // Table order is also import order: parents before children.
@@ -61,7 +62,7 @@ export const references: Record<string, Record<string, string>> = {
   planner_day_logs: { template_id: 'planner_log_templates' },
 };
 /** Columns added after backups first shipped: optional in a file, written as these defaults when absent or null. */
-export const importDefaults: Record<string, Record<string, unknown>> = {
+const importDefaults: Record<string, Record<string, unknown>> = {
   habits: { carry_over: false },
   habit_completions: { completed_late: false },
   planner_block_exceptions: { keep_in_place: false },
@@ -105,7 +106,19 @@ function safeJson(value: unknown, depth = 0): boolean {
   if (Array.isArray(value)) return value.every((item) => safeJson(item, depth + 1));
   return object(value) && Object.entries(value).every(([key, item]) => !['__proto__', 'constructor', 'prototype'].includes(key) && safeJson(item, depth + 1));
 }
-export function validateBackup(value: unknown, fail: (path: (string | number)[], message: string) => never = (path, message) => { throw new Error(`${path.join('.')}: ${message}`); }): Backup {
+type Fail = (path: (string | number)[], message: string) => never;
+const failAtPath: Fail = (path, message) => { throw new Error(`${path.join('.')}: ${message}`); };
+/** Import paths only: a download must keep working for an account that already holds an odd schedule. */
+export function checkSchedules(backup: Backup, fail: Fail = failAtPath): Backup {
+  for (const [section, tables] of Object.entries(backup.sections)) {
+    (tables.habits ?? []).forEach((row, index) => {
+      const problem = scheduleConfigProblem(row.schedule_type as ScheduleType, row.schedule_config);
+      if (problem) fail(['sections', section, 'habits', index, 'schedule_config'], problem);
+    });
+  }
+  return backup;
+}
+export function validateBackup(value: unknown, fail: Fail = failAtPath): Backup {
   if (!object(value)) return fail([], 'Expected a backup object');
   if (value.version !== 1) fail(['version'], 'Expected version 1');
   if (value.app !== 're;my') fail(['app'], 'Expected re;my');
@@ -153,16 +166,19 @@ export function validateBackup(value: unknown, fail: (path: (string | number)[],
   }
   return value as unknown as Backup;
 }
-export function parseBackup(source: string): Backup {
-  if (new TextEncoder().encode(source).length > 20 * 1024 * 1024) throw new Error('Backup exceeds 20 MB');
+/** `ownData` reads this account's own download back: the limits for untrusted files do not apply. */
+export function parseBackup(source: string, ownData = false): Backup {
+  if (!ownData && new TextEncoder().encode(source).length > 20 * 1024 * 1024) throw new Error('Backup exceeds 20 MB');
   const lines = new LineCounter();
   const doc = parseDocument(source, { lineCounter: lines, uniqueKeys: true });
   if (doc.errors.length) throw new Error(doc.errors[0].message);
-  return validateBackup(doc.toJS({ maxAliasCount: 20 }), (path, message) => {
+  const fail: Fail = (path, message) => {
     const node = doc.getIn(path, true) as { range?: number[] } | undefined;
     const line = lines.linePos(node?.range?.[0] ?? 0).line;
     throw new Error(`Line ${line}, ${path.join('.') || 'backup'}: ${message}`);
-  });
+  };
+  const backup = validateBackup(doc.toJS({ maxAliasCount: 20 }), fail);
+  return ownData ? backup : checkSchedules(backup, fail);
 }
 export function stringifyBackup(backup: Backup): string { return stringify(validateBackup(backup), { lineWidth: 0 }); }
 

@@ -1,5 +1,6 @@
 'use server';
 
+import { actionError } from '@/lib/action-error';
 import { withServerTiming } from '@/lib/server-timing';
 
 import { createClient } from '@/lib/supabase/server';
@@ -49,8 +50,8 @@ async function saveCompletion(params: RecordCompletionParams) {
   ]);
   const profileTimeZone = (profile as { timezone?: string } | null)?.timezone ?? 'UTC';
   const todayKey = dateKeyFromDate(new Date(), profileTimeZone);
-  try { assertResultDateEditable(dateKey, todayKey); } catch (error) { return { data: null, error: error as Error }; }
-  if (!habit || !isHabitAvailableOnDate(habit, dateKey, profileTimeZone)) return { data: null, error: new Error('Habit is not applicable on this date') };
+  try { assertResultDateEditable(dateKey, todayKey); } catch (error) { return { data: null, error: actionError(error) }; }
+  if (!habit || !isHabitAvailableOnDate(habit, dateKey, profileTimeZone)) return { data: null, error: actionError('Habit is not applicable on this date') };
   const loadBreaks = () => loadUserBreaks(supabase, userId, addCalendarDays(todayKey, -HABIT_LATENESS_LOOKBACK_DAYS), todayKey);
   const loadExisting = (): Promise<{ data: HabitCompletion | null; error: unknown }> =>
     (supabase as any).from('habit_completions').select('*').eq('habit_id', habitId).eq('completed_date', dateKey).maybeSingle();
@@ -59,16 +60,16 @@ async function saveCompletion(params: RecordCompletionParams) {
     // Failed reads are rejected: the carried day might be a break day, or already done on time.
     const [breaks, existing] = await Promise.all([loadBreaks(), loadExisting()]);
     if (breaks.error || existing.error || getCarryOverDateKey(habit as Habit, todayKey, profileTimeZone, breaks.days) !== dateKey) {
-      return { data: null, error: new Error('This day is not a carried-over day for this habit') };
+      return { data: null, error: actionError('This day is not a carried-over day for this habit') };
     }
     const current = existing.data as HabitCompletion | null;
     if (current && current.completed_late !== true && isHabitCompletionComplete(habit as Habit, current)) {
-      return { data: null, error: new Error('This day was already done on time') };
+      return { data: null, error: actionError('This day was already done on time') };
     }
   }
   const numericTracker = habit.type === 'tracker' && habit.tracker_mode === 'number';
-  if (habit.type === 'tracker' && !numericTracker && typeof trackerResponse !== 'boolean') return { data: null, error: new Error('Choice trackers require an explicit response') };
-  if (numericTracker && (typeof trackerValue !== 'number' || !Number.isFinite(trackerValue))) return { data: null, error: new Error('Number trackers require a finite numeric value') };
+  if (habit.type === 'tracker' && !numericTracker && typeof trackerResponse !== 'boolean') return { data: null, error: actionError('Choice trackers require an explicit response') };
+  if (numericTracker && (typeof trackerValue !== 'number' || !Number.isFinite(trackerValue))) return { data: null, error: actionError('Number trackers require a finite numeric value') };
   const submittedAt = new Date().toISOString();
   const row = {
     habit_id: habitId,
@@ -140,7 +141,7 @@ export async function updateHabitCompletionNote(habitId: string, dateKey: string
     if (!error) revalidateViews('habitResults');
     return { data: data as HabitCompletion | null, error };
   } catch (error) {
-    return { data: null, error: error as Error };
+    return { data: null, error: actionError(error) };
   }
 }
 

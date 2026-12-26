@@ -27,7 +27,7 @@ export interface AutoResolvePlanInput {
 /** What a clashing private event is called while the privacy lock is on. */
 export const PLANNER_PRIVATE_BUSY_LABEL = 'Busy';
 
-export interface AutoResolvePlannedMove {
+interface AutoResolvePlannedMove {
   /** Position in processing order, shared with stuck entries. */
   order: number;
   occurrence: PlannerOccurrence;
@@ -37,7 +37,7 @@ export interface AutoResolvePlannedMove {
   because: string[];
 }
 
-export interface AutoResolveStuck {
+interface AutoResolveStuck {
   /** Position in processing order, shared with moves. */
   order: number;
   occurrence: PlannerOccurrence;

@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useSyncExternalStore, type ReactNode, type ReactPortal, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { revealFocused, useKeyboardInset } from '@/lib/ui/keyboard-inset';
+import { openLayer } from '@/lib/ui/layers';
 import { lockScroll } from '@/lib/ui/scroll-lock';
 
 export interface SheetProps {
@@ -78,12 +79,14 @@ export function Sheet({
       latest.current.initialFocusRef?.current ?? focusables(bodyRef.current)[0] ?? focusables(panelRef.current)[0] ?? null;
     // Lock first (as Modal does) so focusing the field cannot scroll the page behind the sheet.
     const unlockScroll = lockScroll();
+    const layer = openLayer();
     home()?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        if (!latest.current.dismissible) return; // Whatever is layered above owns Escape.
-        event.stopPropagation();
+        // Not ours if a dialog is layered above, or something inside (an open list or menu) handled it.
+        if (!layer.isTop() || event.defaultPrevented || !latest.current.dismissible) return;
+        event.preventDefault();
         latest.current.onClose();
         return;
       }
@@ -113,6 +116,7 @@ export function Sheet({
     return () => {
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('focusin', onFocusIn);
+      layer.close();
       unlockScroll();
       const target = opener && opener !== document.body && document.contains(opener) ? opener : latest.current.fallbackFocus?.current;
       target?.focus();

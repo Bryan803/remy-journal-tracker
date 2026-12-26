@@ -5,6 +5,7 @@ import { Select } from '@/components/ui/Select';
 import { useState, useTransition } from 'react';
 import {
   disconnectCalendarConnection,
+  loadCalendarIntegrationSettings,
   syncCalendarConnection,
   updateExternalCalendar,
 } from '@/actions/calendar-integrations';
@@ -63,6 +64,16 @@ export function CalendarIntegrationManager({
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
+  // A refresh can add, rename or remove calendars, even one that fails while reading events.
+  const reloadCalendars = async (connectionId: string) => {
+    try {
+      const fresh = await loadCalendarIntegrationSettings();
+      setCalendars((items) => [...items.filter((item) => item.connection_id !== connectionId), ...fresh.calendars.filter((item) => item.connection_id === connectionId)]);
+    } catch {
+      setMessage({ kind: 'error', text: 'The calendar list could not be reloaded. Reload this page to see changes.' });
+    }
+  };
+
   const runSync = (connection: PlannerExternalConnectionSummary) => {
     setPendingId(connection.id); setMessage(null);
     startTransition(async () => {
@@ -72,6 +83,7 @@ export function CalendarIntegrationManager({
         setConnections((items) => items.map((item) => item.id === connection.id ? { ...item, status: 'active', last_sync_at: result.data!.lastSyncAt, last_error: null } : item));
         setMessage({ kind: 'success', text: `Calendar refresh complete. ${result.data.visibleCalendars} visible calendar${result.data.visibleCalendars === 1 ? '' : 's'} updated.` });
       }
+      await reloadCalendars(connection.id);
       setPendingId(null);
     });
   };

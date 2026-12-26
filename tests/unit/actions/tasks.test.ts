@@ -169,7 +169,7 @@ describe('importTasks', () => {
     const select = vi.fn().mockResolvedValue({ data: [{ name: 'Buy milk', rank: 4 }], error: null });
     const insertSelect = vi.fn().mockResolvedValue({ data: [{ id: 'a', name: 'Call plumber', effort: null, rank: 5 }, { id: 'b', name: 'Water plants', effort: 2, rank: 6 }], error: null });
     const insert = vi.fn(() => ({ select: insertSelect }));
-    from.mockImplementation(() => ({ select: vi.fn(() => ({ eq: select })), insert }));
+    from.mockImplementation(() => ({ select: vi.fn(() => ({ eq: () => ({ order: () => ({ range: select }) }) })), insert }));
 
     const result = await importTasks([
       { name: 'buy milk', effort: 1 }, // duplicate of existing (case-insensitive)
@@ -188,11 +188,21 @@ describe('importTasks', () => {
     expect(rows.map((row) => row.rank)).toEqual([2, 3]);
   });
 
+  it('finds duplicates and the lowest rank past the first page of stored tasks', async () => {
+    const stored = [...Array.from({ length: 1000 }, (_, index) => ({ name: `Task ${index}`, rank: index })), { name: 'Buy milk', rank: -3 }];
+    const range = vi.fn(async (start: number, end: number) => ({ data: stored.slice(start, Math.min(end + 1, start + 1000)), error: null }));
+    const insert = vi.fn<(rows: Array<{ name: string; rank: number }>) => unknown>(() => ({ select: async () => ({ data: [], error: null }) }));
+    from.mockImplementation(() => ({ select: () => ({ eq: () => ({ order: () => ({ range }) }) }), insert }));
+    const result = await importTasks([{ name: 'buy milk' }, { name: 'Call plumber' }]);
+    expect(result.data).toMatchObject({ skipped: 1 });
+    expect(insert.mock.calls[0][0]).toEqual([expect.objectContaining({ name: 'Call plumber', rank: -4 })]);
+  });
+
   it('importTasks persists tags/priority/due_date', async () => {
     const select = vi.fn().mockResolvedValue({ data: [], error: null });
     const insertSelect = vi.fn().mockResolvedValue({ data: [], error: null });
     const insert = vi.fn(() => ({ select: insertSelect }));
-    from.mockImplementation(() => ({ select: vi.fn(() => ({ eq: select })), insert }));
+    from.mockImplementation(() => ({ select: vi.fn(() => ({ eq: () => ({ order: () => ({ range: select }) }) })), insert }));
 
     const result = await importTasks([
       { name: 'A', effort: null, tags: 'Home; Work', priority: 'high', due_date: '2026-12-01' },

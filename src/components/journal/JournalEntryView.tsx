@@ -4,6 +4,9 @@ import type { JournalAttachment, JournalEntry } from '@/types/database';
 import { buttonClass } from '@/components/ui';
 import { MarkdownContent } from './MarkdownContent';
 import { JournalAttachmentGallery } from './JournalAttachmentGallery';
+import { strokeIcon } from '@/components/ui/strokeIcon';
+
+const EditIcon = strokeIcon('M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 13H9v-2.828l6.586-6.586z');
 
 interface JournalEntryViewProps {
   entry: JournalEntry;
@@ -51,23 +54,5 @@ export function JournalEntryView({
 
       <JournalAttachmentGallery attachments={attachments} />
     </article>
-  );
-}
-
-function EditIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-        d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 13H9v-2.828l6.586-6.586z"
-      />
-    </svg>
   );
 }

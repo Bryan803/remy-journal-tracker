@@ -109,18 +109,27 @@ export function calculateCompletionRate(
   return Math.round((completed / total) * 100);
 }
 
+/** Days from `from` up to but not including `to` (0 when `to` is not later). */
+function daysBefore(from: string, to: string): number {
+  let days = 0;
+  for (let date = from; date < to; date = addCalendarDays(date, 1)) days += 1;
+  return days;
+}
+
+function totals(days: readonly DailyStats[]) {
+  return { scheduled: days.reduce((sum, day) => sum + day.scheduled, 0), completed: days.reduce((sum, day) => sum + day.completed, 0) };
+}
+
 /** Returns the immediately preceding range with the same inclusive day count. */
 export function previousPeriodRange(startDateKey: string, endDateKey: string): { startDateKey: string; endDateKey: string } {
   assertDateKey(startDateKey); assertDateKey(endDateKey);
-  let days = 0;
-  for (let day = startDateKey; day <= endDateKey; day = addCalendarDays(day, 1)) days += 1;
+  const days = daysBefore(startDateKey, addCalendarDays(endDateKey, 1));
   return { startDateKey: addCalendarDays(startDateKey, -days), endDateKey: addCalendarDays(startDateKey, -1) };
 }
 
 export function comparePeriods(current: readonly DailyStats[], previous: readonly DailyStats[]): PeriodComparison {
   const rate = (days: readonly DailyStats[]) => {
-    const scheduled = days.reduce((sum, day) => sum + day.scheduled, 0);
-    const completed = days.reduce((sum, day) => sum + day.completed, 0);
+    const { scheduled, completed } = totals(days);
     return scheduled === 0 ? null : calculateCompletionRate(completed, scheduled);
   };
   const currentRate = rate(current) ?? 0;
@@ -130,9 +139,7 @@ export function comparePeriods(current: readonly DailyStats[], previous: readonl
 
 export function calculateWeekdayStats(dailyStats: readonly DailyStats[]): WeekdayStats[] {
   return Array.from({ length: 7 }, (_, weekday) => {
-    const days = dailyStats.filter((day) => new Date(`${day.date}T00:00:00.000Z`).getUTCDay() === weekday);
-    const scheduled = days.reduce((sum, day) => sum + day.scheduled, 0);
-    const completed = days.reduce((sum, day) => sum + day.completed, 0);
+    const { scheduled, completed } = totals(dailyStats.filter((day) => new Date(`${day.date}T00:00:00.000Z`).getUTCDay() === weekday));
     return { weekday, scheduled, completed, completionRate: scheduled === 0 ? null : calculateCompletionRate(completed, scheduled) };
   });
 }
@@ -141,18 +148,9 @@ export function calculateDayTaskStats(tasks: readonly DayTask[], startDateKey: s
   assertDateKey(startDateKey); assertDateKey(endDateKey);
   const assigned = tasks.filter((task) => task.task_date >= startDateKey && task.task_date <= endDateKey);
   const completed = assigned.filter((task) => getDayTaskCompletionDate(task, timeZone));
-  const lateDays = completed.map((task) => {
-    const completionDate = getDayTaskCompletionDate(task, timeZone)!;
-    let days = 0;
-    for (let date = task.task_date; date < completionDate; date = addCalendarDays(date, 1)) days += 1;
-    return days;
-  });
+  const lateDays = completed.map((task) => daysBefore(task.task_date, getDayTaskCompletionDate(task, timeZone)!));
   const open = tasks.filter((task) => task.task_date < endDateKey && !getDayTaskCompletionDate(task, timeZone));
-  const openAges = open.map((task) => {
-    let days = 0;
-    for (let date = task.task_date; date < endDateKey; date = addCalendarDays(date, 1)) days += 1;
-    return days;
-  });
+  const openAges = open.map((task) => daysBefore(task.task_date, endDateKey));
   const late = lateDays.filter((days) => days > 0);
   return {
     assigned: assigned.length,
@@ -297,13 +295,23 @@ export function calculateStreak(
   return { current, longest: Math.max(longestStreak, current) };
 }
 
+/** What weekly quotas are judged on when a range cuts a week: rows of the whole weeks, through endDateKey. */
+export interface WeeklyWindow {
+  completions: HabitCompletion[];
+  /** The range's last Sunday, or today when that week is still running. */
+  endDateKey: string;
+  /** An unmet week that ends after this day may still be met, so it is not counted as missed. */
+  closedThrough: string;
+}
+
 export function calculateHabitStats(
   habit: Habit,
   completions: HabitCompletion[],
   startDateKey: string,
   endDateKey: string,
   timeZone: string,
-  breakDays?: ReadonlySet<string>
+  breakDays?: ReadonlySet<string>,
+  weekly: WeeklyWindow = { completions, endDateKey, closedThrough: endDateKey }
 ): HabitStats {
   const habitCompletions = completions.filter((c) => c.habit_id === habit.id);
   const completedDates = new Set(
@@ -317,12 +325,13 @@ export function calculateHabitStats(
   const values: number[] = [];
 
   if (habit.schedule_type === 'times_per_week') {
-    const firstWeek = startOfMondayWeek(startDateKey);
+    const createdDate = dateKeyFromTimestamp(habit.created_at, timeZone);
+    const firstWeek = startOfMondayWeek(startDateKey > createdDate ? startDateKey : createdDate);
     const lastWeek = startOfMondayWeek(endDateKey);
     for (let week = firstWeek; week <= lastWeek; week = addCalendarDays(week, 7)) {
-      const progress = getWeeklyQuotaProgress(habit, habitCompletions, week, timeZone, breakDays)!;
+      const progress = getWeeklyQuotaProgress(habit, weekly.completions, week, timeZone, breakDays)!;
       if (progress.isBreakWeek) continue;
-      const closed = progress.weekEnd <= endDateKey;
+      const closed = progress.weekEnd <= weekly.closedThrough;
       if (closed || progress.isMet) {
         totalScheduled += 1;
         if (progress.isMet) totalCompleted += 1;
@@ -341,7 +350,9 @@ export function calculateHabitStats(
     .filter((c) => isHabitCompletionComplete(habit, c) && c.value !== null)
     .forEach((c) => values.push(c.value!));
 
-  const streaks = calculateStreak(habit, habitCompletions, endDateKey, timeZone, breakDays);
+  const streaks = habit.schedule_type === 'times_per_week'
+    ? calculateStreak(habit, weekly.completions, weekly.endDateKey, timeZone, breakDays)
+    : calculateStreak(habit, habitCompletions, endDateKey, timeZone, breakDays);
   const trackerCompletions = habit.type === 'tracker' && habit.tracker_mode !== 'number'
     ? habitCompletions.filter((completion) => completion.tracker_response !== null && completion.tracker_response !== undefined)
     : [];
@@ -361,11 +372,7 @@ export function calculateHabitStats(
     completionRate: calculateCompletionRate(totalCompleted, totalScheduled),
     currentStreak: streaks.current,
     longestStreak: streaks.longest,
-    averageValue:
-      values.length > 0
-        ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) /
-          10
-        : undefined,
+    averageValue: values.length > 0 ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10 : undefined,
     ...(habit.type === 'tracker' && habit.tracker_mode !== 'number' ? {
       loggedDays: trackerCompletions.length,
       positiveResponses,
@@ -435,30 +442,10 @@ export function calculateWeeklyStats(
   dayTasks: DayTask[] = [],
   breakDays?: ReadonlySet<string>
 ): WeeklyStats {
-  assertDateKey(weekDateKey);
-  const dayOfWeek = new Date(`${weekDateKey}T00:00:00.000Z`).getUTCDay();
-  const weekStartKey = addCalendarDays(weekDateKey, dayOfWeek === 0 ? -6 : 1 - dayOfWeek);
+  const weekStartKey = startOfMondayWeek(weekDateKey);
   const weekEndKey = addCalendarDays(weekStartKey, 6);
-
-  const dailyBreakdown = calculateDailyStats(
-    habits,
-    completions,
-    weekStartKey,
-    weekEndKey,
-    timeZone,
-    dayTasks,
-    breakDays
-  );
-
-  const totalScheduled = dailyBreakdown.reduce(
-    (sum, d) => sum + d.scheduled,
-    0
-  );
-  const totalCompleted = dailyBreakdown.reduce(
-    (sum, d) => sum + d.completed,
-    0
-  );
-
+  const dailyBreakdown = calculateDailyStats(habits, completions, weekStartKey, weekEndKey, timeZone, dayTasks, breakDays);
+  const { scheduled: totalScheduled, completed: totalCompleted } = totals(dailyBreakdown);
   return {
     weekStart: weekStartKey,
     weekEnd: weekEndKey,
@@ -479,18 +466,8 @@ export function calculateOverallStats(
   breakDays?: ReadonlySet<string>
 ): OverallStats {
   const activeHabits = habits.filter((h) => h.is_active);
-  const dailyStats = calculateDailyStats(
-    habits,
-    completions,
-    startDateKey,
-    endDateKey,
-    timeZone,
-    dayTasks,
-    breakDays
-  );
-
-  const totalScheduled = dailyStats.reduce((sum, d) => sum + d.scheduled, 0);
-  const totalCompleted = dailyStats.reduce((sum, d) => sum + d.completed, 0);
+  const dailyStats = calculateDailyStats(habits, completions, startDateKey, endDateKey, timeZone, dayTasks, breakDays);
+  const { scheduled: totalScheduled, completed: totalCompleted } = totals(dailyStats);
 
   const daysWithHabits = dailyStats.filter((d) => d.scheduled > 0);
 
@@ -509,25 +486,17 @@ export function calculateOverallStats(
   }
 
   let currentOverallStreak = 0;
-  const reversedDaily = [...dailyStats].reverse();
-
-  for (const day of reversedDaily) {
+  for (const day of [...dailyStats].reverse()) {
     if (day.scheduled === 0) continue;
-    if (day.completionRate === 100) {
-      currentOverallStreak++;
-    } else {
-      break;
-    }
+    if (day.completionRate !== 100) break;
+    currentOverallStreak++;
   }
 
   return {
     totalHabits: habits.length,
     activeHabits: activeHabits.length,
     totalCompletions: totalCompleted,
-    overallCompletionRate: calculateCompletionRate(
-      totalCompleted,
-      totalScheduled
-    ),
+    overallCompletionRate: calculateCompletionRate(totalCompleted, totalScheduled),
     bestDay,
     worstDay,
     currentOverallStreak,
@@ -541,15 +510,17 @@ export function getTopHabits(
   endDateKey: string,
   timeZone: string,
   limit: number = 5,
-  breakDays?: ReadonlySet<string>
+  breakDays?: ReadonlySet<string>,
+  weekly?: WeeklyWindow
 ): HabitStats[] {
-  const stats = habits.map((h) =>
-    calculateHabitStats(h, completions, startDateKey, endDateKey, timeZone, breakDays)
-  );
-  return stats
-    .filter((s) => s.totalScheduled > 0)
-    .sort((a, b) => b.completionRate - a.completionRate)
-    .slice(0, limit);
+  return rankedHabitStats(habits, completions, startDateKey, endDateKey, timeZone, breakDays, -1, weekly).slice(0, limit);
+}
+
+/** Scheduled habits' stats ordered by completion rate (1 ascending, -1 descending). */
+function rankedHabitStats(habits: Habit[], completions: HabitCompletion[], startDateKey: string, endDateKey: string, timeZone: string, breakDays: ReadonlySet<string> | undefined, order: 1 | -1, weekly?: WeeklyWindow) {
+  return habits.map((habit) => calculateHabitStats(habit, completions, startDateKey, endDateKey, timeZone, breakDays, weekly))
+    .filter((stats) => stats.totalScheduled > 0)
+    .sort((a, b) => order * (a.completionRate - b.completionRate));
 }
 
 export function getHabitsNeedingAttention(
@@ -559,15 +530,10 @@ export function getHabitsNeedingAttention(
   endDateKey: string,
   timeZone: string,
   limit: number = 5,
-  breakDays?: ReadonlySet<string>
+  breakDays?: ReadonlySet<string>,
+  weekly?: WeeklyWindow
 ): HabitStats[] {
-  const stats = habits.map((h) =>
-    calculateHabitStats(h, completions, startDateKey, endDateKey, timeZone, breakDays)
-  );
-  return stats
-    .filter((s) => s.totalScheduled > 0)
-    .sort((a, b) => a.completionRate - b.completionRate)
-    .slice(0, limit);
+  return rankedHabitStats(habits, completions, startDateKey, endDateKey, timeZone, breakDays, 1, weekly).slice(0, limit);
 }
 
 export function getCompletionTimeInsights(
@@ -579,14 +545,8 @@ export function getCompletionTimeInsights(
   const habitMap = new Map(habits.map((habit) => [habit.id, habit]));
   const byHabit = new Map<string, CompletionTimeSample[]>();
 
-  const addSample = (
-    completion: HabitCompletion,
-    minutes: number
-  ) => {
-    byHabit.set(completion.habit_id, [
-      ...(byHabit.get(completion.habit_id) ?? []),
-      { completedDate: completion.completed_date, minutes },
-    ]);
+  const addSample = (completion: HabitCompletion, minutes: number) => {
+    byHabit.set(completion.habit_id, [...(byHabit.get(completion.habit_id) ?? []), { completedDate: completion.completed_date, minutes }]);
   };
 
   completions.filter((completion) => {
@@ -597,43 +557,26 @@ export function getCompletionTimeInsights(
     if (recordedTime) {
       const hour = Number(recordedTime[1]);
       const minute = Number(recordedTime[2]);
-      if (hour >= 0 && hour < 24 && minute >= 0 && minute < 60 && habitMap.has(completion.habit_id)) {
-        addSample(completion, hour * 60 + minute);
-      }
+      if (hour >= 0 && hour < 24 && minute >= 0 && minute < 60) addSample(completion, hour * 60 + minute);
       return;
     }
     const timestamp = completion.completed_at ?? completion.submitted_at ?? completion.created_at;
-    if (!timestamp || !habitMap.has(completion.habit_id)) return;
+    if (!timestamp) return;
     const date = new Date(timestamp);
     if (Number.isNaN(date.getTime())) return;
-    const parts = new Intl.DateTimeFormat('en-GB', {
-      timeZone,
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    }).formatToParts(date);
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date);
     const hour = Number(parts.find((part) => part.type === 'hour')?.value);
     const minute = Number(parts.find((part) => part.type === 'minute')?.value);
-    if (!Number.isInteger(hour) || !Number.isInteger(minute)) return;
-    const minutes = hour * 60 + minute;
-    addSample(completion, minutes);
+    if (Number.isInteger(hour) && Number.isInteger(minute)) addSample(completion, hour * 60 + minute);
   });
 
   return [...byHabit.entries()]
     .map(([habitId, samples]) => {
       const sorted = samples.map((sample) => sample.minutes).sort((a, b) => a - b);
-      const lastCompleted = [...samples].sort(
-        (a, b) => b.completedDate.localeCompare(a.completedDate)
-      )[0];
+      const lastCompleted = [...samples].sort((a, b) => b.completedDate.localeCompare(a.completedDate))[0];
       const medianMinutes = circularMedianMinutes(sorted)!;
-
-      const targetMinutes = clockTimeToMinutes(
-        habitMap.get(habitId)?.target_time
-      );
-      const onTimeSamples =
-        targetMinutes === null
-          ? []
-          : samples.filter((sample) => sample.minutes <= targetMinutes);
+      const targetMinutes = clockTimeToMinutes(habitMap.get(habitId)?.target_time);
+      const onTimeSamples = targetMinutes === null ? [] : samples.filter((sample) => sample.minutes <= targetMinutes);
 
       return {
         habitId,
@@ -650,9 +593,7 @@ export function getCompletionTimeInsights(
           : {
               targetMinutes,
               medianDeltaMinutes: medianMinutes - targetMinutes,
-              onTimeRate: Math.round(
-                (onTimeSamples.length / samples.length) * 100
-              ),
+              onTimeRate: Math.round((onTimeSamples.length / samples.length) * 100),
             }),
       };
     })

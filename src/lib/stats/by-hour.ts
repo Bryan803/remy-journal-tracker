@@ -4,7 +4,7 @@
  * Pure and side-effect free so it can be unit tested without a DOM or network.
  */
 
-export interface CompletionByHourInput {
+interface CompletionByHourInput {
   /** ISO timestamp of when the entry was marked complete, if any. */
   completed_at?: string | null;
   /** Whether the entry counts as completed. */

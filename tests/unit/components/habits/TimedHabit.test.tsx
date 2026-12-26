@@ -55,6 +55,16 @@ describe('TimedHabit', () => {
     mockedRecordCompletion.mockReset();
   });
 
+  it('asks a new day to wait only while it runs', () => {
+    const { container } = render(<TimedHabit habit={habit} completion={null} dateKey={dateKey} />);
+    const waits = () => container.querySelector('[data-unsaved]') !== null;
+    expect(waits()).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Start timer' }));
+    expect(waits()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause timer' }));
+    expect(waits()).toBe(false);
+  });
+
   it('keeps elapsed time recoverable until the stop save succeeds', async () => {
     const save = deferred<Awaited<ReturnType<typeof recordCompletion>>>();
     mockedRecordCompletion.mockReturnValueOnce(save.promise);

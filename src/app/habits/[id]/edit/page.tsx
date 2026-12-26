@@ -1,4 +1,5 @@
-import { getCurrentUserClaims } from '@/lib/auth/current';
+import { getCurrentProfile, getCurrentUserClaims } from '@/lib/auth/current';
+import { dateKeyFromDate } from '@/lib/calendar-date';
 import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
 import { getHabitById } from '@/actions/habits';
@@ -18,9 +19,10 @@ export default async function EditHabitPage({ params }: EditHabitPageProps) {
 
   if (!claims?.claims.sub) redirect('/login');
 
-  const [{ data: habit, error }, { data: categories }] = await Promise.all([
+  const [{ data: habit, error }, { data: categories }, { data: profile }] = await Promise.all([
     getHabitById(id),
     getCategories(),
+    getCurrentProfile(),
   ]);
 
   const habitData = habit as Habit | null;
@@ -44,6 +46,7 @@ export default async function EditHabitPage({ params }: EditHabitPageProps) {
       <HabitForm
         habit={habitData}
         categories={categories || []}
+        today={dateKeyFromDate(new Date(), profile?.timezone ?? 'UTC')}
         archiveAction={<ArchiveHabitButton habitId={habitData.id} habitName={habitData.name} archived={!habitData.is_active} />}
       />
     </div>

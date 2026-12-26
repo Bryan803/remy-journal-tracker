@@ -8,6 +8,12 @@ describe('calendar percentage tone', () => {
     expect(getCalendarTone(70, { isFuture: false, failureThreshold: 70 })).toEqual({ status: 'progress', tone: 0 });
   });
 
+  it('keeps a 100% threshold: anything less is low, except today', () => {
+    expect(getCalendarTone(99, { isFuture: false, failureThreshold: 100 })).toEqual({ status: 'low', tone: null });
+    expect(getCalendarTone(99, { isFuture: false, isToday: true, failureThreshold: 100 })).toEqual({ status: 'progress', tone: 0 });
+    expect(getCalendarTone(100, { isFuture: false, failureThreshold: 100 })).toEqual({ status: 'complete', tone: 1 });
+  });
+
   it('interpolates and clamps between threshold and complete', () => {
     expect(getCalendarTone(85, { isFuture: false, failureThreshold: 70 }).tone).toBeCloseTo(0.5);
     expect(getCalendarTone(100, { isFuture: false, failureThreshold: 70 })).toEqual({ status: 'complete', tone: 1 });

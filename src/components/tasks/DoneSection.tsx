@@ -5,7 +5,7 @@ import { useId, useState } from 'react';
 import { TaskList } from '@/components/tasks/TaskList';
 import type { ListTask } from '@/lib/tasks/list';
 
-export interface DoneSectionProps {
+interface DoneSectionProps {
   /** Done tasks to show, newest completion first (already limited to the most recent ones). */
   tasks: ListTask[];
   /** Total number of done tasks; may be larger than `tasks.length`. Defaults to `tasks.length`. */

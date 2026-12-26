@@ -1,5 +1,6 @@
 import type { Category, DayTask, Habit, HabitCompletion, Task } from '@/types/database';
 import { calculateListTaskStats, type ListTaskStats } from './list-tasks';
+import { addCalendarDays, dateKeyFromDate, startOfCalendarWeek } from '@/lib/calendar-date';
 import { clockTimeToMinutes } from '@/lib/habits/time';
 import {
   calculateDailyStats,
@@ -13,6 +14,7 @@ import {
   previousPeriodRange,
   type DailyStats,
   type HabitStats,
+  type WeeklyWindow,
 } from './calculations';
 
 export type StatisticsRangePreset = '7' | '30' | '90' | 'custom';
@@ -78,7 +80,7 @@ export interface StatisticsAnalyticsModel {
   numericTrackers: NumericTrackerSummary[];
 }
 
-export interface NumericTrackerSummary {
+interface NumericTrackerSummary {
   habitId: string;
   habitName: string;
   unit: string | null;
@@ -98,18 +100,22 @@ export function buildStatisticsAnalyticsModel({
   timeZone,
   breakDays,
   listTasks,
+  todayKey = dateKeyFromDate(new Date(), timeZone),
 }: {
   habits: readonly StatisticsHabit[];
-  /** Through the range end. Rows before the previous period's start only feed the current streak. */
+  /** Through statisticsWeekEnd of the range. Rows before the previous period's start only feed the current streak,
+   * rows after the range end only its last weekly quota. */
   completions: readonly HabitCompletion[];
   dayTasks: readonly DayTask[];
   range: StatisticsRange;
   scope: StatisticsScope;
   timeZone: string;
-  /** Break day keys: never scheduled, and streaks skip them. */
+  /** Break day keys through statisticsWeekEnd of the range: never scheduled, and streaks skip them. */
   breakDays?: ReadonlySet<string>;
   /** Completed list tasks (bounded to the comparison window) and linked day-task completions; null when the read failed. */
   listTasks?: { tasks: Pick<Task, 'id' | 'completed_at'>[]; linked: { taskId: string; completedOn: string | null }[] } | null;
+  /** The profile's day: a week still running is never counted as missed. */
+  todayKey?: string;
 }): StatisticsAnalyticsModel {
   const previousRange = previousPeriodRange(range.startDateKey, range.endDateKey);
   const scopedHabits = filterHabitsForScope(habits, scope);
@@ -119,6 +125,16 @@ export function buildStatisticsAnalyticsModel({
   const currentCompletions = scopedCompletions.filter(
     (completion) => completion.completed_date >= range.startDateKey && completion.completed_date <= range.endDateKey
   );
+  // Weekly quotas need the whole weeks at both ends of the range, but nothing after today.
+  const lastSunday = statisticsWeekEnd(range.endDateKey);
+  const weeklyEnd = lastSunday < todayKey ? lastSunday : todayKey;
+  const weeklyStart = startOfCalendarWeek(range.startDateKey);
+  const weekly: WeeklyWindow = {
+    completions: scopedCompletions.filter((completion) => completion.completed_date >= weeklyStart && completion.completed_date <= weeklyEnd),
+    endDateKey: weeklyEnd,
+    // A range that ended earlier leaves today out, so a week ending today is still running for it.
+    closedThrough: range.endDateKey < todayKey ? addCalendarDays(todayKey, -1) : weeklyEnd,
+  };
   const daily = calculateDailyStats(
     scopedHabits,
     currentCompletions,
@@ -142,7 +158,7 @@ export function buildStatisticsAnalyticsModel({
   const completionRate = totalScheduled === 0 ? null : Math.round((totalCompleted / totalScheduled) * 100);
 
   const habitRows = scopedHabits
-    .map((habit) => toHabitRow(habit, currentCompletions, scopedCompletions, range, timeZone, breakDays))
+    .map((habit) => toHabitRow(habit, currentCompletions, scopedCompletions, weekly, range, timeZone, todayKey, breakDays))
     .filter((habit) => habit.totalScheduled > 0 || (habit.loggedDays ?? 0) > 0)
     .sort((a, b) => b.completionRate - a.completionRate || a.habitName.localeCompare(b.habitName));
   const lookbackDays = previousDaily.slice(-6);
@@ -162,8 +178,8 @@ export function buildStatisticsAnalyticsModel({
     previousDaily,
     weekday: calculateWeekdayStats(daily),
     habits: habitRows,
-    topHabits: getTopHabits(scopedHabits, currentCompletions, range.startDateKey, range.endDateKey, timeZone, 3, breakDays),
-    habitsNeedingAttention: getHabitsNeedingAttention(scopedHabits, currentCompletions, range.startDateKey, range.endDateKey, timeZone, 3, breakDays).filter((habit) => habit.completionRate < 100),
+    topHabits: getTopHabits(scopedHabits, currentCompletions, range.startDateKey, range.endDateKey, timeZone, 3, breakDays, weekly),
+    habitsNeedingAttention: getHabitsNeedingAttention(scopedHabits, currentCompletions, range.startDateKey, range.endDateKey, timeZone, 3, breakDays, weekly).filter((habit) => habit.completionRate < 100),
     categories: aggregateCategories(habitRows),
     dayTasks: calculateDayTaskStats(dayTasks as DayTask[], range.startDateKey, range.endDateKey, timeZone),
     listTasks: listTasks === null ? null : calculateListTaskStats({ tasks: listTasks?.tasks ?? [], linked: listTasks?.linked ?? [], range, previous: previousRange, timeZone }),
@@ -197,6 +213,11 @@ function buildNumericTrackerSummaries(habits: readonly StatisticsHabit[], comple
   });
 }
 
+/** Sunday of the range's last week: how far reads must reach to judge that week's quotas. */
+export function statisticsWeekEnd(endDateKey: string): string {
+  return addCalendarDays(startOfCalendarWeek(endDateKey), 6);
+}
+
 export function filterHabitsForScope(
   habits: readonly StatisticsHabit[],
   scope: StatisticsScope
@@ -210,13 +231,15 @@ function toHabitRow(
   habit: StatisticsHabit,
   completions: readonly HabitCompletion[],
   history: readonly HabitCompletion[],
+  weekly: WeeklyWindow,
   range: StatisticsRange,
   timeZone: string,
+  todayKey: string,
   breakDays?: ReadonlySet<string>
 ): AnalyticsHabitRow {
-  const stats = calculateHabitStats(habit, completions as HabitCompletion[], range.startDateKey, range.endDateKey, timeZone, breakDays);
+  const stats = calculateHabitStats(habit, completions as HabitCompletion[], range.startDateKey, range.endDateKey, timeZone, breakDays, weekly);
   // The current streak reaches back before the range so it matches the Home and Habits streak chips.
-  const currentStreak = calculateStreak(habit, history.filter((completion) => completion.habit_id === habit.id), range.endDateKey, timeZone, breakDays).current;
+  const currentStreak = calculateStreak(habit, history.filter((completion) => completion.habit_id === habit.id), habit.schedule_type === 'times_per_week' ? weekly.endDateKey : range.endDateKey, timeZone, breakDays, todayKey).current;
   return {
     ...stats,
     currentStreak,

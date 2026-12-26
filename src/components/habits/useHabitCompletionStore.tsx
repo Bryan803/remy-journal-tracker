@@ -190,6 +190,7 @@ export const HabitCompletionContext = createContext<HabitCompletionStore | null>
 export function useHabitCompletionStore(initial: HabitCompletion[], onUpdate?: (completion: HabitCompletion) => void, options?: CompletionStoreOptions) {
   const [store] = useState(() => createHabitCompletionStore(initial, onUpdate, options));
   const completions = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  useEffect(() => { store.mergeServerRows(initial); }, [store, initial]);
   return { store, completions };
 }
 

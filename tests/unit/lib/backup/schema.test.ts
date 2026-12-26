@@ -145,3 +145,18 @@ describe('planner settings', () => {
     expect(bad({ planner_auto_resolve: 'yes' })).toThrow(/planner_auto_resolve: Expected boolean/);
   });
 });
+
+describe('habit schedules from a file', () => {
+  const mk = (schedule_type: string, schedule_config: object) => ({ version: 1, app: 're;my', exported_at: new Date().toISOString(), sections: { habits: { habits: [{ id, name: 'H', type: 'yes_no', schedule_type, schedule_config }] } } }) as unknown as Backup;
+  it.each([
+    ['specific_days', { days: 42 }],
+    ['every_x_days', { interval: 1, start_date: 'not-a-date' }],
+    ['times_per_week', { times: 0 }],
+  ])('refuses an unusable %s schedule on import but still downloads it', (type, config) => {
+    const yaml = stringifyBackup(mk(type, config));
+    expect(() => parseBackup(yaml)).toThrow(/Line \d+, sections.habits.habits.0.schedule_config/);
+  });
+  it('accepts an empty days list', () => {
+    expect(() => parseBackup(stringifyBackup(mk('specific_days', { days: [] })))).not.toThrow();
+  });
+});

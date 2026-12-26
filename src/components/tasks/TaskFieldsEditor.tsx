@@ -32,7 +32,7 @@ export function toTaskInput(value: TaskFieldsValue) {
   };
 }
 
-export interface TaskFieldsEditorProps {
+interface TaskFieldsEditorProps {
   idPrefix: string;
   value: TaskFieldsValue;
   onChange: (next: TaskFieldsValue) => void;

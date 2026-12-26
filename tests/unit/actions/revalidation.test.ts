@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { revalidatePath } from 'next/cache';
 import { VIEW_PATHS, revalidateViews } from '@/lib/revalidate-views';
 import { recordCompletion, removeCompletion, updateHabitCompletionNote } from '@/lib/habits/completions';
@@ -18,7 +18,8 @@ import { deleteDayTask } from '@/actions/day-tasks';
 
 const db = vi.hoisted(() => ({ error: null as unknown, rows: {} as Record<string, unknown> }));
 const USER = 'user-1';
-const TODAY = new Date().toISOString().slice(0, 10);
+const NOW = new Date('2026-03-10T12:00:00Z');
+const TODAY = NOW.toISOString().slice(0, 10);
 
 vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
@@ -52,13 +53,18 @@ const calls = () => vi.mocked(revalidatePath).mock.calls.map(([path, type]) => (
 const views = (kind: keyof typeof VIEW_PATHS) => VIEW_PATHS[kind].map((path) => (path.includes('[') ? `${path}:page` : path));
 const APP = ['/:layout'];
 
+afterEach(() => vi.useRealTimers());
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
   vi.mocked(revalidatePath).mockClear();
   db.error = null;
   db.rows = {
     habits: { id: 'habit', user_id: USER, type: 'yes_no', schedule_type: 'daily', schedule_config: {}, created_at: '2024-01-01T00:00:00Z' },
     profiles: { timezone: 'UTC' },
     journal_entries: { id: 'entry', entry_date: TODAY },
+    journal_attachments: [],
     privacy_settings: { pin_hash: 'hash', unlock_duration_minutes: 15 },
   };
 });

@@ -802,3 +802,97 @@ describe('NotesWorkspace delta fix wave', () => {
     expect(screen.queryByText("Couldn't save your last changes")).not.toBeInTheDocument();
   });
 });
+
+describe('NotesWorkspace failed and stale saves', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.history.replaceState(null, '', '/notes');
+    setViewport(true);
+    window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
+    vi.mocked(updateNoteContent).mockImplementation(async (id, content) => ({ data: { ...soup, id, ...content, updated_at: '2026-11-15T09:00:00.000Z' } as Note, error: null }));
+  });
+
+  it('keeps the new body of a note with an emptied title when the save fails and notes are switched', async () => {
+    vi.mocked(updateNoteContent).mockResolvedValueOnce({ data: null, error: new Error('down') });
+    renderWorkspace();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note title' }), { target: { value: '' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note body' }), { target: { value: 'Unsaved words' } });
+    fireEvent.click(within(notesList()).getByRole('button', { name: /Gift ideas/ }));
+    expect(await screen.findByText("Couldn't save your last changes")).toBeInTheDocument();
+
+    fireEvent.click(within(notesList()).getByRole('button', { name: /Soup that worked/ }));
+    const body = screen.getByRole('textbox', { name: 'Note body' });
+    expect(body).toHaveValue('Unsaved words');
+    await act(async () => { fireEvent.blur(body); });
+    await waitFor(() => expect(updateNoteContent).toHaveBeenCalledTimes(2));
+    expect(updateNoteContent).toHaveBeenLastCalledWith('note-soup', { title: 'Soup that worked', body: 'Unsaved words' });
+  });
+
+  it('coming back before the last save landed shows that text, and later typing builds on it', async () => {
+    const list = note({ id: 'note-left-running', title: 'Packing list', body: 'Socks' });
+    let land!: () => void;
+    vi.mocked(updateNoteContent).mockImplementationOnce((id, content) => new Promise((resolve) => {
+      land = () => resolve({ data: { ...list, id, ...content } as Note, error: null });
+    }));
+    const { unmount } = renderWorkspace([list]);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note body' }), { target: { value: 'Socks, passport' } });
+    unmount();
+
+    renderWorkspace([list]);
+    const body = screen.getByRole('textbox', { name: 'Note body' });
+    expect(body).toHaveValue('Socks, passport');
+    fireEvent.change(body, { target: { value: 'Socks, passport, charger' } });
+    await act(async () => { land(); });
+    await act(async () => { fireEvent.blur(body); });
+    expect(vi.mocked(updateNoteContent).mock.calls.map(([, content]) => content.body)).toEqual(['Socks, passport', 'Socks, passport, charger']);
+  });
+
+  it('text whose last save failed is still there on the next visit, and forgotten once saved', async () => {
+    const list = note({ id: 'note-left-failed', title: 'Shopping', body: 'Milk' });
+    vi.mocked(updateNoteContent).mockResolvedValueOnce({ data: null, error: new Error('down') });
+    const first = renderWorkspace([list]);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note body' }), { target: { value: 'Milk, eggs' } });
+    await act(async () => { first.unmount(); });
+
+    const second = renderWorkspace([list]);
+    expect(screen.getByRole('textbox', { name: 'Note body' })).toHaveValue('Milk, eggs');
+    await act(async () => { second.unmount(); });
+    expect(updateNoteContent).toHaveBeenCalledTimes(2);
+
+    renderWorkspace([{ ...list, body: 'Milk, eggs and bread' }]);
+    expect(screen.getByRole('textbox', { name: 'Note body' })).toHaveValue('Milk, eggs and bread');
+  });
+
+  it('the sheet leaves privacy alone unless it was changed there', async () => {
+    vi.mocked(saveNote).mockResolvedValue({ data: fern, error: null });
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('button', { name: /Edit reminder: Water the fern/ }));
+    const sheet = screen.getByRole('dialog', { name: 'Edit reminder' });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saveNote).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(saveNote).mock.calls[0][0]).not.toHaveProperty('is_private');
+  });
+
+  it('a rejected sheet save shows the error, keeps the text and can be retried', async () => {
+    vi.mocked(saveNote).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ data: note({ id: 'new', title: 'Keep me' }), error: null });
+    renderWorkspace();
+    fireEvent.click(screen.getAllByRole('button', { name: /^New/ })[0]);
+    const sheet = screen.getByRole('dialog', { name: 'New note' });
+    fireEvent.change(within(sheet).getByRole('textbox', { name: 'Title' }), { target: { value: 'Keep me' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent("Couldn't save. Please try again.");
+    expect(within(sheet).getByRole('textbox', { name: 'Title' })).toHaveValue('Keep me');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('a rejected Move to Private frees the dialog and says so', async () => {
+    vi.mocked(saveNote).mockRejectedValueOnce(new Error('offline'));
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('button', { name: 'Move to Private…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Move to Private?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Move to Private' }));
+    expect(await screen.findByText("Couldn't move this note to Private. Please try again.")).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Move to Private' })).toBeEnabled());
+  });
+});

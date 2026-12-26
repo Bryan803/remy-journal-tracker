@@ -11,6 +11,7 @@ import {
   type DeletableItemKind,
   type PrivateItemKind,
 } from '@/actions/private-items';
+import { localPartsFromTimestamp } from '@/lib/planner/time';
 import { getMarkdownPreview } from '@/lib/utils/markdown';
 import { ArchiveHabitButton } from '@/components/habits/ArchiveHabitButton';
 import { Button, Modal, ModalFooter, buttonClass } from '@/components/ui';
@@ -44,10 +45,12 @@ interface DeleteTarget {
 }
 
 export function PrivateItems({
+  timeZone,
   habits,
   initialEntries,
   initialNotes,
 }: {
+  timeZone: string;
   habits: PrivateHabitItem[];
   initialEntries: PrivateJournalItem[];
   initialNotes: PrivateNoteItem[];
@@ -170,7 +173,7 @@ export function PrivateItems({
             description={note.body || undefined}
             eyebrow={
               note.type === 'reminder' && note.reminder_at
-                ? `Reminder · ${format(new Date(note.reminder_at), 'd MMMM yyyy, HH:mm')}`
+                ? `Reminder · ${reminderTime(note.reminder_at, timeZone)}`
                 : 'Note'
             }
           >
@@ -220,6 +223,11 @@ export function PrivateItems({
       </Modal>
     </>
   );
+}
+
+function reminderTime(timestamp: string, timeZone: string) {
+  const { dateKey, time } = localPartsFromTimestamp(timestamp, timeZone);
+  return `${format(parseISO(dateKey), 'd MMMM yyyy')}, ${time}`;
 }
 
 function PrivateSection({

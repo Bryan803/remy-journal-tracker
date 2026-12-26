@@ -6,7 +6,7 @@ import type { Note } from '@/types/database';
 export type NotesFilter = 'all' | 'pinned' | 'recent';
 
 /** "Recent" = edited within the last 7 calendar days (profile time zone). */
-export const RECENT_DAYS = 7;
+const RECENT_DAYS = 7;
 
 /** Pinned first, then most recently updated. */
 export function sortNotes(notes: Note[]): Note[] {
@@ -75,7 +75,7 @@ export function reminderInstant(dateKey: string, time: string, timeZone: string)
   return localDateTimeUtc(dateKey, time, timeZone).toISOString();
 }
 
-export interface QuickTime {
+interface QuickTime {
   label: string;
   dateKey: string;
   time: string;

@@ -74,12 +74,17 @@ const open = async (title: string, dialogName: string, dateKey = MONDAY) => {
   fireEvent.keyDown(gridItem(title, dateKey), { key: 'Enter' });
   return screen.findByRole('dialog', { name: dialogName });
 };
+/** The stored state a move or skip left, which Undo sends along. */
+const left = (state: object) => ({ expected: { isSkipped: false, movedDate: null, startTime: null, durationMinutes: null, keepInPlace: false, ...state } });
 const conflictPanel = (dialog: HTMLElement) => within(dialog).getByRole('region', { name: 'Conflict' });
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-08-24T07:50:00.000Z'));
-  actions.setPlannerBlockException.mockReset().mockResolvedValue({ data: {}, error: null });
+  actions.setPlannerBlockException.mockReset().mockImplementation(async (_blockId, _date, input) => {
+    const { skipped = false, movedDate = null, startTime = null, durationMinutes = null } = input as { skipped?: boolean; movedDate?: string | null; startTime?: string | null; durationMinutes?: number | null };
+    return { data: { is_skipped: skipped, moved_date: movedDate, start_time: startTime, duration_minutes: durationMinutes, keep_in_place: false }, error: null };
+  });
   actions.restorePlannerBlockException.mockReset().mockResolvedValue({ data: null, error: null });
   actions.deletePlannerBlock.mockReset().mockResolvedValue({ data: null, error: null });
   actions.loadPlannerDayOccurrences.mockReset().mockResolvedValue({ data: [], error: null });
@@ -112,7 +117,7 @@ describe('conflict panel: task block', () => {
     expect(gridItem('Write report')).toHaveClass('is-moved');
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('Move undone. Write report is back at 09:00.')).toBeInTheDocument();
-    expect(actions.restorePlannerBlockException).toHaveBeenCalledWith('tb', MONDAY, null);
+    expect(actions.restorePlannerBlockException).toHaveBeenCalledWith('tb', MONDAY, null, left({ startTime: '10:00' }));
   });
 
   it('restores a previous exception exactly on Undo and keeps its length when moving', async () => {
@@ -122,7 +127,7 @@ describe('conflict panel: task block', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /^Move to 10:00/ }));
     await waitFor(() => expect(actions.setPlannerBlockException).toHaveBeenCalledWith('tb', MONDAY, { movedDate: null, startTime: '10:00', durationMinutes: 30 }));
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(actions.restorePlannerBlockException).toHaveBeenCalledWith('tb', MONDAY, { isSkipped: false, movedDate: null, startTime: '09:00:00', durationMinutes: 30, keepInPlace: false }));
+    await waitFor(() => expect(actions.restorePlannerBlockException).toHaveBeenCalledWith('tb', MONDAY, { isSkipped: false, movedDate: null, startTime: '09:00:00', durationMinutes: 30, keepInPlace: false }, left({ startTime: '10:00', durationMinutes: 30 })));
   });
 
   it('keeps the pin in the Undo snapshot, so a pin-only day is restored as pinned', async () => {
@@ -130,7 +135,7 @@ describe('conflict panel: task block', () => {
     renderPlanner({ ...taskDay(), blockExceptions: [pinOnly] });
     fireEvent.click(within(await open('Write report', 'Edit work session')).getByRole('button', { name: /^Move to 10:00/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(actions.restorePlannerBlockException).toHaveBeenCalledWith('tb', MONDAY, { isSkipped: false, movedDate: null, startTime: null, durationMinutes: null, keepInPlace: true }));
+    await waitFor(() => expect(actions.restorePlannerBlockException).toHaveBeenCalledWith('tb', MONDAY, { isSkipped: false, movedDate: null, startTime: null, durationMinutes: null, keepInPlace: true }, left({ startTime: '10:00' })));
   });
 
   it('moves focus to the toast’s Undo once the editor closes after a move', async () => {
@@ -314,7 +319,7 @@ describe('conflict panel: habit block', () => {
     expect(await screen.findByText('Skipped Read today on Planner')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('Skip undone. Read is back at 09:00.')).toBeInTheDocument();
-    expect(actions.restorePlannerBlockException).toHaveBeenCalledWith('hb', MONDAY, null);
+    expect(actions.restorePlannerBlockException).toHaveBeenCalledWith('hb', MONDAY, null, left({ isSkipped: true }));
   });
 
   it('notes that no free time is left today and keeps only the skip', async () => {

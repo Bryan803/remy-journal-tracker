@@ -46,6 +46,26 @@ it.each(['time', 'input', 'tracker'] as const)('%s keeps the untouched responsiv
   }
 });
 
+it('asks a new day to wait while an entry or its note holds unsaved text', () => {
+  const { container } = render(<InputHabit habit={{ ...habit, type: 'input' }} completion={saved} dateKey={day} userId="u" />);
+  const waits = () => container.querySelector('[data-unsaved]') !== null;
+  const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add entry for Habit' }));
+  const entry = screen.getByPlaceholderText('Enter your response...');
+  expect(waits()).toBe(false);
+  type(entry, 'New text');
+  expect(waits()).toBe(true);
+  type(entry, 'Saved text');
+  expect(waits()).toBe(false);
+  const noteToggle = screen.getByRole('button', { name: /note/i });
+  fireEvent.click(noteToggle);
+  type(screen.getByLabelText('Note for Habit'), 'Felt good');
+  expect(waits()).toBe(true);
+  fireEvent.click(noteToggle);
+  expect(screen.queryByLabelText('Note for Habit')).not.toBeInTheDocument();
+  expect(waits()).toBe(true);
+});
+
 it('keeps a failed number draft available and Retry saves its submitted value', async () => {
   const h = { ...habit, type: 'tracker' as const, tracker_mode: 'number' as const };
   vi.mocked(recordCompletion).mockResolvedValueOnce({ data: null, error: new Error('save failed') }).mockResolvedValueOnce({ data: saved, error: null });

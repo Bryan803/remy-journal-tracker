@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { createClient } from '@/lib/supabase/server';
+import { requireClaimsClient } from '@/lib/auth/server-client';
 import { calendarProviderConfigured } from '@/lib/planner/integrations/providers';
 import { syncCalendarConnectionData } from '@/lib/planner/integrations/service';
 import { PLANNER_COLOR_TOKENS } from '@/lib/planner/validation';
@@ -9,10 +9,7 @@ import type { PlannerActionResult } from '@/actions/planner';
 import type { PlannerColorToken, PlannerExternalCalendar, PlannerExternalConnectionSummary, PlannerIntegrationSettings } from '@/types/planner';
 
 async function authenticatedClient() {
-  const supabase = await createClient();
-  const { data: claims, error } = await supabase.auth.getClaims();
-  const userId = claims?.claims.sub;
-  if (error || !userId) throw new Error('Unauthorized');
+  const { supabase, userId } = await requireClaimsClient();
   return { supabase: supabase as any, userId };
 }
 

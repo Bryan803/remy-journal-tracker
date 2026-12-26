@@ -1,4 +1,5 @@
-import { getCurrentUserClaims } from '@/lib/auth/current';
+import { getCurrentProfile, getCurrentUserClaims } from '@/lib/auth/current';
+import { dateKeyFromDate } from '@/lib/calendar-date';
 import { redirect } from 'next/navigation';
 import { getCategories } from '@/actions/categories';
 import { HabitForm } from '@/components/habits';
@@ -10,7 +11,7 @@ export default async function NewHabitPage() {
     redirect('/login');
   }
 
-  const { data: categories } = await getCategories();
+  const [{ data: categories }, { data: profile }] = await Promise.all([getCategories(), getCurrentProfile()]);
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
@@ -23,7 +24,7 @@ export default async function NewHabitPage() {
         </p>
       </div>
 
-      <HabitForm categories={categories || []} />
+      <HabitForm categories={categories || []} today={dateKeyFromDate(new Date(), profile?.timezone ?? 'UTC')} />
     </div>
   );
 }

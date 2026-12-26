@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildPlannerOccurrences } from '@/lib/planner/occurrences';
 import type { DayTask, Habit } from '@/types/database';
-import type { PlannerBlock, PlannerCalendar, PlannerEvent } from '@/types/planner';
+import type { PlannerBlock, PlannerBlockException, PlannerCalendar, PlannerEvent, PlannerEventException } from '@/types/planner';
 
 const calendar: PlannerCalendar = { id: 'calendar', user_id: 'user', name: 'Personal', color_token: 'sage', position: 0, is_default: true, is_visible: true, is_private: false, created_at: '', updated_at: '' };
 const event: PlannerEvent = { id: 'event', user_id: 'user', calendar_id: 'calendar', title: 'Work', is_all_day: false, start_date: '2026-08-24', start_time: '08:00', duration_minutes: 540, all_day_duration_days: 1, location: null, notes: null, recurrence: { frequency: 'WEEKLY', byWeekday: ['MO', 'TU', 'WE', 'TH', 'FR'] }, recurrence_until: null, reminder_offsets: [30], created_at: '', updated_at: '' };
@@ -106,5 +106,75 @@ describe('buildPlannerOccurrences', () => {
     const privacy = Object.fromEntries(items.map((item) => [item.sourceId, item.isPrivate === true]));
     expect(privacy).toEqual({ open: false, secret: true, hb: true, 'ext-open': false, 'ext-private': true, 'ext-in-private-calendar': true });
     expect(items.find((item) => item.sourceId === 'open')).not.toHaveProperty('isPrivate');
+  });
+});
+
+describe('buildPlannerOccurrences for an ended series', () => {
+  const daily: PlannerEvent = { ...event, start_time: '09:00', duration_minutes: 60, recurrence: { frequency: 'DAILY' } };
+  const moved = (original_date: string, moved_date: string) => ({ id: original_date, user_id: 'user', event_id: 'event', original_date, is_cancelled: false, override_data: { start_date: moved_date }, moved_date, created_at: '', updated_at: '' });
+  const dates = (series: PlannerEvent, eventExceptions: PlannerEventException[] = []) => buildPlannerOccurrences({
+    calendars: [calendar], events: [series], eventExceptions, blocks: [], blockExceptions: [], tasks: [], habits: [], notes: [],
+    rangeStart: '2026-08-24', rangeEnd: '2026-08-30', timeZone: 'UTC',
+  }).map((item) => item.dateKey);
+
+  it('stops at the stored series end, or at the earlier end of its rule', () => {
+    expect(dates({ ...daily, recurrence_until: '2026-08-25' })).toEqual(['2026-08-24', '2026-08-25']);
+    expect(dates({ ...daily, recurrence: { frequency: 'DAILY', until: '2026-08-28' }, recurrence_until: '2026-08-25' })).toEqual(['2026-08-24', '2026-08-25']);
+    expect(dates({ ...daily, recurrence: { frequency: 'DAILY', until: '2026-08-24' }, recurrence_until: '2026-08-26' })).toEqual(['2026-08-24']);
+  });
+
+  it('keeps an earlier occurrence moved past the end and drops one that belonged after it', () => {
+    const ended = { ...daily, recurrence_until: '2026-08-25' };
+    expect(dates(ended, [moved('2026-08-25', '2026-08-29')])).toEqual(['2026-08-24', '2026-08-29']);
+    expect(dates({ ...ended, start_date: '2026-08-10', recurrence_until: '2026-08-20' }, [moved('2026-08-20', '2026-08-29')])).toEqual(['2026-08-29']);
+    expect(dates(ended, [moved('2026-09-02', '2026-08-29')])).toEqual(['2026-08-24', '2026-08-25']);
+  });
+});
+
+describe('buildPlannerOccurrences cleared occurrence text', () => {
+  it('keeps a cleared location and notes cleared and falls back only when the field is missing', () => {
+    const series: PlannerEvent = { ...event, recurrence: { frequency: 'DAILY' }, location: 'Office', notes: 'Bring report' };
+    const override = (original_date: string, override_data: PlannerEventException['override_data']) => ({ id: original_date, user_id: 'user', event_id: 'event', original_date, is_cancelled: false, override_data, moved_date: null, created_at: '', updated_at: '' });
+    const items = buildPlannerOccurrences({
+      calendars: [calendar], events: [series], eventExceptions: [override('2026-08-24', { location: null, notes: null }), override('2026-08-25', { title: 'Renamed' })],
+      blocks: [], blockExceptions: [], tasks: [], habits: [], notes: [], rangeStart: '2026-08-24', rangeEnd: '2026-08-25', timeZone: 'UTC',
+    });
+    expect(items.map((item) => [item.location, item.notes])).toEqual([[null, null], ['Office', 'Bring report']]);
+  });
+});
+
+describe('buildPlannerOccurrences blocks at the edges of the range', () => {
+  const habit = { id: 'habit', user_id: 'user', category_id: null, name: 'Wind down', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, carry_over: false, created_at: '2026-08-01T00:00:00Z', updated_at: '' } satisfies Habit;
+  const nightly: PlannerBlock = { id: 'night', user_id: 'user', source_type: 'habit', task_id: null, habit_id: 'habit', start_date: '2026-08-01', start_time: '23:30', duration_minutes: 60, reminder_offsets: [], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' };
+  const sunday: PlannerBlock = { ...nightly, id: 'sunday', source_type: 'task', task_id: 'task', habit_id: null, start_date: '2026-08-23' };
+  const change = (values: Partial<PlannerBlockException>): PlannerBlockException => ({ id: 'x', user_id: 'user', block_id: 'night', original_date: '2026-08-23', is_skipped: false, moved_date: null, start_time: null, duration_minutes: null, keep_in_place: false, created_at: '', updated_at: '', ...values });
+  const spans = (block: PlannerBlock, blockExceptions: PlannerBlockException[] = [], rangeEnd = '2026-08-24') => buildPlannerOccurrences({
+    calendars: [], events: [], eventExceptions: [], blocks: [block], blockExceptions, tasks: [], habits: [habit], notes: [],
+    rangeStart: '2026-08-24', rangeEnd, timeZone: 'UTC',
+  }).map((item) => [item.dateKey, item.endDateKey]);
+  const night = (from: string, to: string) => [from, to];
+
+  it('shows a session that runs past midnight into the range', () => {
+    expect(spans(sunday)).toEqual([night('2026-08-23', '2026-08-24')]);
+    expect(spans(nightly)).toEqual([night('2026-08-23', '2026-08-24'), night('2026-08-24', '2026-08-25')]);
+  });
+
+  it('leaves out a session that ends before the range, midnight included', () => {
+    expect(spans({ ...sunday, duration_minutes: 30 })).toEqual([]);
+    expect(spans({ ...sunday, start_time: '20:00' })).toEqual([]);
+  });
+
+  it('honours a skipped, moved, re-timed or resized session of the day before', () => {
+    const monday = night('2026-08-24', '2026-08-25');
+    expect(spans(nightly, [change({ is_skipped: true })])).toEqual([monday]);
+    expect(spans(nightly, [change({ moved_date: '2026-08-20' })])).toEqual([monday]);
+    expect(spans(nightly, [change({ start_time: '21:00' })])).toEqual([monday]);
+    expect(spans(nightly, [change({ duration_minutes: 15 })])).toEqual([monday]);
+    expect(spans({ ...sunday, duration_minutes: 30 }, [change({ block_id: 'sunday', duration_minutes: 120 })])).toEqual([night('2026-08-23', '2026-08-24')]);
+  });
+
+  it('shows a session moved to the night before the range and drops one moved out of it', () => {
+    expect(spans({ ...sunday, start_date: '2026-09-10' }, [change({ block_id: 'sunday', original_date: '2026-09-10', moved_date: '2026-08-23' })])).toEqual([night('2026-08-23', '2026-08-24')]);
+    expect(spans({ ...sunday, start_date: '2026-08-24' }, [change({ block_id: 'sunday', original_date: '2026-08-24', moved_date: '2026-09-10' })])).toEqual([]);
   });
 });

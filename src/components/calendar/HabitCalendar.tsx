@@ -2,8 +2,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
-import { loadCalendarRange } from '@/actions/calendar';
+import { usePathname } from 'next/navigation';
 import { calculateDailyProgressFromIndex, createDailyProgressIndex, withDailyProgressDayTasks, type DailyProgress } from '@/lib/daily-progress';
 import { addCalendarDays, formatCalendarDateKey } from '@/lib/calendar-date';
 import { getCalendarStatusLabel, getCalendarTone, type CalendarDayStatus } from '@/lib/calendar-tone';
@@ -12,6 +11,7 @@ import { getWeeklyQuotaProgress } from '@/lib/habits/scheduling';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
 import type { CalendarDaySignals, CalendarRangeData } from '@/lib/calendar-range';
 import type { HabitCompletion } from '@/types/database';
+import { useCalendarSession, type CalendarSession } from './useCalendarSession';
 import './calendar.css';
 
 export { getCalendarDays, getCalendarVisibleRange, parseCalendarUrlState, stepCalendarDate, type CalendarView } from '@/lib/calendar-view';
@@ -28,6 +28,8 @@ interface HabitCalendarProps {
   completionUpdates: HabitCompletion[];
   refreshKey?: number;
   onDateSelect?: (dateKey: string, range: CalendarRangeData) => void;
+  /** Shared by every calendar on the screen; without one the calendar keeps its own. */
+  session?: CalendarSession;
 }
 
 const EMPTY_SIGNALS: CalendarDaySignals = { assignedTasks: [], carryoverTasks: [], carryoverCount: 0, hasJournal: false, hasReminder: false };
@@ -58,20 +60,14 @@ function containsRange(container: CalendarRangeData, start: string, end: string)
   return container.startDateKey <= start && container.endDateKey >= end;
 }
 
-export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, refreshKey = 0, onDateSelect }: HabitCalendarProps) {
+export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, refreshKey = 0, onDateSelect, session }: HabitCalendarProps) {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const initialState = useMemo(() => parseCalendarUrlState(searchParams.get('view'), searchParams.get('date'), todayKey), [searchParams, todayKey]);
-  const [view, setView] = useState<CalendarView>(initialState.view);
-  const [selectedDate, setSelectedDate] = useState(initialState.dateKey);
+  const ownSession = useCalendarSession(initialRangeData, todayKey);
+  const { selection, setSelection, cache, reloadAttempt, retry } = session ?? ownSession;
+  const { view, dateKey: selectedDate } = selection;
   const [rangeData, setRangeData] = useState(initialRangeData);
   const [loadingRange, setLoadingRange] = useState<string | null>(null);
   const [failedRange, setFailedRange] = useState<string | null>(null);
-  const [reloadAttempt, setReloadAttempt] = useState(0);
-  const cache = useRef<CalendarRangeData[]>([initialRangeData]);
-  const inFlight = useRef(new Map<string, Promise<CalendarRangeData>>());
-  const loadedRefreshKey = useRef(0);
-  const cacheRefreshKey = useRef(0);
   const selectedDateRef = useRef(selectedDate);
   const onDateSelectRef = useRef(onDateSelect);
   const days = useMemo(() => getCalendarDays(selectedDate, view), [selectedDate, view]);
@@ -86,65 +82,43 @@ export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, r
     const syncFromHistory = () => {
       const params = new URLSearchParams(window.location.search);
       const next = parseCalendarUrlState(params.get('view'), params.get('date'), todayKey);
-      setView(next.view);
-      setSelectedDate(next.dateKey);
-      const available = cache.current.find((item) => containsRange(item, next.dateKey, next.dateKey));
+      setSelection(next);
+      const available = cache.find(next.dateKey, next.dateKey);
       if (available) onDateSelectRef.current?.(next.dateKey, available);
     };
     window.addEventListener('popstate', syncFromHistory);
     return () => window.removeEventListener('popstate', syncFromHistory);
-  }, [todayKey]);
+  }, [cache, setSelection, todayKey]);
 
   useEffect(() => {
-    if (cacheRefreshKey.current !== refreshKey) {
-      cache.current = [];
-      cacheRefreshKey.current = refreshKey;
-    }
-    const cached = cache.current.find((item) => containsRange(item, visibleRange.startDateKey, visibleRange.endDateKey));
-    if (cached && loadedRefreshKey.current === refreshKey) {
-      if (cached !== rangeData) setRangeData(cached);
+    cache.sync(initialRangeData, refreshKey);
+    const cached = cache.find(visibleRange.startDateKey, visibleRange.endDateKey);
+    if (cached) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the cache lives outside React and is only read here.
+      setRangeData(cached);
       setLoadingRange(null);
       return;
-    }
-    const key = `${visibleRangeKey}:${refreshKey}`;
-    let request = inFlight.current.get(key);
-    if (!request) {
-      request = loadCalendarRange(visibleRange.startDateKey, visibleRange.endDateKey);
-      inFlight.current.set(key, request);
     }
     let cancelled = false;
     setLoadingRange(visibleRangeKey);
     setFailedRange(null);
-    void request.then((next) => {
+    void cache.load(visibleRange.startDateKey, visibleRange.endDateKey).then((next) => {
       if (cancelled) return;
-      cache.current = [next, ...cache.current.filter((item) => !(item.startDateKey === next.startDateKey && item.endDateKey === next.endDateKey))];
-      loadedRefreshKey.current = refreshKey;
       setRangeData(next);
       setLoadingRange(null);
       if (containsRange(next, selectedDateRef.current, selectedDateRef.current)) onDateSelectRef.current?.(selectedDateRef.current, next);
-      inFlight.current.delete(key);
     }).catch(() => {
       if (!cancelled) {
         setFailedRange(visibleRangeKey);
         setLoadingRange(null);
       }
-      inFlight.current.delete(key);
     });
     return () => { cancelled = true; };
-    // rangeData is deliberately resolved through the range cache.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshKey, reloadAttempt, visibleRange.endDateKey, visibleRange.startDateKey, visibleRangeKey]);
+  }, [cache, initialRangeData, refreshKey, reloadAttempt, visibleRange.endDateKey, visibleRange.startDateKey, visibleRangeKey]);
 
   const prefetchRange = (dateKey: string, nextView = view) => {
     const adjacent = getCalendarVisibleRange(dateKey, nextView);
-    if (cache.current.some((item) => containsRange(item, adjacent.startDateKey, adjacent.endDateKey))) return;
-    const key = `${adjacent.startDateKey}:${adjacent.endDateKey}:${refreshKey}`;
-    if (inFlight.current.has(key)) return;
-    const request = loadCalendarRange(adjacent.startDateKey, adjacent.endDateKey);
-    inFlight.current.set(key, request);
-    void request.then((next) => {
-      cache.current = [next, ...cache.current.filter((item) => !(item.startDateKey === next.startDateKey && item.endDateKey === next.endDateKey))];
-    }).catch(() => undefined).finally(() => inFlight.current.delete(key));
+    if (!cache.find(adjacent.startDateKey, adjacent.endDateKey)) void cache.load(adjacent.startDateKey, adjacent.endDateKey).catch(() => undefined);
   };
 
   const completions = useMemo(() => {
@@ -154,13 +128,12 @@ export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, r
   }, [completionUpdates, rangeData]);
 
   const changeState = (dateKey: string, nextView = view) => {
-    setSelectedDate(dateKey);
-    setView(nextView);
+    setSelection({ view: nextView, dateKey });
     const params = new URLSearchParams(window.location.search);
     params.set('date', dateKey);
     params.set('view', nextView);
     window.history.pushState(null, '', `${pathname}?${params.toString()}`);
-    const available = cache.current.find((item) => containsRange(item, dateKey, dateKey));
+    const available = cache.find(dateKey, dateKey);
     if (available) onDateSelect?.(dateKey, available);
   };
 
@@ -232,7 +205,7 @@ export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, r
 
       {!hasVisibleData ? (
         <div className="flex min-h-64 items-center justify-center rounded-2xl bg-[var(--secondary)] p-4 text-sm text-[var(--muted-foreground)]" role="status" aria-live="polite">
-          {failedRange === visibleRangeKey ? <div className="text-center"><p>Calendar data could not be updated.</p><button type="button" onClick={() => setReloadAttempt((value) => value + 1)} className="interaction-target mt-3 min-h-11 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 font-semibold">Try again</button></div> : 'Loading calendar…'}
+          {failedRange === visibleRangeKey ? <div className="text-center"><p>Calendar data could not be updated.</p><button type="button" onClick={retry} className="interaction-target mt-3 min-h-11 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 font-semibold">Try again</button></div> : 'Loading calendar…'}
         </div>
       ) : view === 'month' ? (
         <MonthGrid start={visibleRange.startDateKey} end={visibleRange.endDateKey} selectedDate={selectedDate} todayKey={todayKey} onSelect={selectMonthDate} dayViews={dayViews} threshold={rangeData.failureThreshold} doneLateDates={doneLateDates} />

@@ -16,7 +16,7 @@ export function breakLookbackStart(todayKey: string): string {
   return addCalendarDays(todayKey, -BREAK_LOOKBACK_DAYS);
 }
 
-export interface LoadedBreaks {
+interface LoadedBreaks {
   breaks: UserBreak[];
   /** Break day keys inside [startDateKey, endDateKey]. */
   days: Set<string>;

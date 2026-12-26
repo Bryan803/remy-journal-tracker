@@ -11,7 +11,7 @@ import { chipClass } from './NoteSheet';
 import { useNoteAutosave, type AutosaveStatus, type NoteContent } from './useNoteAutosave';
 
 /** After this long, "Saved just now" becomes "Saved at HH:MM". */
-export const SAVED_JUST_NOW_MS = 5000;
+const SAVED_JUST_NOW_MS = 5000;
 
 // Inset focus ring so the indicator stays inside the column gutter (overrides the global outline-offset).
 const fieldFocus = 'rounded-lg px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--primary)]';
@@ -88,7 +88,8 @@ export function NoteView({
   const update = (next: NoteContent) => {
     setTitle(next.title);
     setBody(next.body);
-    if (next.title.trim()) onChange(note.id, next);
+    // The list keeps the last valid title with the new body, so an unsaved body outlives this view.
+    onChange(note.id, next.title.trim() ? next : { title: note.title, body: next.body });
     autosave.change(next);
   };
 

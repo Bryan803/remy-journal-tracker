@@ -50,6 +50,14 @@ function periodKey(dateKey: string, frequency: PlannerRecurrenceRule['frequency'
   return dateKey;
 }
 
+/** First and last day of the week, month or year holding dateKey (a daily rule's period is the day itself). */
+function periodBounds(dateKey: string, frequency: PlannerRecurrenceRule['frequency']): [string, string] {
+  const key = periodKey(dateKey, frequency);
+  if (frequency === 'YEARLY') return [`${key}-01-01`, `${key}-12-31`];
+  if (frequency === 'MONTHLY') return [`${key}-01`, `${key}-${daysInMonth(Number(key.slice(0, 4)), Number(key.slice(5, 7)))}`];
+  return [key, frequency === 'WEEKLY' ? addCalendarDays(key, 6) : key];
+}
+
 function validateRule(rule: PlannerRecurrenceRule) {
   const interval = rule.interval ?? 1;
   if (!Number.isInteger(interval) || interval < 1 || interval > 999) throw new Error('Recurrence interval must be between 1 and 999.');
@@ -66,7 +74,6 @@ function isCandidate(startDateKey: string, dateKey: string, rule: PlannerRecurre
   const start = dateParts(startDateKey);
   const value = dateParts(dateKey);
   const distance = calendarDaysBetween(startDateKey, dateKey);
-  if (distance < 0) return false;
 
   if (rule.frequency === 'DAILY' && distance % interval !== 0) return false;
   if (rule.frequency === 'WEEKLY') {
@@ -114,12 +121,15 @@ export function expandPlannerRecurrence(startDateKey: string, rule: PlannerRecur
   const distance = calendarDaysBetween(startDateKey, effectiveEnd);
   if (distance > MAX_EXPANSION_DAYS) throw new Error('Recurrence expansion exceeds the supported bound.');
 
+  // Set positions count within whole periods, so a partly covered first or last period is still generated in full.
+  const [firstDay, lastDay] = rule.bySetPosition?.length
+    ? [periodBounds(startDateKey, rule.frequency)[0], periodBounds(effectiveEnd, rule.frequency)[1]]
+    : [startDateKey, effectiveEnd];
   const candidates: string[] = [];
-  for (let offset = 0; offset <= distance; offset += 1) {
-    const dateKey = addCalendarDays(startDateKey, offset);
+  for (let dateKey = firstDay; dateKey <= lastDay; dateKey = addCalendarDays(dateKey, 1)) {
     if (isCandidate(startDateKey, dateKey, rule)) candidates.push(dateKey);
   }
-  const positioned = applySetPositions(candidates, rule);
+  const positioned = applySetPositions(candidates, rule).filter((dateKey) => dateKey >= startDateKey && dateKey <= effectiveEnd);
   const counted = rule.count ? positioned.slice(0, rule.count) : positioned;
   return counted.filter((dateKey) => dateKey >= rangeStart && dateKey <= rangeEnd);
 }

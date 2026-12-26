@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import type { Habit, HabitCompletion, Category } from '@/types/database';
 import { useHabitCompletion } from './useHabitCompletionStore';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
@@ -23,10 +23,31 @@ type TimerState = 'idle' | 'running' | 'paused';
 
 const STORAGE_KEY_PREFIX = 'ramy_timer_';
 
+/** Lets the other mounted copy of this timer (Home renders two) reread the session. */
+const TIMER_EVENT = 'ramy-timer-change';
+
+/** While running, `elapsed` is the time counted up to `lastTick`. */
 interface StoredTimerState {
   elapsed: number;
   state: TimerState;
   lastTick: number;
+}
+
+function readTimer(key: string): StoredTimerState | null {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? 'null');
+  } catch {
+    localStorage.removeItem(key);
+    return null;
+  }
+}
+
+const elapsedNow = ({ elapsed, state, lastTick }: StoredTimerState) =>
+  state === 'running' ? elapsed + Math.max(0, Math.floor((Date.now() - lastTick) / 1000)) : elapsed;
+
+function writeTimer(key: string, elapsed: number, state: TimerState) {
+  localStorage.setItem(key, JSON.stringify({ elapsed, state, lastTick: Date.now() }));
+  window.dispatchEvent(new Event(TIMER_EVENT));
 }
 
 export function TimedHabit({
@@ -40,7 +61,6 @@ export function TimedHabit({
   const { completion, isPending, saveError, save, retry, updateNote } = useHabitCompletion(habit, suppliedCompletion, dateKey, onUpdate, late);
   const [timerState, setTimerState] = useState<TimerState>('idle');
   const [elapsedSeconds, setElapsedSeconds] = useState(completion?.value ?? 0);
-  const intervalRef = useRef<NodeJS.Timeout | null>(null);
 
   const targetSeconds = habit.target_value ?? 0;
   const activeTargetReached = targetSeconds > 0 && elapsedSeconds >= targetSeconds &&
@@ -54,103 +74,46 @@ export function TimedHabit({
   const storageKey = `${STORAGE_KEY_PREFIX}${habit.id}_${dateKey}`;
 
   useEffect(() => {
-    const hydrationTimer = window.setTimeout(() => {
-      const stored = localStorage.getItem(storageKey);
-      let nextElapsed = completion?.value ?? 0;
-      let nextState: TimerState = 'idle';
+    const sync = () => {
+      const stored = readTimer(storageKey);
+      setElapsedSeconds(stored ? elapsedNow(stored) : completion?.value ?? 0);
+      setTimerState(stored?.state ?? 'idle');
+    };
+    const hydrationTimer = window.setTimeout(sync, 0);
+    window.addEventListener(TIMER_EVENT, sync);
 
-      if (stored) {
-        try {
-          const { elapsed, state, lastTick }: StoredTimerState = JSON.parse(stored);
-          if (state === 'running') {
-            const additionalSeconds = Math.floor((Date.now() - lastTick) / 1000);
-            nextElapsed = elapsed + additionalSeconds;
-            nextState = 'running';
-          } else {
-            nextElapsed = elapsed;
-            nextState = state;
-          }
-        } catch {
-          localStorage.removeItem(storageKey);
-        }
-      }
-
-      setElapsedSeconds(nextElapsed);
-      setTimerState(nextState);
-    }, 0);
-
-    return () => window.clearTimeout(hydrationTimer);
+    return () => {
+      window.clearTimeout(hydrationTimer);
+      window.removeEventListener(TIMER_EVENT, sync);
+    };
   }, [storageKey, completion?.value, isPending]);
 
   useEffect(() => {
-    if (timerState === 'running') {
-      intervalRef.current = setInterval(() => {
-        setElapsedSeconds((prev) => {
-          const newValue = prev + 1;
-          localStorage.setItem(
-            storageKey,
-            JSON.stringify({
-              elapsed: newValue,
-              state: 'running',
-              lastTick: Date.now(),
-            })
-          );
-          return newValue;
-        });
-      }, 1000);
-    } else {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-    }
-
-    return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-      }
-    };
+    if (timerState !== 'running') return;
+    // Read from the clock: a sleeping device skips ticks.
+    const interval = setInterval(() => {
+      const stored = readTimer(storageKey);
+      if (stored) setElapsedSeconds(elapsedNow(stored));
+    }, 1000);
+    return () => clearInterval(interval);
   }, [timerState, storageKey]);
 
-  const handleStart = () => {
-    setTimerState('running');
-    localStorage.setItem(
-      storageKey,
-      JSON.stringify({
-        elapsed: elapsedSeconds,
-        state: 'running',
-        lastTick: Date.now(),
-      })
-    );
+  const currentElapsed = () => {
+    const stored = readTimer(storageKey);
+    return stored ? elapsedNow(stored) : elapsedSeconds;
   };
 
-  const handlePause = () => {
-    setTimerState('paused');
-    localStorage.setItem(
-      storageKey,
-      JSON.stringify({
-        elapsed: elapsedSeconds,
-        state: 'paused',
-        lastTick: Date.now(),
-      })
-    );
-  };
+  const handleStart = () => writeTimer(storageKey, currentElapsed(), 'running');
+
+  const handlePause = () => writeTimer(storageKey, currentElapsed(), 'paused');
 
   const handleStop = () => {
-    const elapsedAtStop = elapsedSeconds;
+    const elapsedAtStop = currentElapsed();
 
     // Keep a recoverable paused snapshot until the remote write succeeds. A
     // reload or navigation while the request is in flight must not erase time
     // the user has already tracked.
-    setTimerState('paused');
-    localStorage.setItem(
-      storageKey,
-      JSON.stringify({
-        elapsed: elapsedAtStop,
-        state: 'paused',
-        lastTick: Date.now(),
-      })
-    );
+    writeTimer(storageKey, elapsedAtStop, 'paused');
 
     save({ completed: elapsedAtStop > 0, value: elapsedAtStop });
   };
@@ -179,6 +142,7 @@ export function TimedHabit({
   return (
     <div
       data-testid={`habit-timed-${habit.id}`}
+      data-unsaved={timerState === 'running' || undefined}
       className={`habit-row ${
         flat
           ? `rounded-2xl border p-3 ${isCompleted ? 'border-[var(--done-border)] bg-[var(--done-soft)]' : 'border-[var(--border)]'}`

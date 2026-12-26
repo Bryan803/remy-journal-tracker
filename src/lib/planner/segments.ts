@@ -3,7 +3,7 @@ import type { PlannerOccurrence } from '@/types/planner';
 
 export const DAY_MINUTES = 1440;
 
-export interface PlannerDaySegment {
+interface PlannerDaySegment {
   /** Minutes after midnight on the rendered day. */
   start: number;
   /** Minutes of the item that fall on the rendered day. */

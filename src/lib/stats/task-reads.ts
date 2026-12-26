@@ -1,6 +1,6 @@
 import type { createClient } from '@/lib/supabase/server';
 import { selectAllPages } from '@/lib/supabase/paging';
-import type { DayTask, DayTaskAssignmentEvent, DayTaskState } from '@/types/database';
+import type { DayTask, DayTaskAssignmentEvent, DayTaskState, Task } from '@/types/database';
 
 type ServerSupabaseClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -15,4 +15,10 @@ export async function loadStatisticsTaskRows(supabase: ServerSupabaseClient, use
       .order('effective_at').order('id').range(from, to)),
   ]);
   return { dayTasks, taskStates, assignmentEvents };
+}
+
+/** List tasks completed between two instants, paged past the API row limit with unique order keys. */
+export function loadStatisticsListTasks(supabase: ServerSupabaseClient, userId: string, fromInstant: string, toInstant: string) {
+  return selectAllPages<Pick<Task, 'id' | 'completed_at'>>((from, to) => supabase.from('tasks').select('id, completed_at').eq('user_id', userId)
+    .gte('completed_at', fromInstant).lte('completed_at', toInstant).order('completed_at').order('id').range(from, to));
 }

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { JournalAttachmentGallery } from '@/components/journal/JournalAttachmentGallery';
 import { createSignedJournalImageUrl } from '@/lib/storage/journal';
@@ -108,5 +108,37 @@ describe('JournalAttachmentGallery', () => {
     expect(screen.getByRole('button', { name: 'Reset zoom' })).toHaveTextContent(
       '100%'
     );
+  });
+
+  it('refreshes again when a later link expires, without looping on a missing file', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      let token = 0;
+      vi.mocked(createSignedJournalImageUrl).mockImplementation(async (path) => {
+        token += 1;
+        return { path, signedUrl: `https://example.com/${path}?token=${token}`, url: '' };
+      });
+      render(<JournalAttachmentGallery attachments={[attachments[0]]} />);
+      const image = await screen.findByAltText('First image');
+      fireEvent.error(image);
+      await waitFor(() => expect(image).toHaveAttribute('src', expect.stringContaining('token=2')));
+      fireEvent.error(image);
+      expect(createSignedJournalImageUrl).toHaveBeenCalledTimes(2);
+
+      vi.setSystemTime(Date.now() + 61 * 60 * 1000);
+      fireEvent.error(image);
+      await waitFor(() => expect(image).toHaveAttribute('src', expect.stringContaining('token=3')));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('tries again after a refresh that failed', async () => {
+    render(<JournalAttachmentGallery attachments={[attachments[0]]} />);
+    const image = await screen.findByAltText('First image');
+    vi.mocked(createSignedJournalImageUrl).mockResolvedValueOnce(null);
+    await act(async () => { fireEvent.error(image); });
+    await act(async () => { fireEvent.error(image); });
+    expect(createSignedJournalImageUrl).toHaveBeenCalledTimes(3);
   });
 });

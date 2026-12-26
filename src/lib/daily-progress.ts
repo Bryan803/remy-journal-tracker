@@ -63,11 +63,6 @@ export function isDayTaskCompleteAsOf(task: DayTask, dateKey: string, timeZone: 
   return completionDate !== undefined && completionDate <= dateKey;
 }
 
-export function getAssignedDayTasks(tasks: readonly DayTask[], dateKey: string): DayTask[] {
-  assertDateKey(dateKey);
-  return tasks.filter((task) => task.task_date === dateKey);
-}
-
 /** Resolves explicit assignment history as of the end of a selected local day. */
 export function getTaskAssignmentDateAsOf(task: DayTask, events: readonly DayTaskAssignmentEvent[], dateKey: string, timeZone: string): string | undefined {
   assertDateKey(dateKey);

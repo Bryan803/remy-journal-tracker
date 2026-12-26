@@ -31,6 +31,7 @@ vi.mock('@/lib/breaks/server', () => ({ loadUserBreaks: mocks.breaks }));
 vi.mock('@/actions/habits', () => ({ setHabitsArchived: vi.fn() }));
 
 import HabitsPage from '@/app/habits/page';
+import { HabitList } from '@/components/habits';
 
 const TODAY = '2026-11-30';
 const habit = (id: string, name: string): Habit & { categories: null } => ({ id, user_id: 'owner', category_id: null, categories: null, name, description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'daily', schedule_config: {}, is_active: true, carry_over: false, created_at: '2026-11-01T00:00:00Z', updated_at: '' });
@@ -57,6 +58,16 @@ describe('Habits page streaks', () => {
     // Run: three on-time days, today still open. Read: a single day, below the chip's minimum of 2.
     expect(screen.getByRole('img', { name: '3-day streak' })).toHaveTextContent('🔥 3');
     expect(screen.getAllByRole('img')).toHaveLength(1);
+  });
+
+  it('keeps completions of habits it does not show out of the page data', async () => {
+    mocks.history.mockResolvedValue([]);
+    mocks.tables.habit_completions = [done('run', TODAY), { ...done('hidden', TODAY), note: 'secret note', input_text: 'secret text' }];
+    const page = await HabitsPage({ searchParams: Promise.resolve({}) });
+    // The props handed to the list are what gets sent to the browser.
+    const list = [page.props.children].flat().find((child) => child.type === HabitList);
+    expect(list.props.completions.map((completion: HabitCompletion) => completion.habit_id)).toEqual(['run']);
+    expect(JSON.stringify(list.props)).not.toContain('secret');
   });
 
   it('shows no chips when the history read fails', async () => {

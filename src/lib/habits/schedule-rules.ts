@@ -1,10 +1,23 @@
-import type { Habit } from '@/types/database';
-import { addCalendarDays, assertDateKey, dateKeyFromTimestamp } from '@/lib/calendar-date';
-import type { HabitCompletion } from '@/types/database';
+import type { Habit, HabitCompletion, ScheduleType } from '@/types/database';
+import { addCalendarDays, assertDateKey, calendarDaysBetween, dateKeyFromTimestamp, startOfCalendarWeek as startOfMondayWeek } from '@/lib/calendar-date';
 import { isHabitCompletionComplete } from './status';
 
 function utcDayOfWeek(dateKey: string): number { return new Date(`${dateKey}T00:00:00.000Z`).getUTCDay(); }
-function daysBetween(start: string, end: string): number { return Math.round((Date.parse(`${end}T00:00:00.000Z`) - Date.parse(`${start}T00:00:00.000Z`)) / 86_400_000); }
+
+/** Why the rules below could not use this schedule, or null when they can. For schedules that come from a file. */
+export function scheduleConfigProblem(type: ScheduleType, config: unknown): string | null {
+  const { days, times, interval, start_date: startDate } = (config ?? {}) as Record<string, unknown>;
+  if (type === 'specific_days') {
+    if (!Array.isArray(days)) return 'specific_days requires days array';
+    if (!days.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) return 'days must be numbers 0-6';
+  }
+  if (type === 'times_per_week' && !(Number.isInteger(times) && (times as number) >= 1)) return 'times_per_week requires times > 0';
+  if (type === 'every_x_days') {
+    if (!(Number.isInteger(interval) && (interval as number) >= 1)) return 'every_x_days requires interval > 0';
+    try { assertDateKey(startDate as string); } catch { return 'every_x_days requires a start_date like 2026-01-31'; }
+  }
+  return null;
+}
 
 /** Break days (local date keys) are never due; logging on them stays allowed (isHabitAvailableOnDate ignores breaks). */
 export function isHabitDueOnDate(habit: Habit, dateKey: string, timeZone: string, breakDays?: ReadonlySet<string>): boolean {
@@ -21,7 +34,7 @@ export function isHabitDueOnDate(habit: Habit, dateKey: string, timeZone: string
       const config = habit.schedule_config as { interval?: number; start_date?: string };
       if (!config.interval || !config.start_date || !Number.isInteger(config.interval) || config.interval < 1) return false;
       assertDateKey(config.start_date);
-      const difference = daysBetween(config.start_date, dateKey);
+      const difference = calendarDaysBetween(config.start_date, dateKey);
       return difference >= 0 && difference % config.interval === 0;
     }
   }
@@ -33,13 +46,9 @@ export function isHabitAvailableOnDate(habit: Habit, dateKey: string, timeZone: 
   return habit.schedule_type === 'times_per_week' || isHabitDueOnDate(habit, dateKey, timeZone);
 }
 
-export function startOfMondayWeek(dateKey: string): string {
-  assertDateKey(dateKey);
-  const day = utcDayOfWeek(dateKey);
-  return addCalendarDays(dateKey, -(day === 0 ? 6 : day - 1));
-}
+export { startOfMondayWeek };
 
-export interface WeeklyQuotaProgress {
+interface WeeklyQuotaProgress {
   weekStart: string;
   weekEnd: string;
   target: number;
@@ -48,6 +57,11 @@ export interface WeeklyQuotaProgress {
   isMet: boolean;
   /** Every day of the week the habit exists on is a break day: the week is skipped (target 0, isMet true). */
   isBreakWeek: boolean;
+}
+
+/** A times_per_week habit's weekly quota (at least 1). */
+export function weeklyQuotaOf(habit: Pick<Habit, 'schedule_config'>): number {
+  return Math.max(1, Math.floor((habit.schedule_config as { times?: number }).times ?? 1));
 }
 
 export function getWeeklyQuotaProgress(
@@ -61,7 +75,7 @@ export function getWeeklyQuotaProgress(
   const weekStart = startOfMondayWeek(dateKey);
   const weekEnd = addCalendarDays(weekStart, 6);
   const createdDate = dateKeyFromTimestamp(habit.created_at, timeZone);
-  const quota = Math.max(1, Math.floor((habit.schedule_config as { times?: number }).times ?? 1));
+  const quota = weeklyQuotaOf(habit);
   // From the habit's first week on, target = min(quota, days of the week on/after its first day that are not break
   // days); a week with none left is a break week (skipped). Weeks wholly before the first day keep the plain quota.
   let availableDays = 0;

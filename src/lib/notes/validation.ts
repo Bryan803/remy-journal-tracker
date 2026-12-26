@@ -21,7 +21,7 @@ export interface NoteValues {
   is_private: boolean;
 }
 
-export type NoteValidation =
+type NoteValidation =
   | { ok: true; value: NoteValues }
   | { ok: false; message: string };
 
@@ -34,7 +34,7 @@ export interface NoteContentInput {
   body?: string;
 }
 
-export type NoteContentValidation =
+type NoteContentValidation =
   | { ok: true; value: { title?: string; body?: string } }
   | { ok: false; message: string };
 

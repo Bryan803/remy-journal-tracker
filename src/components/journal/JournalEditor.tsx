@@ -2,22 +2,22 @@
 
 import { Select } from '@/components/ui/Select';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { format, parseISO } from 'date-fns';
 import type { JournalEntry, JournalAttachment } from '@/types/database';
 import type { JournalTemplate } from '@/types/database';
-import {
-  upsertJournalEntry,
-  deleteJournalEntry,
-  addAttachment as addJournalAttachment,
-} from '@/actions/journal';
 import { createJournalTemplate } from '@/actions/journal-templates';
-import { AttachmentGrid, type PendingJournalImage } from './AttachmentGrid';
+import { AttachmentGrid } from './AttachmentGrid';
+import { getJournalDraft, hasUnsavedChanges as draftHasUnsavedChanges } from './journalDraft';
 import { Button } from '@/components/ui';
 import { Spinner } from '@/components/ui/Spinner';
 import { useToast } from '@/components/ui/Toast';
+import { strokeIcon } from '@/components/ui/strokeIcon';
+
+const SaveIcon = strokeIcon('M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4');
+const DoneIcon = strokeIcon('M5 13l4 4L19 7');
 
 const MarkdownEditor = dynamic(
   () => import('./editor/LiveMarkdownEditor'),
@@ -32,8 +32,6 @@ interface JournalEditorProps {
   templates?: JournalTemplate[];
 }
 
-const AUTOSAVE_DELAY_MS = 5000;
-
 export function JournalEditor({
   userId,
   date,
@@ -41,149 +39,31 @@ export function JournalEditor({
   initialAttachments = [],
   templates = [],
 }: JournalEditorProps) {
-  const [content, setContent] = useState(initialEntry?.content_markdown ?? '');
-  const [isPrivate, setIsPrivate] = useState(initialEntry?.is_private ?? false);
-  const [entry, setEntry] = useState<JournalEntry | null>(
-    initialEntry ?? null
-  );
-  const [attachments, setAttachments] =
-    useState<JournalAttachment[]>(initialAttachments);
-  const [pendingUploads, setPendingUploads] = useState<PendingJournalImage[]>([]);
-  const [isSaving, setIsSaving] = useState(false);
-  const [lastSaved, setLastSaved] = useState<Date | null>(null);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [draft] = useState(() => getJournalDraft(userId, date, initialEntry, initialAttachments));
+  const state = useSyncExternalStore(draft.subscribe, draft.get, draft.get);
+  const { content, isPrivate, entry, attachments, pendingUploads, isSaving, lastSaved } = state;
+  const hasUnsavedChanges = draftHasUnsavedChanges(state);
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [templateName, setTemplateName] = useState('');
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
   const { addToast } = useToast();
   const router = useRouter();
 
-  const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const lastSavedContentRef = useRef(initialEntry?.content_markdown ?? '');
-
   const formattedDate = format(parseISO(date), 'EEEE, d MMMM yyyy');
 
-  const saveEntry = useCallback(
-    async (
-      contentToSave: string,
-      announceSuccess = false
-    ): Promise<boolean> => {
-      setIsSaving(true);
-      try {
-        const isEmptyEntry =
-          contentToSave.trim().length === 0 &&
-          attachments.length === 0 &&
-          pendingUploads.length === 0;
+  useEffect(() => draft.open((message) => addToast(message, 'error')), [draft, addToast]);
 
-        if (isEmptyEntry) {
-          if (entry) {
-            const deleteResult = await deleteJournalEntry(entry.id);
-            if (deleteResult.error) {
-              addToast('Failed to remove empty entry', 'error');
-              return false;
-            }
-            setEntry(null);
-            setLastSaved(new Date());
-          }
-          setHasUnsavedChanges(false);
-          return true;
-        }
-
-        const result = isPrivate
-          ? await upsertJournalEntry(userId, date, contentToSave || null, true)
-          : await upsertJournalEntry(userId, date, contentToSave || null);
-
-        if (result.error) {
-          addToast('Failed to save entry', 'error');
-          return false;
-        }
-
-        if (result.data) {
-          const savedEntry = result.data;
-          setEntry(savedEntry);
-
-          const savedAttachments: JournalAttachment[] = [];
-          const failedUploads: PendingJournalImage[] = [];
-          if (pendingUploads.length > 0) {
-            for (const image of pendingUploads) {
-              const attachmentResult = await addJournalAttachment(
-                savedEntry.id,
-                'image',
-                image.path,
-                undefined,
-                image
-              );
-              const attachment = attachmentResult.data;
-              if (attachment) {
-                savedAttachments.push(attachment);
-              } else {
-                failedUploads.push(image);
-              }
-            }
-
-            if (savedAttachments.length > 0) {
-              setAttachments((current) => [
-                ...current,
-                ...savedAttachments,
-              ]);
-            }
-            setPendingUploads(failedUploads);
-          }
-
-          setLastSaved(new Date());
-          setHasUnsavedChanges(false);
-          lastSavedContentRef.current = contentToSave;
-
-          if (failedUploads.length > 0) {
-            addToast('Entry saved, but an attachment could not be saved', 'error');
-            return false;
-          }
-
-          if (announceSuccess) {
-            addToast('Entry saved', 'success');
-          }
-          return true;
-        }
-
-        addToast('Failed to save entry', 'error');
-        return false;
-      } catch {
-        addToast('Failed to save entry', 'error');
-        return false;
-      } finally {
-        setIsSaving(false);
-      }
-    },
-    [userId, date, entry, attachments.length, pendingUploads, addToast, isPrivate]
-  );
-
-  const handleContentChange = useCallback(
-    (value: string | undefined) => {
-      const newContent = value ?? '';
-      setContent(newContent);
-      const changed = newContent !== lastSavedContentRef.current;
-      setHasUnsavedChanges(changed);
-
-      if (saveTimeoutRef.current) {
-        clearTimeout(saveTimeoutRef.current);
-      }
-
-      if (changed) {
-        saveTimeoutRef.current = setTimeout(() => {
-          void saveEntry(newContent);
-        }, AUTOSAVE_DELAY_MS);
-      }
-    },
-    [saveEntry]
-  );
-
+  // Mobile browsers may never unload a page they put away.
   useEffect(() => {
+    const save = () => { void draft.flush(); };
+    const saveWhenHidden = () => { if (document.visibilityState === 'hidden') save(); };
+    window.addEventListener('pagehide', save);
+    document.addEventListener('visibilitychange', saveWhenHidden);
     return () => {
-      if (saveTimeoutRef.current) {
-        clearTimeout(saveTimeoutRef.current);
-      }
+      window.removeEventListener('pagehide', save);
+      document.removeEventListener('visibilitychange', saveWhenHidden);
     };
-  }, []);
+  }, [draft]);
 
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -197,23 +77,12 @@ export function JournalEditor({
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [hasUnsavedChanges]);
 
-  const clearPendingAutosave = () => {
-    if (saveTimeoutRef.current) {
-      clearTimeout(saveTimeoutRef.current);
-      saveTimeoutRef.current = null;
-    }
-  };
-
-  const replaceContent = (nextContent: string) => {
-    clearPendingAutosave();
-    setContent(nextContent);
-    setHasUnsavedChanges(nextContent !== lastSavedContentRef.current);
-  };
+  const replaceContent = (nextContent: string) => draft.change({ content: nextContent });
 
   const applyTemplate = (mode: 'replace' | 'append') => {
     const template = templates.find((item) => item.id === selectedTemplateId);
     if (!template) return;
-    if (mode === 'replace' && content.trim() && !window.confirm('Replace the current draft with this template? Your unsaved text will be removed.')) return;
+    if (mode === 'replace' && content.trim() && !window.confirm('Replace this entry with the template? Everything written for this day will be removed.')) return;
     replaceContent(mode === 'append' && content.trim() ? `${content}\n\n${template.content}` : template.content);
   };
 
@@ -221,7 +90,7 @@ export function JournalEditor({
     const defaultTemplate = templates.find((item) => item.is_default);
     if (!defaultTemplate) return;
     setSelectedTemplateId(defaultTemplate.id);
-    if (content.trim() && !window.confirm('Replace the current draft with your default template? Your unsaved text will be removed.')) return;
+    if (content.trim() && !window.confirm('Replace this entry with your default template? Everything written for this day will be removed.')) return;
     replaceContent(defaultTemplate.content);
   };
 
@@ -236,28 +105,12 @@ export function JournalEditor({
   };
 
   const handleManualSave = async () => {
-    clearPendingAutosave();
-    await saveEntry(content, true);
+    if (await draft.flush() && draft.get().entry) addToast('Entry saved', 'success');
   };
 
   const handleDone = async () => {
-    clearPendingAutosave();
-
-    const needsSave =
-      !entry ||
-      hasUnsavedChanges ||
-      pendingUploads.length > 0 ||
-      (content.trim().length === 0 && attachments.length === 0);
-    if (needsSave) {
-      const saved = await saveEntry(content);
-      if (!saved) return;
-    }
-
-    if (content.trim().length === 0 && attachments.length === 0) {
-      router.push('/journal');
-    } else {
-      router.push(`/journal/${date}`);
-    }
+    if (!(await draft.flush({ removeBlank: true }))) return;
+    router.push(draft.get().entry ? `/journal/${date}` : '/journal');
   };
 
   return (
@@ -301,7 +154,7 @@ export function JournalEditor({
       <div className="journal-editor min-h-[460px] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-[0_12px_32px_rgb(48_61_52_/_0.06)]">
         <MarkdownEditor
           value={content}
-          onChange={handleContentChange}
+          onChange={(value: string) => draft.change({ content: value })}
           placeholder="Write your thoughts for today..."
         />
       </div>
@@ -314,12 +167,12 @@ export function JournalEditor({
         </summary>
         <div className="space-y-6 border-t border-[var(--border)] p-4">
       <label className="flex items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-sm">
-        <input type="checkbox" checked={isPrivate} onChange={(event) => { setIsPrivate(event.target.checked); setHasUnsavedChanges(true); }} className="mt-1" />
+        <input type="checkbox" checked={isPrivate} onChange={(event) => draft.change({ isPrivate: event.target.checked })} className="mt-1" />
         <span><span className="font-medium">Private entry</span><span className="mt-1 block text-[var(--muted-foreground)]">Private entries do not appear in previews or search while locked. Set up a PIN in <a href="/private" className="text-[var(--primary-text)] underline">Private</a> first.</span></span>
       </label>
 
       <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_8px_24px_rgb(48_61_52_/_0.05)]" aria-labelledby="template-tools-title">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><h2 id="template-tools-title" className="font-semibold">Templates</h2><p className="mt-1 text-sm text-[var(--muted-foreground)]">Copy a prompt into this entry. Templates never update saved writing.</p></div><div className="flex flex-wrap gap-2"><button type="button" onClick={() => { if (!content.trim() || window.confirm('Clear the current draft? Your unsaved text will be removed.')) replaceContent(''); }} className="min-h-11 rounded-xl px-3 text-sm font-semibold text-[var(--muted-foreground)] hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Start blank</button>{templates.some((template) => template.is_default) && <button type="button" onClick={useDefaultTemplate} className="min-h-11 rounded-xl px-3 text-sm font-semibold text-[var(--primary-text)] hover:bg-[var(--primary-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Use default</button>}</div></div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><h2 id="template-tools-title" className="font-semibold">Templates</h2><p className="mt-1 text-sm text-[var(--muted-foreground)]">Copy a prompt into this entry. Templates never update saved writing.</p></div><div className="flex flex-wrap gap-2"><button type="button" onClick={() => { if (!content.trim() || window.confirm('Clear this entry? Everything written for this day will be removed.')) replaceContent(''); }} className="min-h-11 rounded-xl px-3 text-sm font-semibold text-[var(--muted-foreground)] hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Start blank</button>{templates.some((template) => template.is_default) && <button type="button" onClick={useDefaultTemplate} className="min-h-11 rounded-xl px-3 text-sm font-semibold text-[var(--primary-text)] hover:bg-[var(--primary-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Use default</button>}</div></div>
         {templates.length > 0 ? <div className="mt-4 flex flex-col gap-3 sm:flex-row"><label className="sr-only" htmlFor="journal-template">Choose a template</label><Select id="journal-template" value={selectedTemplateId} onChange={(event) => setSelectedTemplateId(event.target.value)} className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"><option value="">Choose a template</option>{templates.map((template) => <option key={template.id} value={template.id}>{template.name}{template.is_default ? ' (Default)' : ''}</option>)}</Select><div className="flex gap-2"><button type="button" disabled={!selectedTemplateId} onClick={() => applyTemplate('append')} className="min-h-11 rounded-xl border border-[var(--border)] px-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Append</button><button type="button" disabled={!selectedTemplateId} onClick={() => applyTemplate('replace')} className="min-h-11 rounded-xl bg-[var(--primary)] px-3 text-sm font-semibold text-[var(--primary-foreground)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Replace</button></div></div> : <p className="mt-4 text-sm text-[var(--muted-foreground)]">No templates yet. Create one in Settings.</p>}
         <div className="mt-4 border-t border-[var(--border)] pt-4"><label htmlFor="save-template-name" className="text-sm font-medium">Save this draft as a template</label><div className="mt-2 flex flex-col gap-2 sm:flex-row"><input id="save-template-name" value={templateName} onChange={(event) => setTemplateName(event.target.value)} maxLength={120} placeholder="Template name" className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring)]" /><button type="button" disabled={isSavingTemplate} onClick={() => void saveCurrentAsTemplate()} className="min-h-11 rounded-xl border border-[var(--border)] px-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">{isSavingTemplate ? 'Saving…' : 'Save template'}</button></div></div>
       </section>
@@ -329,9 +182,13 @@ export function JournalEditor({
         userId={userId}
         entryDate={date}
         attachments={attachments}
-        onAttachmentsChange={setAttachments}
+        onAttachmentsChange={(next) => draft.change({ attachments: next })}
         pendingUploads={pendingUploads}
-        onPendingUploadsChange={setPendingUploads}
+        onPendingUploadsChange={(images) => {
+          const attached = new Set(draft.get().attachments.map((attachment) => attachment.url));
+          draft.change({ pendingUploads: images.filter((image) => !attached.has(image.path)) });
+        }}
+        onUploadingChange={(isUploading) => draft.change({ isUploading })}
       />
         </div>
       </details>
@@ -344,41 +201,5 @@ function EditorSkeleton() {
     <div className="flex h-[460px] items-center justify-center rounded-2xl bg-[var(--secondary)] animate-pulse">
       <Spinner size="lg" />
     </div>
-  );
-}
-
-function SaveIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-        d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"
-      />
-    </svg>
-  );
-}
-
-function DoneIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-        d="M5 13l4 4L19 7"
-      />
-    </svg>
   );
 }

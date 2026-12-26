@@ -1,8 +1,8 @@
 import { GFM, parser } from '@lezer/markdown';
 
 const markdownParser = parser.configure(GFM);
-export interface TextRange { from: number; to: number }
-export interface PreviewRange extends TextRange { kind: 'hidden' | 'style' | 'task' | 'table'; className?: string; checked?: boolean; text?: string }
+interface TextRange { from: number; to: number }
+interface PreviewRange extends TextRange { kind: 'hidden' | 'style' | 'task' | 'table'; className?: string; checked?: boolean; text?: string }
 
 export function toggleTaskAt(text: string, pos: number): string {
   const start = pos > 0 ? text.lastIndexOf('\n', pos - 1) + 1 : 0;

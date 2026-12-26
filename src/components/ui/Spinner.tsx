@@ -34,18 +34,3 @@ export function Spinner({ size = 'md', className = '' }: SpinnerProps) {
     </svg>
   );
 }
-
-interface FullPageSpinnerProps {
-  message?: string;
-}
-
-export function FullPageSpinner({
-  message = 'Loading...',
-}: FullPageSpinnerProps) {
-  return (
-    <div className="flex flex-col items-center justify-center min-h-[50vh] gap-4">
-      <Spinner size="lg" />
-      <p className="text-sm text-[var(--muted-foreground)]">{message}</p>
-    </div>
-  );
-}

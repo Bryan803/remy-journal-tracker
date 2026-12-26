@@ -8,6 +8,7 @@ import {
   type ProviderIdentity,
   type ProviderTokens,
 } from '@/lib/planner/integrations/providers';
+import { selectAllPages } from '@/lib/supabase/paging';
 import type { Profile } from '@/types/database';
 import type { CalendarIntegrationProvider, PlannerExternalCalendar, PlannerExternalConnection } from '@/types/planner';
 
@@ -15,6 +16,7 @@ import type { CalendarIntegrationProvider, PlannerExternalCalendar, PlannerExter
 // JSON metadata Supabase needs for typed writes. Keep the escape hatch local.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SupabaseBoundary = any;
+type StoredEvent = { id: string; provider_event_id: string };
 
 function asMessage(error: unknown) {
   return error instanceof Error ? error.message.slice(0, 2000) : 'Calendar sync failed.';
@@ -143,14 +145,6 @@ async function replaceCalendarRange(
 ) {
   const events = await fetchProviderEvents(connection.provider, accessToken, calendar.provider_calendar_id, rangeStartIso, rangeEndIso);
   if (events.some((event) => !event.providerEventId || event.providerEventId.length > 1000)) throw new Error('Calendar provider returned an invalid event identifier.');
-  const timedDelete = await supabase.from('planner_external_events').delete()
-    .eq('user_id', connection.user_id).eq('external_calendar_id', calendar.id).eq('is_all_day', false)
-    .lt('start_at', rangeEndIso).gt('end_at', rangeStartIso);
-  if (timedDelete.error) throw timedDelete.error;
-  const allDayDelete = await supabase.from('planner_external_events').delete()
-    .eq('user_id', connection.user_id).eq('external_calendar_id', calendar.id).eq('is_all_day', true)
-    .lte('start_date', rangeEnd).gte('end_date', rangeStart);
-  if (allDayDelete.error) throw allDayDelete.error;
   const rows = events.map((event) => ({
     user_id: connection.user_id,
     connection_id: connection.id,
@@ -170,6 +164,24 @@ async function replaceCalendarRange(
   }));
   for (let offset = 0; offset < rows.length; offset += 500) {
     const { error } = await supabase.from('planner_external_events').upsert(rows.slice(offset, offset + 500), { onConflict: 'external_calendar_id,provider_event_id' });
+    if (error) throw error;
+  }
+  // Stale rows go only after the fresh ones are stored, so a failed sync never empties the range.
+  const stored = () => supabase.from('planner_external_events').select('id,provider_event_id')
+    .eq('user_id', connection.user_id).eq('external_calendar_id', calendar.id);
+  const [timed, allDay] = await Promise.all([
+    selectAllPages<StoredEvent>((from, to) => stored().eq('is_all_day', false)
+      .lt('start_at', rangeEndIso).gt('end_at', rangeStartIso).order('id').range(from, to)),
+    selectAllPages<StoredEvent>((from, to) => stored().eq('is_all_day', true)
+      .lte('start_date', rangeEnd).gte('end_date', rangeStart).order('id').range(from, to)),
+  ]);
+  if (timed.error) throw timed.error;
+  if (allDay.error) throw allDay.error;
+  const fresh = new Set(events.map((event) => event.providerEventId));
+  const staleIds = [...timed.data, ...allDay.data].filter((row) => !fresh.has(row.provider_event_id)).map((row) => row.id);
+  for (let offset = 0; offset < staleIds.length; offset += 100) {
+    const { error } = await supabase.from('planner_external_events').delete()
+      .eq('user_id', connection.user_id).in('id', staleIds.slice(offset, offset + 100));
     if (error) throw error;
   }
 }

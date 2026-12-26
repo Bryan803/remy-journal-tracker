@@ -72,6 +72,8 @@ function OccurrenceCard({ item, dateKey, slot, orientation, hourHeight, onOpen, 
   const startLabel = timeFromMinutes(minutesFromTime(item.startTime ?? '00:00'));
   const metaText = `${dateKey === item.dateKey ? startLabel : 'Continued'}${item.providerLabel ? ` · ${item.provider === 'microsoft' ? 'Outlook' : 'Google'}` : ''}${item.hasConflict ? ' · Conflict' : ''}`;
   const cancelDrag = () => { dragState.current = null; setDragMinutes(null); };
+  // The browser took the gesture over (a scroll) or the capture was lost: no pointerup follows, so put the card back.
+  const dropPointer = (event: React.PointerEvent) => { if (dragState.current?.pointerId === event.pointerId) cancelDrag(); };
   const done = (item.kind === 'habit' || item.kind === 'task') && Boolean(isDone?.(item));
   const lateDays = dateKey === item.dateKey ? Math.floor(lateDaysFor?.(item) ?? 0) : 0;
   const moved = movedSeq !== null;
@@ -113,11 +115,13 @@ function OccurrenceCard({ item, dateKey, slot, orientation, hourHeight, onOpen, 
         onOpen(item);
       }
     }}
+    onPointerCancel={dropPointer}
+    onLostPointerCapture={dropPointer}
     onKeyDown={(event) => {
       if (event.key === 'Escape') { cancelDrag(); return; }
       if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); event.stopPropagation(); onOpen(item); }
     }}
-    onClick={(event) => { event.stopPropagation(); if (!draggable && event.target === event.currentTarget) onOpen(item); }}
+    onClick={(event) => { event.stopPropagation(); if (!draggable) onOpen(item); }}
     aria-label={`${item.title}, ${dateKey} at ${startLabel}${item.providerLabel ? `, from ${item.providerLabel}, read only` : ''}${item.hasConflict ? ', conflicts with another item' : ''}${done ? ', done' : ''}${autoMoved ? ', moved automatically' : ''}${lateDays > 0 ? `, late ${lateDays === 1 ? '1 day' : `${lateDays} days`}` : ''}${draggable ? ', drag to reschedule' : ''}`}
   >
     {showTag
@@ -159,6 +163,8 @@ function InteractiveTimeGrid({ dateKey, children, orientation, hourHeight, onCre
       const to = snapMinutesFromOffset(Math.max(startPixels, endPixels), hourHeight);
       onCreate(dateKey, timeFromMinutes(from), Math.max(PLANNER_SNAP_MINUTES, to - from + PLANNER_SNAP_MINUTES));
     }}
+    onPointerCancel={() => { startRef.current = null; }}
+    onLostPointerCapture={() => { startRef.current = null; }}
   >{children}</div>;
 }
 

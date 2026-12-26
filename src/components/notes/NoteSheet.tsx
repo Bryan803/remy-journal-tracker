@@ -122,10 +122,12 @@ export function NoteSheet({
     if (!canSave) return;
     setSaving(true);
     setError('');
-    const result = await saveNote({ title, body, type, reminder_at: reminderAt(), is_pinned: isPinned, is_private: isPrivate }, draft.id);
+    // An edit sends privacy only when changed here, so an old draft cannot undo a newer choice.
+    const privacy = draft.id && isPrivate === draft.is_private ? {} : { is_private: isPrivate };
+    const result = await saveNote({ title, body, type, reminder_at: reminderAt(), is_pinned: isPinned, ...privacy }, draft.id).catch(() => null);
     setSaving(false);
-    if (result.error || !result.data) {
-      setError(result.error?.message ? `Couldn't save: ${result.error.message}` : "Couldn't save. Please try again.");
+    if (!result || result.error || !result.data) {
+      setError(result?.error?.message ? `Couldn't save: ${result.error.message}` : "Couldn't save. Please try again.");
       return;
     }
     onSaved(result.data, !isEdit);
@@ -134,7 +136,7 @@ export function NoteSheet({
   const remove = async () => {
     if (!draft.id) return;
     setDeleting(true);
-    const result = await deleteNote(draft.id);
+    const result = await deleteNote(draft.id).catch((error: Error) => ({ error }));
     setDeleting(false);
     setConfirmDelete(false);
     if (result.error) {

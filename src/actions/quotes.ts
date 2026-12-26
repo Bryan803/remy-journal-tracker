@@ -1,20 +1,15 @@
 'use server';
 
-import { createClient } from '@/lib/supabase/server';
+import { actionError } from '@/lib/action-error';
+import { getClaimsClient } from '@/lib/auth/server-client';
 import { revalidateViews } from '@/lib/revalidate-views';
 import type { Quote } from '@/types/database';
 
-export interface QuoteInput {
+interface QuoteInput {
   excerpt: string;
   author?: string | null;
   source?: string | null;
   isEnabled?: boolean;
-}
-
-async function currentUser() {
-  const supabase = await createClient();
-  const { data: claims, error } = await supabase.auth.getClaims();
-  return { supabase, userId: claims?.claims.sub, error };
 }
 
 function normalizeQuote(input: QuoteInput) {
@@ -29,17 +24,17 @@ function normalizeQuote(input: QuoteInput) {
 }
 
 export async function getQuotes() {
-  const { supabase, userId, error } = await currentUser();
-  if (error || !userId) return { data: null, error: new Error('Unauthorized') };
+  const { supabase, userId } = await getClaimsClient();
+  if (!userId) return { data: null, error: new Error('Unauthorized') };
   const result = await supabase.from('quotes').select('*').eq('user_id', userId).order('updated_at', { ascending: false });
   return { data: (result.data ?? []) as Quote[], error: result.error };
 }
 
 export async function saveQuote(input: QuoteInput, id?: string) {
-  const { supabase, userId, error } = await currentUser();
-  if (error || !userId) return { data: null, error: new Error('Unauthorized') };
+  const { supabase, userId } = await getClaimsClient();
+  if (!userId) return { data: null, error: new Error('Unauthorized') };
   let payload;
-  try { payload = normalizeQuote(input); } catch (validationError) { return { data: null, error: validationError as Error }; }
+  try { payload = normalizeQuote(input); } catch (validationError) { return { data: null, error: actionError(validationError) }; }
   const result = id
     ? await (supabase as any).from('quotes').update(payload).eq('id', id).eq('user_id', userId).select().single()
     : await (supabase as any).from('quotes').insert({ ...payload, user_id: userId }).select().single();
@@ -48,16 +43,16 @@ export async function saveQuote(input: QuoteInput, id?: string) {
 }
 
 export async function setQuoteEnabled(id: string, isEnabled: boolean) {
-  const { supabase, userId, error } = await currentUser();
-  if (error || !userId) return { data: null, error: new Error('Unauthorized') };
+  const { supabase, userId } = await getClaimsClient();
+  if (!userId) return { data: null, error: new Error('Unauthorized') };
   const result = await (supabase as any).from('quotes').update({ is_enabled: isEnabled }).eq('id', id).eq('user_id', userId).select().single();
   if (!result.error) revalidateViews('quotes');
   return { data: result.data as Quote | null, error: result.error };
 }
 
 export async function deleteQuote(id: string) {
-  const { supabase, userId, error } = await currentUser();
-  if (error || !userId) return { error: new Error('Unauthorized') };
+  const { supabase, userId } = await getClaimsClient();
+  if (!userId) return { error: new Error('Unauthorized') };
   const result = await supabase.from('quotes').delete().eq('id', id).eq('user_id', userId);
   if (!result.error) revalidateViews('quotes');
   return { error: result.error };

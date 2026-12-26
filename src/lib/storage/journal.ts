@@ -1,8 +1,10 @@
 import imageCompression from 'browser-image-compression';
 import { createClient } from '@/lib/supabase/client';
 import { assertDateKey } from '@/lib/calendar-date';
+import { BUCKET_NAME, isStoragePath, toStoragePath } from './journal-files';
 
-const BUCKET_NAME = 'journal-images';
+export { isStoragePath, toStoragePath };
+
 export const MAX_SOURCE_FILE_SIZE_BYTES = 25 * 1024 * 1024;
 export const MAX_STORED_FILE_SIZE_BYTES = 5 * 1024 * 1024;
 export const TARGET_STORED_FILE_SIZE_MB = 2;
@@ -33,15 +35,15 @@ const EXTENSIONS_BY_MIME_TYPE: Record<string, string> = {
   'image/webp': '.webp',
 };
 
-export type JournalImageUploadStage = 'compressing' | 'uploading';
+type JournalImageUploadStage = 'compressing' | 'uploading';
 
-export interface SignedJournalImage {
+interface SignedJournalImage {
   path: string;
   signedUrl: string;
   url: string;
 }
 
-export interface JournalImageUploadData extends SignedJournalImage {
+interface JournalImageUploadData extends SignedJournalImage {
   originalFilename: string;
   originalSize: number;
   storedSize: number;
@@ -56,18 +58,6 @@ interface UploadResult {
 
 interface DeleteResult {
   error: Error | null;
-}
-
-export function isStoragePath(value: string): boolean {
-  return /^[A-Za-z0-9_-]+\/(?:\d{4}-\d{2}-\d{2}\/)?[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(value);
-}
-
-export function toStoragePath(value: string): string | null {
-  if (isStoragePath(value)) return value;
-  const match = value.match(
-    new RegExp(`storage/v1/object/public/${BUCKET_NAME}/([^?]+)$`)
-  );
-  return match?.[1] && isStoragePath(match[1]) ? match[1] : null;
 }
 
 export async function createSignedJournalImageUrl(

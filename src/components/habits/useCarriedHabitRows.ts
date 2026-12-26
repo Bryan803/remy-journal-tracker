@@ -5,10 +5,11 @@ import { carriedRowKey, listCarriedRows, mergeCompletionHistory, type CarriedRow
 import type { Habit, HabitCompletion } from '@/types/database';
 
 const NO_ROWS: CarriedRow[] = [];
+const NO_KEYS: ReadonlySet<string> = new Set();
 
 /**
  * Home's carried rows for the viewed date: only when it is today, today is not a break day and the lateness history
- * loaded (without it, whether M is done is unknown). Rows shown once on this screen stay while M is done late.
+ * loaded (without it, whether M is done is unknown). Rows shown once on this screen stay that day while M is done late.
  */
 export function useCarriedHabitRows({ habits, lateHistory, completions, viewedDateKey, todayKey, timeZone, breakSet }: {
   habits: readonly Habit[];
@@ -19,7 +20,8 @@ export function useCarriedHabitRows({ habits, lateHistory, completions, viewedDa
   timeZone: string;
   breakSet: ReadonlySet<string>;
 }): CarriedRow[] {
-  const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
+  const [shown, setShown] = useState({ day: todayKey, keys: NO_KEYS });
+  const kept = shown.day === todayKey ? shown.keys : NO_KEYS;
   const active = Boolean(lateHistory) && viewedDateKey === todayKey && !breakSet.has(todayKey);
   const { rows, missed } = useMemo(
     () => active && lateHistory
@@ -29,6 +31,6 @@ export function useCarriedHabitRows({ habits, lateHistory, completions, viewedDa
   );
   // Remember rows as they appear (adjusted during render, like HabitGroup's captured order).
   const added = missed.filter((row) => !kept.has(carriedRowKey(row)));
-  if (added.length) setKept(new Set([...kept, ...added.map(carriedRowKey)]));
+  if (added.length) setShown({ day: todayKey, keys: new Set([...kept, ...added.map(carriedRowKey)]) });
   return rows;
 }

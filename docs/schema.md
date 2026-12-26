@@ -339,6 +339,10 @@ This ensures:
 - Users can only view/modify completions for their own habits
 - Users can only view/modify attachments for their own journal entries
 
+Some owner-scoped rows also check the parent they reference on write: a habit's
+category (when set) and an assignment event's day task must belong to the same
+user.
+
 ## Triggers
 
 ### Auto-update updated_at

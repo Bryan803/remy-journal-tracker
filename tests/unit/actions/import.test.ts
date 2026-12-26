@@ -3,6 +3,9 @@ import { importHabits } from '@/actions/import';
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
+let unlocked = false;
+vi.mock('@/lib/privacy', () => ({ isPrivacyUnlocked: async () => unlocked }));
+
 const validHabitsJSON = JSON.stringify([
   {
     name: 'Morning Exercise',
@@ -91,6 +94,7 @@ describe('Import Actions', () => {
     vi.clearAllMocks();
     insertedHabits = [];
     insertedCategories = [];
+    unlocked = false;
   });
 
   describe('importHabits', () => {
@@ -290,6 +294,92 @@ describe('Import Actions', () => {
 
       expect(result.imported).toBe(1);
       expect(result.success).toBe(true);
+    });
+  });
+
+  describe('habit settings and limits', () => {
+    const base = { name: 'Habit', type: 'yes_no', schedule_type: 'daily', schedule_config: {} };
+    const run = (...rows: unknown[]) => importHabits(JSON.stringify(rows));
+
+    it('keeps the step, over-target, carry-over and private settings', async () => {
+      unlocked = true;
+      const result = await run(
+        { ...base, name: 'Water', type: 'count', increment_step: 5, allow_over_target: true },
+        { ...base, name: 'Gym', schedule_type: 'specific_days', schedule_config: { days: [1] }, carry_over: true, is_private: true },
+      );
+
+      expect(result.success).toBe(true);
+      expect(insertedHabits[0]).toMatchObject({ increment_step: 5, allow_over_target: true, carry_over: false, is_private: false });
+      expect(insertedHabits[1]).toMatchObject({ increment_step: null, allow_over_target: false, carry_over: true, is_private: true });
+    });
+
+    it('applies the same rules to those settings as saving a habit', async () => {
+      const result = await run(
+        { ...base, increment_step: 5, allow_over_target: true, carry_over: true },
+        { ...base, name: 'Bad step', type: 'count', increment_step: 0 },
+      );
+
+      expect(insertedHabits).toHaveLength(1);
+      expect(insertedHabits[0]).toMatchObject({ increment_step: null, allow_over_target: false, carry_over: false });
+      expect(result.errors).toEqual(['Habit 2: Increment step must be an integer from 1 to 10000.']);
+    });
+
+    it('refuses a private habit while Private is locked', async () => {
+      const result = await run({ ...base, is_private: true }, { ...base, name: 'Open' });
+
+      expect(result).toMatchObject({ imported: 1, skipped: 1 });
+      expect(result.errors).toEqual(['Habit 1: unlock Private to import a private habit']);
+      expect(insertedHabits.map((habit) => habit.name)).toEqual(['Open']);
+    });
+
+    it('keeps ampersands, quotes and apostrophes', async () => {
+      await run({ ...base, name: 'Read & reflect', description: `Mum's "book"` });
+
+      expect(insertedHabits[0]).toMatchObject({ name: 'Read & reflect', description: `Mum's "book"` });
+    });
+
+    it('reports text over the limit instead of cutting it', async () => {
+      const result = await run(
+        { ...base, name: 'n'.repeat(80), description: 'd'.repeat(200) },
+        { ...base, name: 'n'.repeat(81) },
+        { ...base, description: 'd'.repeat(201) },
+        { ...base, type: 'count', target_unit: 'u'.repeat(81) },
+        { ...base, type: 'tracker', tracker_positive_label: 'y'.repeat(81) },
+        { ...base, category_name: 'c'.repeat(61), category_color: '#10b981' },
+      );
+
+      expect(result).toMatchObject({ imported: 1, skipped: 5 });
+      expect(result.errors).toEqual([
+        'Habit 2: Name must be 80 characters or fewer',
+        'Habit 3: Description must be 200 characters or fewer',
+        'Habit 4: Unit must be 80 characters or fewer',
+        'Habit 5: Tracker label must be 80 characters or fewer',
+        'Habit 6: Category name must be 60 characters or fewer',
+      ]);
+      expect(insertedCategories).toHaveLength(0);
+    });
+
+    it('does not rename a duplicate past the name limit', async () => {
+      const name = 'n'.repeat(80);
+      const result = await run({ ...base, name }, { ...base, name });
+
+      expect(result).toMatchObject({ imported: 1, skipped: 1 });
+      expect(result.errors[0]).toContain('Habit 2: Name must be 80 characters or fewer');
+    });
+
+    it('counts rows that are not objects and imports the rest', async () => {
+      const result = await run({ ...base, name: 'First' }, null, 'text', [], { ...base, name: 'Last' });
+
+      expect(result).toMatchObject({ imported: 2, skipped: 3 });
+      expect(result.errors[0]).toBe('Habit 2: must be a habit object');
+    });
+
+    it('creates a shared category once', async () => {
+      const category = { category_name: 'Health', category_color: '#10b981' };
+      await run({ ...base, name: 'One', ...category }, { ...base, name: 'Two', ...category });
+
+      expect(insertedCategories).toHaveLength(1);
+      expect(insertedHabits.map((habit) => habit.category_id)).toEqual(['new-category-id', 'new-category-id']);
     });
   });
 });

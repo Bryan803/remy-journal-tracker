@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { FloatingLayer } from '@/components/ui/FloatingLayer';
 
-export interface ActionMenuItem {
+interface ActionMenuItem {
   label: string;
   onSelect?: () => void;
   /** Renders the item as a navigation link (still role=menuitem). */

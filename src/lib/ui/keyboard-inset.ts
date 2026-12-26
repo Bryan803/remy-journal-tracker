@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-export interface KeyboardInset { inset: number; visibleHeight: number | null }
+interface KeyboardInset { inset: number; visibleHeight: number | null }
 
 /** Below this, a layout/visual viewport difference is browser chrome (URL bar), not a keyboard. */
 const MIN_KEYBOARD_PX = 60;

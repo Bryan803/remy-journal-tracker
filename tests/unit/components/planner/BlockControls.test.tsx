@@ -100,6 +100,21 @@ describe('HabitBlockControl (block editor)', () => {
     expect(screen.getByRole('dialog', { name: 'Log Read' }).parentElement).toHaveClass('z-[60]');
   });
 
+  it.each([
+    ['stops at the target when going over is off', { allow_over_target: false }, 2, 3, '3'],
+    ['goes past the target when that is allowed', { allow_over_target: true }, 2, 3, '4'],
+    ['keeps a value already above the target', { allow_over_target: false }, 5, 5, '5'],
+  ] as const)('the count stepper %s', (_case, overrides, logged, afterOne, afterTwo) => {
+    renderHabit({ habit: habit({ type: 'count', target_value: 3, ...overrides }), completion: completion({ value: logged, done: false }) });
+    fireEvent.click(logButton());
+    const input = screen.getByRole('textbox', { name: 'Read value' });
+    const increase = screen.getByRole('button', { name: 'Increase Read value' });
+    fireEvent.click(increase);
+    expect(input).toHaveValue(String(afterOne));
+    fireEvent.click(increase);
+    expect(input).toHaveValue(afterTwo);
+  });
+
   it('logs a count and is done only at target', async () => {
     const countHabit = habit({ type: 'count', target_value: 2 });
     completions.recordCompletion.mockResolvedValue({ data: completion({ value: 2, done: false }), error: null });

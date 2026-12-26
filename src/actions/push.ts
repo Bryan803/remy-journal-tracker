@@ -1,6 +1,7 @@
 'use server';
 
-import { createClient } from '@/lib/supabase/server';
+import { actionError } from '@/lib/action-error';
+import { getUserClient } from '@/lib/auth/server-client';
 import { isRecognizedTimeZone } from '@/lib/time-zone';
 
 /** The browser PushSubscription.toJSON() shape we accept. */
@@ -10,16 +11,15 @@ interface PushSubscriptionJson {
 }
 
 export async function savePushSubscription(sub: PushSubscriptionJson, timeZone?: string) {
-  const supabase = await createClient();
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) return { error: new Error('Unauthorized') };
+  const { supabase, user } = await getUserClient();
+  if (!user) return { error: new Error('Unauthorized') };
 
   // Trust boundary: validate the subscription shape before persisting.
   const endpoint = sub?.endpoint;
   const p256dh = sub?.keys?.p256dh;
   const auth = sub?.keys?.auth;
   if (typeof endpoint !== 'string' || !endpoint || typeof p256dh !== 'string' || !p256dh || typeof auth !== 'string' || !auth) {
-    return { error: new Error('Invalid push subscription') };
+    return { error: actionError('Invalid push subscription') };
   }
 
   const { error } = await (supabase as any)
@@ -45,10 +45,9 @@ export async function savePushSubscription(sub: PushSubscriptionJson, timeZone?:
 }
 
 export async function deletePushSubscription(endpoint: string) {
-  const supabase = await createClient();
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) return { error: new Error('Unauthorized') };
-  if (typeof endpoint !== 'string' || !endpoint) return { error: new Error('Invalid endpoint') };
+  const { supabase, user } = await getUserClient();
+  if (!user) return { error: new Error('Unauthorized') };
+  if (typeof endpoint !== 'string' || !endpoint) return { error: actionError('Invalid endpoint') };
 
   const { error } = await supabase
     .from('push_subscriptions')

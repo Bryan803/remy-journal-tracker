@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_BREAK_DAYS, planMarkDay, planUnmarkDay } from '@/lib/breaks';
+import { breakDaySet, MAX_BREAK_DAYS, planMarkDay, planUnmarkDay } from '@/lib/breaks';
 import { addCalendarDays } from '@/lib/calendar-date';
 
 const brk = (id: string, start_date: string, end_date: string, label: string | null = null) => ({ id, start_date, end_date, label });
@@ -93,11 +93,11 @@ describe('planUnmarkDay', () => {
     expect(plan.summary).toBe('Break now Nov 14 – Nov 16');
   });
 
-  it('splits a middle day: shorten X first, then insert the tail with X label', () => {
+  it('splits a middle day: insert the tail with X label first, then shorten X', () => {
     const plan = planUnmarkDay([brk('x', '2026-11-14', '2026-11-20', 'Trip')], '2026-11-16');
     expect(plan.ops).toEqual([
-      { type: 'update', id: 'x', values: { start_date: '2026-11-14', end_date: '2026-11-15', label: 'Trip' }, checkOverlap: false, ignoreIds: [] },
       { type: 'insert', values: { start_date: '2026-11-17', end_date: '2026-11-20', label: 'Trip' }, checkOverlap: false },
+      { type: 'update', id: 'x', values: { start_date: '2026-11-14', end_date: '2026-11-15', label: 'Trip' }, checkOverlap: false, ignoreIds: [] },
     ]);
     expect(plan.summary).toBe('Break now Nov 14 – Nov 15 and Nov 17 – Nov 20');
   });
@@ -105,6 +105,35 @@ describe('planUnmarkDay', () => {
   it('describes single-day pieces of a split without a range', () => {
     const plan = planUnmarkDay([brk('x', '2026-11-14', '2026-11-16')], '2026-11-15');
     expect(plan.summary).toBe('Break now Nov 14 and Nov 16');
+  });
+
+  it('takes the day out of every overlapping break and keeps all the other days', () => {
+    const cases = [
+      [brk('a', '2026-11-14', '2026-11-20'), brk('b', '2026-11-18', '2026-11-20')],
+      [brk('a', '2026-11-10', '2026-11-19'), brk('b', '2026-11-19', '2026-11-25')],
+      [brk('a', '2026-11-19', '2026-11-19'), brk('b', '2026-11-17', '2026-11-21')],
+      [brk('a', '2026-11-19', '2026-11-21'), brk('b', '2026-11-19', '2026-11-20')],
+      [brk('a', '2026-11-14', '2026-11-22'), brk('b', '2026-11-20', '2026-11-22')],
+      [brk('a', '2026-11-12', '2026-11-18'), brk('b', '2026-11-16', '2026-11-24'), brk('c', '2026-11-19', '2026-11-20')],
+    ];
+    for (const rows of cases) {
+      const stored = new Map(rows.map((row) => [row.id, row]));
+      const covered = () => [...breakDaySet([...stored.values()], '2026-11-01', '2026-11-30')].sort();
+      const expected = covered().filter((day) => day !== '2026-11-19');
+      for (const op of planUnmarkDay(rows, '2026-11-19').ops) {
+        if (op.type === 'delete') stored.delete(op.id);
+        else stored.set(op.type === 'insert' ? 'new' : op.id, { id: op.type === 'insert' ? 'new' : op.id, ...op.values });
+        // Stopping after any write still leaves every other day on break.
+        expect(covered()).toEqual(expect.arrayContaining(expected));
+      }
+      expect(covered()).toEqual(expected);
+    }
+  });
+
+  it('does not add a tail that another break already covers', () => {
+    const plan = planUnmarkDay([brk('x', '2026-11-14', '2026-11-20'), brk('tail', '2026-11-17', '2026-11-20')], '2026-11-16');
+    expect(plan.ops).toEqual([{ type: 'update', id: 'x', values: { start_date: '2026-11-14', end_date: '2026-11-15', label: null }, checkOverlap: false, ignoreIds: [] }]);
+    expect(plan.summary).toBe('Break now Nov 14 – Nov 15 and Nov 17 – Nov 20');
   });
 
   it('is a no-op when the day is not on break', () => {

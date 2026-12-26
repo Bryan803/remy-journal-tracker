@@ -134,12 +134,9 @@ test.describe('Roadmap visual smoke checks', () => {
     } finally {
       if (pinConfigured) {
         await page.goto('/settings');
-        const removePin = page.getByRole('button', { name: 'Remove PIN' });
-        if (await removePin.isVisible()) {
-          await page.getByLabel('Six-digit PIN').fill(testPin);
-          await clickServerAction(page, 'Remove PIN');
-          await expect(page.getByRole('button', { name: 'Create PIN and unlock' })).toBeVisible();
-        }
+        await page.getByLabel('Six-digit PIN').fill(testPin);
+        await clickServerAction(page, 'Remove PIN');
+        await expect(page.getByRole('button', { name: 'Create PIN and unlock' })).toBeVisible();
       }
     }
   });

@@ -25,8 +25,10 @@ export function CountHabit({ habit, completion: suppliedCompletion, dateKey, onU
   const step = habit.increment_step ?? 1;
   const isCompleted = currentValue >= targetValue;
   const percentage = Math.min((currentValue / targetValue) * 100, 100);
+  // A value already over the target stays until it is lowered.
+  const max = habit.allow_over_target ? undefined : Math.max(targetValue, currentValue);
   const updateValue = (newValue: number) => {
-    const value = Math.max(0, Math.round(newValue * 100) / 100);
+    const value = Math.min(max ?? Infinity, Math.max(0, Math.round(newValue * 100) / 100));
     save({ completed: value >= targetValue, value });
   };
 
@@ -52,6 +54,7 @@ export function CountHabit({ habit, completion: suppliedCompletion, dateKey, onU
           <NumberStepper
             value={currentValue}
             step={step}
+            max={max}
             label={`${currentValue} / ${targetValue}${habit.target_unit ? ` ${habit.target_unit}` : ''}`}
             ariaLabel={`${habit.name} count`}
             clearOnEnter

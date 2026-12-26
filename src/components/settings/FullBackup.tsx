@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import { buildBackup, importBackupChunk, removeReplacedBackupRows } from '@/actions/backup';
 import { backupSections, backupTables, chunkRows, parseBackup, type Backup, type BackupSection } from '@/lib/backup/schema';
+import { matchExistingIds, needsExistingRows } from '@/lib/backup/match';
 
 function downloadBackup(data: string) {
   const url = URL.createObjectURL(new Blob([data], { type: 'application/yaml' }));
@@ -47,16 +48,23 @@ export default function FullBackup({ privateUnlocked }: { privateUnlocked: boole
     try {
       const replacing = importSections.filter((section) => modes[section] === 'replace');
       if (replacing.some((section) => confirmations[section] !== section)) throw new Error('Type each section name to confirm Replace');
-      if (replacing.length) {
+      // Rows the account already has under other ids are written onto, not inserted beside.
+      let restoring = backup;
+      if (replacing.length || needsExistingRows(backup)) {
         const result = await buildBackup({ sections: backupSections, includePrivate: privateUnlocked });
-        if (result.error || !result.data) throw new Error(result.error ?? 'Safety backup failed; nothing imported');
-        before = parseBackup(result.data); downloadBackup(result.data);
+        if (result.error || !result.data) throw new Error(result.error ?? (replacing.length ? 'Safety backup failed; nothing imported' : 'Could not read your current data; nothing imported'));
+        const current = parseBackup(result.data, true);
+        if (replacing.length) {
+          if (new Blob([result.data]).size > 20 * 1024 * 1024) throw new Error('Safety backup exceeds 20 MB; nothing imported');
+          before = current; downloadBackup(result.data);
+        }
+        restoring = matchExistingIds(backup, current, replacing);
       }
       for (const section of backupSections.filter((section) => importSections.includes(section))) {
         let imported = 0; let skipped = 0;
         try {
           for (const table of backupTables[section]) {
-            const rows = backup.sections[section]?.[table]; if (!rows) continue;
+            const rows = restoring.sections[section]?.[table]; if (!rows) continue;
             for (const chunk of chunkRows(rows)) {
               const result = await importBackupChunk({ section, table, rows: chunk, mode: modes[section] ?? 'merge', confirmation: confirmations[section] });
               if (result.error) throw new Error(result.error);
@@ -71,7 +79,7 @@ export default function FullBackup({ privateUnlocked }: { privateUnlocked: boole
       if (before && !failed) {
         for (const section of [...backupSections].reverse().filter((section) => replacing.includes(section))) {
           for (const table of [...backupTables[section]].reverse()) {
-            const rows = backup.sections[section]?.[table]; if (!rows) continue;
+            const rows = restoring.sections[section]?.[table]; if (!rows) continue;
             const keep = new Set(rows.map((row) => row.id));
             const ids = (before.sections[section]?.[table] ?? []).map((row) => row.id as string).filter((id) => !keep.has(id));
             for (let offset = 0; offset < ids.length; offset += 100) {
@@ -94,7 +102,7 @@ export default function FullBackup({ privateUnlocked }: { privateUnlocked: boole
     <p id="backup-private-help" className="text-xs text-[var(--muted-foreground)]">{privateUnlocked ? 'Private items will be readable in the downloaded file.' : 'Unlock Private, then reload this page to include private items.'}</p>
     <button type="button" disabled={busy || !sections.length} onClick={exportBackup} className="mt-4 min-h-11 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] disabled:opacity-50">{busy ? 'Preparing…' : 'Download YAML backup'}</button>
     <div className="mt-6 border-t border-[var(--border)] pt-5"><h3 className="font-medium">Restore a YAML backup</h3>
-      <p className="mt-1 text-sm leading-6 text-[var(--muted-foreground)]">Merge inserts new IDs and skips existing ones. Replace applies edits and removes omitted rows after successful import. A full safety backup downloads first, including private items when unlocked. Referenced rows cannot be removed until their dependants are removed.</p>
+      <p className="mt-1 text-sm leading-6 text-[var(--muted-foreground)]">Merge inserts new IDs and skips existing ones, including rows with the same name or date. Replace applies edits and removes omitted rows after successful import. A full safety backup downloads first, including private items when unlocked. Referenced rows cannot be removed until their dependants are removed.</p>
       <label className="mt-3 flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-dashed border-[var(--border)] px-4 text-sm focus-within:ring-2 focus-within:ring-[var(--ring)]"><input aria-label="Choose YAML backup" type="file" accept=".yaml,.yml" disabled={busy} onChange={readBackup} className="sr-only" />Choose YAML backup</label>
       {backup && <fieldset disabled={busy} className="mt-4 space-y-3"><legend className="mb-2 text-sm font-medium">Preview and import options</legend>{backupSections.filter((section) => backup.sections[section]).map((section) => <div key={section} className="rounded-xl border border-[var(--border)] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><label className="flex min-h-11 items-center gap-2 text-sm capitalize"><input type="checkbox" checked={importSections.includes(section)} onChange={(event) => setImportSections(event.target.checked ? [...importSections, section] : importSections.filter((item) => item !== section))} />{label(section)} · {Object.values(backup.sections[section]!).reduce((count, rows) => count + rows.length, 0)} rows</label>

@@ -10,7 +10,7 @@ import { BellIcon, CheckIcon, PlusIcon } from './icons';
 const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]';
 
 /** From this many reminders the band offers "Show all" (a wrapped grid instead of a scrolling row). */
-export const SHOW_ALL_FROM = 4;
+const SHOW_ALL_FROM = 4;
 /** Fixed id: focus lands here after the last reminder is marked done. One band per page. */
 const HEADING_ID = 'notes-coming-up-heading';
 

@@ -61,6 +61,7 @@ export function Sidebar() {
               key={item.href}
               href={item.href}
               aria-current={active ? 'page' : undefined}
+              aria-label={collapsed ? item.label : undefined}
               className={`group relative flex items-center gap-3 rounded-xl px-3 py-2.5 transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${collapsed ? 'justify-center' : ''} ${
                 active
                   ? 'bg-[var(--primary-soft)] text-[var(--done)] shadow-sm'

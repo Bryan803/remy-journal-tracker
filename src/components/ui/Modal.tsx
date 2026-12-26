@@ -2,8 +2,10 @@
 
 import { Fragment, ReactNode, RefObject, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { openLayer } from '@/lib/ui/layers';
 import { lockScroll } from '@/lib/ui/scroll-lock';
 import { revealFocused, useKeyboardInset } from '@/lib/ui/keyboard-inset';
+import { CloseIcon } from '@/components/ui/strokeIcon';
 
 interface ModalProps {
   isOpen: boolean;
@@ -26,9 +28,6 @@ const sizeStyles = {
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-// Open dialogs, innermost last: Escape and the Tab trap only act for the topmost one.
-const openStack: symbol[] = [];
 
 const activeElement = () => (typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null));
 
@@ -66,8 +65,7 @@ export function Modal({
   // initial focus, Escape + Tab trap for the topmost dialog, and focus return to the opener.
   useEffect(() => {
     if (!isOpen) return;
-    const token = Symbol('modal');
-    openStack.push(token);
+    const layer = openLayer();
     const unlockScroll = lockScroll();
 
     const dialog = dialogRef.current;
@@ -78,8 +76,11 @@ export function Modal({
     target?.focus();
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (openStack[openStack.length - 1] !== token) return;
+      if (!layer.isTop()) return;
       if (e.key === 'Escape') {
+        // Already handled by something inside (an open list or menu).
+        if (e.defaultPrevented) return;
+        e.preventDefault();
         closeRef.current();
         return;
       }
@@ -98,8 +99,7 @@ export function Modal({
 
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      const index = openStack.indexOf(token);
-      if (index >= 0) openStack.splice(index, 1);
+      layer.close();
       unlockScroll();
       if (opener && opener !== document.body && document.contains(opener)) opener.focus();
     };
@@ -181,24 +181,6 @@ export function Modal({
   if (typeof window === 'undefined') return null;
 
   return createPortal(modalContent, document.body);
-}
-
-function CloseIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-        d="M6 18L18 6M6 6l12 12"
-      />
-    </svg>
-  );
 }
 
 interface ModalFooterProps {
