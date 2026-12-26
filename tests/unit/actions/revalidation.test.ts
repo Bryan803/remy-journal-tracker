@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { revalidatePath } from 'next/cache';
 import { VIEW_PATHS, revalidateViews } from '@/lib/revalidate-views';
 import { recordCompletion, removeCompletion, updateHabitCompletionNote } from '@/lib/habits/completions';
-import { createHabit, deleteHabit, deleteHabits, updateHabit } from '@/actions/habits';
+import { createHabit, setHabitsArchived, updateHabit } from '@/actions/habits';
 import { createCategory, createDefaultCategories, deleteCategory, updateCategory } from '@/actions/categories';
 import { importHabits } from '@/actions/import';
 import { addAttachment, deleteJournalEntry, removeAttachment, reorderAttachments, upsertJournalEntry } from '@/actions/journal';
@@ -80,8 +80,8 @@ const cases: Case[] = [
   ['removeCompletion', () => removeCompletion('habit', new Date()), views('habitResults')],
   ['createHabit', () => createHabit({ name: 'Walk', type: 'yes_no', schedule_type: 'daily', schedule_config: {} }), APP],
   ['updateHabit', () => updateHabit('habit', { name: 'Walk' }), APP],
-  ['deleteHabit', () => deleteHabit('habit'), APP],
-  ['deleteHabits', () => deleteHabits(['habit']), APP],
+  ['setHabitsArchived (archive)', () => setHabitsArchived(['habit'], true), APP],
+  ['setHabitsArchived (restore)', () => setHabitsArchived(['habit'], false), APP],
   ['createCategory', () => createCategory({ name: 'Health', color: '#00aa00' }), APP],
   ['updateCategory', () => updateCategory('category', { name: 'Health' }), APP],
   ['deleteCategory', () => deleteCategory('category'), APP],

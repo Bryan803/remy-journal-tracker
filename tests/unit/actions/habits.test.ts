@@ -2,12 +2,15 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   createHabit,
   updateHabit,
-  deleteHabit,
+  setHabitsArchived,
   getHabits,
   getHabitById,
 } from '@/actions/habits';
 
+const db = vi.hoisted(() => ({ update: vi.fn(), only: vi.fn(), unlocked: true }));
+
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('@/lib/privacy', () => ({ isPrivacyUnlocked: async () => db.unlocked }));
 
 vi.mock('@/lib/supabase/server', () => ({
   createClient: () => ({
@@ -28,7 +31,7 @@ vi.mock('@/lib/supabase/server', () => ({
           }),
         }),
       }),
-      update: () => ({
+      update: (values: unknown) => ({
         eq: () => ({
           select: () => ({
             single: () => ({
@@ -36,11 +39,11 @@ vi.mock('@/lib/supabase/server', () => ({
               error: null,
             }),
           }),
-        }),
-      }),
-      delete: () => ({
-        eq: () => ({
-          eq: () => ({ error: null }),
+          in: (_column: string, ids: string[]) => {
+            db.update(values, ids);
+            const rows = { select: () => ({ data: ids.map((id) => ({ id })), error: null }) };
+            return { ...rows, eq: (column: string, value: unknown) => { db.only(column, value); return rows; } };
+          },
         }),
       }),
       select: () => ({
@@ -184,10 +187,19 @@ describe('Habit CRUD Actions', () => {
     });
   });
 
-  describe('deleteHabit', () => {
-    it('should delete a habit', async () => {
-      const result = await deleteHabit('habit-1');
-      expect(result.error).toBeNull();
+  describe('setHabitsArchived', () => {
+    it('archives and restores habits without deleting them', async () => {
+      expect(await setHabitsArchived(['habit-1', 'habit-2', 'habit-1'], true)).toEqual({ count: 2, error: null });
+      expect(db.update).toHaveBeenLastCalledWith({ is_active: false }, ['habit-1', 'habit-2']);
+      expect(await setHabitsArchived(['habit-1'], false)).toEqual({ count: 1, error: null });
+      expect(db.update).toHaveBeenLastCalledWith({ is_active: true }, ['habit-1']);
+      expect(db.only).not.toHaveBeenCalled();
+    });
+
+    it('leaves private habits alone while Private is locked', async () => {
+      db.unlocked = false;
+      await setHabitsArchived(['habit-1'], true);
+      expect(db.only).toHaveBeenCalledExactlyOnceWith('is_private', false);
     });
   });
 

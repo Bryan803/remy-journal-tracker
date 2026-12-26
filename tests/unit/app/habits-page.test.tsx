@@ -8,12 +8,16 @@ const mocks = vi.hoisted(() => ({
   tables: {} as Record<string, unknown[]>,
   queried: [] as string[],
 }));
-// A chainable query stand-in: every builder call returns itself; awaiting it yields the table's rows.
+// A chainable query stand-in: every builder call returns itself; awaiting it yields the table's rows, narrowed by is_active.
 const query = (table: string): unknown => {
+  let rows = mocks.tables[table] ?? [];
   const builder: Record<string | symbol, unknown> = new Proxy({}, {
     get: (_, prop) => prop === 'then'
-      ? (resolve: (value: unknown) => void) => resolve({ data: mocks.tables[table] ?? [], error: null })
-      : () => builder,
+      ? (resolve: (value: unknown) => void) => resolve({ data: rows, error: null })
+      : (column: unknown, value: unknown) => {
+        if (prop === 'eq' && column === 'is_active') rows = rows.filter((row) => (row as Habit).is_active === value);
+        return builder;
+      },
   });
   return builder;
 };
@@ -24,7 +28,7 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: async () => client }));
 vi.mock('@/lib/server-timing', () => ({ withServerTimingPage: (_: string, page: unknown) => page }));
 vi.mock('@/lib/habits/lateness-history', () => ({ loadHabitLatenessHistory: mocks.history }));
 vi.mock('@/lib/breaks/server', () => ({ loadUserBreaks: mocks.breaks }));
-vi.mock('@/actions/habits', () => ({ deleteHabits: vi.fn() }));
+vi.mock('@/actions/habits', () => ({ setHabitsArchived: vi.fn() }));
 
 import HabitsPage from '@/app/habits/page';
 
@@ -60,5 +64,26 @@ describe('Habits page streaks', () => {
     render(await HabitsPage({ searchParams: Promise.resolve({}) }));
     expect(screen.getByText('Run')).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: /streak/ })).toBeNull();
+  });
+});
+
+describe('Habits page archive', () => {
+  beforeEach(() => {
+    mocks.history.mockResolvedValue([]);
+    mocks.tables.habits = [habit('run', 'Run'), { ...habit('swim', 'Swim'), is_active: false }];
+  });
+
+  it('leaves archived habits out of the list and its count, and links to them', async () => {
+    render(await HabitsPage({ searchParams: Promise.resolve({}) }));
+    expect(screen.getByText('Run')).toBeInTheDocument();
+    expect(screen.queryByText('Swim')).not.toBeInTheDocument();
+    expect(screen.getByText('1 habit')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Archived 1' })).toBeInTheDocument();
+  });
+
+  it('lists only the archived habits under Archived', async () => {
+    render(await HabitsPage({ searchParams: Promise.resolve({ category: 'archived' }) }));
+    expect(screen.getByText('Swim')).toBeInTheDocument();
+    expect(screen.queryByText('Run')).not.toBeInTheDocument();
   });
 });

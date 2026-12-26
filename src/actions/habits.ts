@@ -1,6 +1,7 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
+import { isPrivacyUnlocked } from '@/lib/privacy';
 import { revalidateApp } from '@/lib/revalidate-views';
 import type { Database } from '@/types/database';
 import type { HabitType, ScheduleType, ScheduleConfig, TrackerMode } from '@/types/database';
@@ -175,45 +176,30 @@ export async function updateHabit(
   return { data: result.data, error: result.error };
 }
 
-export async function deleteHabit(id: string) {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    return { error: new Error('Unauthorized') };
-  }
-
-  const { error } = await supabase
-    .from('habits')
-    .delete()
-    .eq('id', id)
-    .eq('user_id', user.id);
-
-  if (!error) revalidateApp();
-  return { error };
-}
-
-export async function deleteHabits(ids: string[]) {
+/**
+ * Archives habits or restores them. An archived habit (is_active false) keeps its history, but leaves Home, the planner,
+ * reminders and statistics.
+ * shortcut: no archive dates are stored, so after a restore the archived days count as missed; store them if that bothers anyone.
+ */
+export async function setHabitsArchived(ids: string[], archived: boolean) {
   const uniqueIds = [...new Set(ids)].filter(Boolean);
-  if (uniqueIds.length === 0) return { deletedCount: 0, error: null };
+  if (uniqueIds.length === 0) return { count: 0, error: null };
 
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) return { deletedCount: 0, error: new Error('Unauthorized') };
+  if (authError || !user) return { count: 0, error: new Error('Unauthorized') };
 
-  const { data, error } = await (supabase as any)
+  let query = (supabase as any)
     .from('habits')
-    .delete()
+    .update({ is_active: !archived })
     .eq('user_id', user.id)
-    .in('id', uniqueIds)
-    .select('id');
+    .in('id', uniqueIds);
+  // A page can stay open after Private locks again.
+  if (!(await isPrivacyUnlocked())) query = query.eq('is_private', false);
+  const { data, error } = await query.select('id');
 
   if (!error) revalidateApp();
-  return { deletedCount: data?.length ?? 0, error };
+  return { count: data?.length ?? 0, error };
 }
 
 export async function getHabits() {

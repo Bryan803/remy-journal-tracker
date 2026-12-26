@@ -101,6 +101,14 @@ describe('loadPlannerWeek input guards', () => {
   });
 });
 
+it('loadPlannerWeek leaves archived habits and their blocks out', async () => {
+  // The habits read asks for active ones only, so an archived habit's block finds no habit.
+  tableRows.planner_blocks = [block()];
+  const result = await loadPlannerWeek(WEEK_START, TODAY);
+  expect(callsTo('habits')[0].ops).toContain('eq:is_active,true');
+  expect([result.blocks, result.occurrences, result.dueHabits]).toEqual([[], [], []]);
+});
+
 describe('loadPlannerWeek block-exception reads (M1)', () => {
   it('keeps the display read to the requested week, unpaged, and pages a separate lateness read', async () => {
     await loadPlannerWeek(WEEK_START, TODAY);

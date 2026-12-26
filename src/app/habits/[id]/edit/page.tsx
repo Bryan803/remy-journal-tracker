@@ -3,7 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
 import { getHabitById } from '@/actions/habits';
 import { getCategories } from '@/actions/categories';
-import { HabitForm, DeleteHabitButton } from '@/components/habits';
+import { HabitForm, ArchiveHabitButton } from '@/components/habits';
 import { buttonClass } from '@/components/ui';
 import type { Habit } from '@/types/database';
 import { isPrivacyUnlocked } from '@/lib/privacy';
@@ -44,7 +44,7 @@ export default async function EditHabitPage({ params }: EditHabitPageProps) {
       <HabitForm
         habit={habitData}
         categories={categories || []}
-        dangerZone={<DeleteHabitButton habitId={habitData.id} habitName={habitData.name} />}
+        archiveAction={<ArchiveHabitButton habitId={habitData.id} habitName={habitData.name} archived={!habitData.is_active} />}
       />
     </div>
   );

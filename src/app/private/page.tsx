@@ -53,7 +53,7 @@ async function PrivatePage() {
   const [habits, entries, notes] = await Promise.all([
     supabase
       .from('habits')
-      .select('id, name')
+      .select('id, name, is_active')
       .eq('is_private', true)
       .order('name'),
     supabase
@@ -82,7 +82,7 @@ async function PrivatePage() {
         </Link>
       </div>
       <PrivateItems
-        initialHabits={(habits.data ?? []) as PrivateHabitItem[]}
+        habits={(habits.data ?? []) as PrivateHabitItem[]}
         initialEntries={(entries.data ?? []) as PrivateJournalItem[]}
         initialNotes={(notes.data ?? []) as PrivateNoteItem[]}
       />

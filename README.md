@@ -61,6 +61,7 @@ private storage with short-lived signed URLs.
 - **Habits:** Yes/No, Count, Timed, Clock time, Input, and Tracker (choice or
   signed number). Daily, specific-weekday, weekly-quota, and interval schedules;
   categories, per-entry notes, decimal count inputs, and configurable button steps.
+  Archiving hides a habit and keeps its history until you restore it.
 - **Home and statistics:** selected-date editing, carried day tasks, completion
   calendars, streaks, rolling averages, range/scope filters, and full habit entry logs.
 - **Tasks:** quick-capture list with notes, checklist items, due dates,

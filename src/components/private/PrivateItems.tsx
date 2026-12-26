@@ -8,15 +8,18 @@ import {
   deletePrivateItem,
   makePrivateItemPublic,
   setPrivateReminderCompleted,
+  type DeletableItemKind,
   type PrivateItemKind,
 } from '@/actions/private-items';
 import { getMarkdownPreview } from '@/lib/utils/markdown';
+import { ArchiveHabitButton } from '@/components/habits/ArchiveHabitButton';
 import { Button, Modal, ModalFooter, buttonClass } from '@/components/ui';
 import type { NoteType } from '@/types/database';
 
 export interface PrivateHabitItem {
   id: string;
   name: string;
+  is_active: boolean;
 }
 
 export interface PrivateJournalItem {
@@ -35,22 +38,21 @@ export interface PrivateNoteItem {
 }
 
 interface DeleteTarget {
-  kind: PrivateItemKind;
+  kind: DeletableItemKind;
   id: string;
   label: string;
 }
 
 export function PrivateItems({
-  initialHabits,
+  habits,
   initialEntries,
   initialNotes,
 }: {
-  initialHabits: PrivateHabitItem[];
+  habits: PrivateHabitItem[];
   initialEntries: PrivateJournalItem[];
   initialNotes: PrivateNoteItem[];
 }) {
   const router = useRouter();
-  const [habits, setHabits] = useState(initialHabits);
   const [entries, setEntries] = useState(initialEntries);
   const [notes, setNotes] = useState(initialNotes);
   const [message, setMessage] = useState('');
@@ -58,11 +60,9 @@ export function PrivateItems({
   const [pending, startTransition] = useTransition();
 
   const removeFromView = (kind: PrivateItemKind, id: string) => {
-    if (kind === 'habit') {
-      setHabits((current) => current.filter((item) => item.id !== id));
-    } else if (kind === 'journal') {
+    if (kind === 'journal') {
       setEntries((current) => current.filter((item) => item.id !== id));
-    } else {
+    } else if (kind === 'note') {
       setNotes((current) => current.filter((item) => item.id !== id));
     }
   };
@@ -124,21 +124,13 @@ export function PrivateItems({
 
       <PrivateSection title="Habits" empty="No private habits yet.">
         {habits.map((habit) => (
-          <PrivateCard key={habit.id} title={habit.name}>
+          <PrivateCard key={habit.id} title={habit.name} eyebrow={habit.is_active ? undefined : 'Archived'}>
             <ActionLink href={`/habits/${habit.id}`}>Open</ActionLink>
             <ActionLink href={`/habits/${habit.id}/edit`}>Edit</ActionLink>
             <CardButton onClick={() => makePublic('habit', habit.id)}>
               Make public
             </CardButton>
-            <DeleteButton
-              onClick={() =>
-                setDeleteTarget({
-                  kind: 'habit',
-                  id: habit.id,
-                  label: habit.name,
-                })
-              }
-            />
+            <ArchiveHabitButton habitId={habit.id} habitName={habit.name} archived={!habit.is_active} size="sm" />
           </PrivateCard>
         ))}
       </PrivateSection>

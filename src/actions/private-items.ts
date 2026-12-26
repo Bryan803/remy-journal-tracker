@@ -6,11 +6,10 @@ import { isPrivacyUnlocked } from '@/lib/privacy';
 
 export type PrivateItemKind = 'habit' | 'journal' | 'note';
 
-const tableByKind = {
-  habit: 'habits',
-  journal: 'journal_entries',
-  note: 'notes',
-} as const;
+/** Without habits: those are archived instead (setHabitsArchived). */
+const deletableTables = { journal: 'journal_entries', note: 'notes' } as const;
+export type DeletableItemKind = keyof typeof deletableTables;
+const tableByKind = { habit: 'habits', ...deletableTables } as const;
 
 export async function makePrivateItemPublic(
   kind: PrivateItemKind,
@@ -44,7 +43,7 @@ export async function makePrivateItemPublic(
   return { error };
 }
 
-export async function deletePrivateItem(kind: PrivateItemKind, id: string) {
+export async function deletePrivateItem(kind: DeletableItemKind, id: string) {
   const supabase = await createClient();
   const {
     data: { user },
@@ -56,7 +55,7 @@ export async function deletePrivateItem(kind: PrivateItemKind, id: string) {
   }
 
   const { error } = await (supabase as any)
-    .from(tableByKind[kind])
+    .from(deletableTables[kind])
     .delete()
     .eq('id', id)
     .eq('user_id', user.id)

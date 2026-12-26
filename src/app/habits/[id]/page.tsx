@@ -8,7 +8,7 @@ import { addCalendarDays, dateKeyFromDate } from '@/lib/calendar-date';
 import { breakLookbackStart, loadUserBreaks } from '@/lib/breaks/server';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 import { getWeeklyQuotaProgress } from '@/lib/habits/scheduling';
-import { DeleteHabitButton, HabitTodayProgress } from '@/components/habits';
+import { ArchiveHabitButton, HabitTodayProgress } from '@/components/habits';
 import { buttonClass } from '@/components/ui';
 import type { Habit, HabitCompletion, Category, Profile } from '@/types/database';
 
@@ -50,14 +50,17 @@ export default async function HabitDetailPage({ params }: PageProps) {
   const completions = habitData.habit_completions || [];
 
   const timeZone = (profileData as Pick<Profile, 'timezone'> | null)?.timezone ?? 'UTC';
-  const endDate = new Date();
+  // shortcut: an archived habit's numbers stop at its last change, normally the archiving; store an archive date if edits after it matter.
+  const endDate = habitData.is_active ? new Date() : new Date(habitData.updated_at);
   const endDateKey = dateKeyFromDate(endDate, timeZone);
   const startDateKey = addCalendarDays(endDateKey, -30);
+  // Its statistics cover the same days: later ones would only count as missed.
+  const statsRange = habitData.is_active ? '' : `&range=custom&start=${startDateKey}&end=${endDateKey}`;
 
   // Breaks through the end of this week: the quota counts the week's remaining non-break days.
   const breaks = await loadUserBreaks(supabase, userId, breakLookbackStart(endDateKey), addCalendarDays(endDateKey, 6));
   const stats = calculateHabitStats(habitData, completions, startDateKey, endDateKey, timeZone, breaks.days);
-  const weeklyQuota = getWeeklyQuotaProgress(habitData, completions, endDateKey, timeZone, breaks.days);
+  const weeklyQuota = habitData.is_active ? getWeeklyQuotaProgress(habitData, completions, endDateKey, timeZone, breaks.days) : null;
 
   const todayCompletion =
     completions.find(
@@ -92,6 +95,11 @@ export default async function HabitDetailPage({ params }: PageProps) {
           <span className="rounded-full bg-[var(--secondary)] px-3 py-1 text-xs font-semibold text-[var(--muted-foreground)]">
             {getHabitTypeLabel(habitData.type)}
           </span>
+          {!habitData.is_active && (
+            <span className="rounded-full bg-[var(--secondary)] px-3 py-1 text-xs font-semibold text-[var(--muted-foreground)]">
+              Archived
+            </span>
+          )}
         </div>
         <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
           <div className="min-w-0">
@@ -108,7 +116,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
             <Link href={`/habits/${habitData.id}/edit`} className={buttonClass('secondary', 'md')}>
               Edit habit
             </Link>
-            <DeleteHabitButton habitId={habitData.id} habitName={habitData.name} />
+            <ArchiveHabitButton habitId={habitData.id} habitName={habitData.name} archived={!habitData.is_active} />
           </div>
         </div>
       </section>
@@ -136,7 +144,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
       {weeklyQuota && <section className="mb-8 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4"><p className="text-sm text-[var(--muted-foreground)]">Weekly quota · Monday–Sunday</p><p className="mt-1 text-xl font-semibold tabular-nums">{weeklyQuota.isBreakWeek ? 'On break this week' : `${weeklyQuota.completed}/${weeklyQuota.target} this week`}</p></section>}
       {habitData.type === 'tracker' && habitData.tracker_mode === 'number' ? <section className="mb-8 grid grid-cols-2 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 sm:grid-cols-5"><StatCard label="Logged days" value={stats.loggedDays ?? 0} /><StatCard label="Latest" value={formatTrackedValue(stats.latestValue, habitData.target_unit)} /><StatCard label="Average" value={formatTrackedValue(stats.averageValue, habitData.target_unit)} /><StatCard label="Minimum" value={formatTrackedValue(stats.minimumValue, habitData.target_unit)} /><StatCard label="Maximum" value={formatTrackedValue(stats.maximumValue, habitData.target_unit)} /></section> : habitData.type === 'tracker' && <section className="mb-8 grid grid-cols-2 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 sm:grid-cols-4"><StatCard label="Logged days" value={stats.loggedDays ?? 0} /><StatCard label={habitData.tracker_positive_label || 'Yes'} value={stats.positiveResponses ?? 0} /><StatCard label={habitData.tracker_negative_label || 'No'} value={stats.negativeResponses ?? 0} /><StatCard label="Positive rate" value={stats.positiveResponseRate === null ? '—' : `${stats.positiveResponseRate}%`} /></section>}
 
-      <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
+      {habitData.is_active && <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
         <h2 className="text-xl font-semibold text-[var(--card-foreground)]">
           Today&apos;s Progress
         </h2>
@@ -146,7 +154,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
           dateKey={endDateKey}
           userId={userId}
         />
-      </section>
+      </section>}
 
       {(habitData.target_value || habitData.target_time) && (
         <section className="mb-8 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
@@ -187,7 +195,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
       <section className="rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_12px_32px_rgb(48_61_52_/_0.06)] sm:p-6">
         <h2 className="text-xl font-semibold text-[var(--card-foreground)]">Full statistics and entries</h2>
         <p className="mt-2 text-sm leading-6 text-[var(--muted-foreground)]">Review this habit&apos;s trends, saved values, completion times, and entry notes in one place.</p>
-        <Link href={`/stats?scope=habit:${habitData.id}`} className={`mt-4 ${buttonClass('primary', 'md')}`}>View habit statistics</Link>
+        <Link href={`/stats?scope=habit:${habitData.id}${statsRange}`} className={`mt-4 ${buttonClass('primary', 'md')}`}>View habit statistics</Link>
       </section>
     </div>
   );

@@ -37,7 +37,6 @@ async function StatsPage({ searchParams }: { searchParams: Promise<StatisticsSea
     .from('habits')
     .select('*, categories (id, name, color)')
     .eq('user_id', userId)
-    .eq('is_active', true)
     .order('name');
   if (!includePrivate) habitsQuery = habitsQuery.eq('is_private', false);
 
@@ -62,10 +61,13 @@ async function StatsPage({ searchParams }: { searchParams: Promise<StatisticsSea
     loadUserBreaks(supabase, userId, previousStart < lookbackStart ? previousStart : lookbackStart, requestedFilters.range.endDateKey),
   ]);
 
-  const habits = ((habitsResult.data ?? []) as unknown as HabitWithCategory[]).map((habit): StatisticsHabit => ({
-    ...habit,
-    category: habit.categories,
-  }));
+  // An archived habit only shows in its own statistics, opened from its page.
+  const habits = ((habitsResult.data ?? []) as unknown as HabitWithCategory[])
+    .filter((habit) => habit.is_active || (requestedFilters.scope.kind === 'habit' && requestedFilters.scope.id === habit.id))
+    .map((habit): StatisticsHabit => ({
+      ...habit,
+      category: habit.categories,
+    }));
   const categories = uniqueCategories(habits);
   const scope = validateStatisticsScope(
     requestedFilters.scope,

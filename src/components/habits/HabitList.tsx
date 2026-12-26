@@ -5,8 +5,8 @@ import { Select } from '@/components/ui/Select';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { deleteHabits } from '@/actions/habits';
-import { Button, Modal, ModalFooter, StreakChip } from '@/components/ui';
+import { setHabitsArchived } from '@/actions/habits';
+import { Button, ConfirmModal, StreakChip } from '@/components/ui';
 import type { OnTimeStreak } from '@/lib/stats/calculations';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
 import type { Category, Habit, HabitCompletion } from '@/types/database';
@@ -18,6 +18,7 @@ type SortMode = 'name' | 'status';
 type ViewMode = 'grid' | 'list';
 
 const UNCATEGORIZED_KEY = 'uncategorized';
+const ARCHIVED_KEY = 'archived';
 
 function scheduleLabel(habit: Habit): string {
   switch (habit.schedule_type) {
@@ -41,20 +42,23 @@ function scheduleLabel(habit: Habit): string {
   }
 }
 
-export function HabitList({ habits, completions, page = 1, hasNextPage = false, categoryKey = 'all', categoryChips = [], uncategorizedCount = 0, streaks = {} }: { habits: HabitWithCategory[]; completions: HabitCompletion[]; page?: number; hasNextPage?: boolean; categoryKey?: string; categoryChips?: CategoryChip[]; uncategorizedCount?: number; /** Current on-time streaks (2 or more) by habit id, as of today. */ streaks?: Record<string, OnTimeStreak> }) {
+export function HabitList({ habits, completions, page = 1, hasNextPage = false, categoryKey = 'all', categoryChips = [], uncategorizedCount = 0, archivedCount = 0, streaks = {} }: { habits: HabitWithCategory[]; completions: HabitCompletion[]; page?: number; hasNextPage?: boolean; categoryKey?: string; categoryChips?: CategoryChip[]; uncategorizedCount?: number; archivedCount?: number; /** Current on-time streaks (2 or more) by habit id, as of today. */ streaks?: Record<string, OnTimeStreak> }) {
   const router = useRouter();
   const [filter, setFilter] = useState<DisplayFilter>('all');
   const [sort, setSort] = useState<SortMode>('name');
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [selecting, setSelecting] = useState(false);
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selection, setSelection] = useState<string[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const completionMap = useMemo(() => new Map(completions.map((item) => [item.habit_id, item])), [completions]);
   const isComplete = useCallback((habit: Habit) => isHabitCompletionComplete(habit, completionMap.get(habit.id)), [completionMap]);
   const visible = useMemo(() => habits.filter((habit) => filter === 'all' || (filter === 'completed' ? isComplete(habit) : !isComplete(habit))).sort((a, b) => sort === 'status' ? Number(isComplete(a)) - Number(isComplete(b)) || a.name.localeCompare(b.name) : a.name.localeCompare(b.name)), [habits, filter, sort, isComplete]);
+  // The selection outlives a filter or page change, so only the habits on screen count.
+  const selected = visible.filter((habit) => selection.includes(habit.id)).map((habit) => habit.id);
   const showingAll = categoryKey === 'all';
+  const showingArchived = categoryKey === ARCHIVED_KEY;
   const groups = useMemo(() => {
     if (!showingAll) return null;
     const order = [...categoryChips.map((chip) => chip.id), UNCATEGORIZED_KEY];
@@ -79,9 +83,15 @@ export function HabitList({ habits, completions, page = 1, hasNextPage = false, 
         };
       });
   }, [showingAll, visible, categoryChips, isComplete]);
-  const toggle = (id: string) => setSelected((items) => items.includes(id) ? items.filter((item) => item !== id) : [...items, id]);
-  const cancel = () => { setSelecting(false); setSelected([]); setError(null); };
-  const remove = () => startTransition(async () => { const result = await deleteHabits(selected); if (result.error || result.deletedCount !== selected.length) { setError(result.error?.message ?? 'Some selected habits could not be deleted.'); return; } setConfirming(false); cancel(); router.refresh(); });
+  const toggle = (id: string) => setSelection((items) => items.includes(id) ? items.filter((item) => item !== id) : [...items, id]);
+  const cancel = () => { setSelecting(false); setSelection([]); setError(null); };
+  const archiveOrRestore = () => startTransition(async () => {
+    const result = await setHabitsArchived(selected, !showingArchived);
+    setConfirming(false);
+    if (result.error || result.count !== selected.length) { setError(result.error?.message ?? `Some selected habits could not be ${showingArchived ? 'restored' : 'archived'}.`); return; }
+    cancel();
+    router.refresh();
+  });
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const saved = window.localStorage.getItem('remy-habit-view');
@@ -101,6 +111,9 @@ export function HabitList({ habits, completions, page = 1, hasNextPage = false, 
   if (uncategorizedCount > 0 || categoryKey === UNCATEGORIZED_KEY) {
     chips.push({ key: UNCATEGORIZED_KEY, label: 'Uncategorized', color: null, count: uncategorizedCount, href: `/habits?category=${UNCATEGORIZED_KEY}` });
   }
+  if (archivedCount > 0 || showingArchived) {
+    chips.push({ key: ARCHIVED_KEY, label: 'Archived', color: null, count: archivedCount, href: `/habits?category=${ARCHIVED_KEY}` });
+  }
 
   return <>
     <nav aria-label="Filter by category" className="mt-4 flex flex-wrap gap-2">
@@ -111,7 +124,7 @@ export function HabitList({ habits, completions, page = 1, hasNextPage = false, 
           href={chip.href}
           aria-label={chip.ariaLabel}
           aria-current={active ? 'page' : undefined}
-          className={`interaction-target inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${active ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]' : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}
+          className={`interaction-target inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${active ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-text)]' : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}
         >
           {chip.color && <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: chip.color }} aria-hidden="true" />}
           <span>{chip.label}</span>
@@ -130,7 +143,7 @@ export function HabitList({ habits, completions, page = 1, hasNextPage = false, 
         <Select id="habit-sort" aria-label="Sort habits" value={sort} onChange={(event) => setSort(event.target.value as SortMode)} className="min-h-11 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"><option value="name">Sort: Name</option><option value="status">Sort: Completion</option></Select>
         {!selecting && <Button variant="secondary" onClick={() => setSelecting(true)}>Select</Button>}
       </div>
-      {selecting && <div className="flex w-full flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-2"><span className="text-sm font-medium">{selected.length} selected</span><div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => setSelected(selected.length === visible.length ? [] : visible.map((habit) => habit.id))}>{selected.length === visible.length ? 'Clear visible' : 'Select visible'}</Button><Button size="sm" variant="danger" onClick={() => setConfirming(true)} disabled={selected.length === 0}>Delete selected</Button><Button size="sm" variant="ghost" onClick={cancel}>Cancel</Button></div></div>}
+      {selecting && <div className="flex w-full flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-2"><span className="text-sm font-medium">{selected.length} selected</span><div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => setSelection(selected.length === visible.length ? [] : visible.map((habit) => habit.id))}>{selected.length === visible.length ? 'Clear visible' : 'Select visible'}</Button><Button size="sm" onClick={showingArchived ? archiveOrRestore : () => setConfirming(true)} isLoading={pending} disabled={selected.length === 0}>{showingArchived ? 'Restore' : 'Archive'}</Button><Button size="sm" variant="ghost" onClick={cancel}>Cancel</Button></div>{error && <p role="alert" className="w-full text-sm text-[var(--danger)]">{error}</p>}</div>}
     </div>
 
     {visible.length === 0 ? (
@@ -156,7 +169,7 @@ export function HabitList({ habits, completions, page = 1, hasNextPage = false, 
 
     {(page > 1 || hasNextPage) && <nav aria-label="Habit list pages" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 text-sm"><span className="text-[var(--muted-foreground)]">Page {page}</span><div className="flex gap-2">{page > 1 && <Link href={habitPageHref(categoryKey, page - 1)} className="inline-flex min-h-11 items-center rounded-xl bg-[var(--secondary)] px-4 font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Previous</Link>}{hasNextPage && <Link href={habitPageHref(categoryKey, page + 1)} className="inline-flex min-h-11 items-center rounded-xl bg-[var(--secondary)] px-4 font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Next</Link>}</div></nav>}
 
-    <Modal isOpen={confirming} onClose={() => !pending && setConfirming(false)} title="Delete selected habits?" size="sm"><p className="text-sm text-[var(--muted-foreground)]">Delete exactly <strong>{selected.length}</strong> {selected.length === 1 ? 'habit' : 'habits'} and their completion history? This cannot be undone.</p>{error && <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{error}</p>}<ModalFooter><Button variant="secondary" onClick={() => setConfirming(false)} disabled={pending}>Cancel</Button><Button variant="danger" onClick={remove} isLoading={pending}>Delete {selected.length}</Button></ModalFooter></Modal>
+    <ConfirmModal open={confirming} title="Archive selected habits?" confirmLabel={`Archive ${selected.length}`} pending={pending} onConfirm={archiveOrRestore} onClose={() => setConfirming(false)}>They leave Home, the planner, reminders, and statistics. Their history is kept, and you can restore them under Archived.</ConfirmModal>
   </>;
 
   function renderHabit(habit: HabitWithCategory) {
@@ -184,10 +197,10 @@ function HabitSummary({ habit, complete, streak, withChevron = false }: { habit:
         {streak && <StreakChip count={streak.count} unit={streak.unit} capped={streak.capped} className="shrink-0" />}
       </div>
     </div>
-    <span className={`shrink-0 whitespace-nowrap text-sm font-semibold ${complete ? 'inline-flex items-center gap-1.5 text-[var(--done)]' : 'text-[var(--muted-foreground)]'}`}>
+    {habit.is_active && <span className={`shrink-0 whitespace-nowrap text-sm font-semibold ${complete ? 'inline-flex items-center gap-1.5 text-[var(--done)]' : 'text-[var(--muted-foreground)]'}`}>
       {complete && <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg>}
       {complete ? 'Done' : 'Not logged'}
-    </span>
+    </span>}
     {withChevron && <svg className="h-4 w-4 shrink-0 text-[var(--muted-foreground)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>}
   </div>;
 }

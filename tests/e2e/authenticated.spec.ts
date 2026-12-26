@@ -90,6 +90,34 @@ test.describe('Authenticated journeys', () => {
     );
   });
 
+  test('archives a habit, keeps its history, and restores it', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    const name = `${testPrefix(testInfo.project.name)} archive`;
+    await createHabit(page, name, 'Yes/No');
+    await performServerAction(page, () =>
+      page.getByRole('button', { name: 'Mark as complete' }).click()
+    );
+
+    await page.getByRole('button', { name: 'Archive', exact: true }).click();
+    await performServerAction(page, () => page.getByRole('button', { name: 'Archive habit' }).click());
+    await expect(page.getByRole('button', { name: 'Restore' })).toBeVisible();
+
+    await page.goto('/habits');
+    const archivedLink = page.getByRole('link', { name: /^Archived/ });
+    await expect(archivedLink).toBeVisible();
+    await expect(page.getByText(name)).toHaveCount(0);
+    await archivedLink.click();
+    await page.getByRole('link', { name: new RegExp(name) }).click();
+    await page.getByRole('link', { name: 'View habit statistics' }).click();
+    await expect(page.getByRole('region', { name: `${name} entries` }).getByRole('listitem')).toHaveCount(1);
+
+    await page.goBack();
+    await performServerAction(page, () => page.getByRole('button', { name: 'Restore' }).click());
+    await expect(page.getByRole('button', { name: 'Archive', exact: true })).toBeVisible();
+    await page.goto('/habits');
+    await expect(page.getByRole('link', { name: new RegExp(name) })).toBeVisible();
+  });
+
   test('logs a signed numeric tracker and manages the Home quote', async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     const prefix = testPrefix(testInfo.project.name);

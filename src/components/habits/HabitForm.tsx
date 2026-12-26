@@ -43,8 +43,8 @@ interface HabitFormProps {
   categories: Category[];
   onSuccess?: () => void;
   onCancel?: () => void;
-  /** Destructive action for Edit (e.g. <DeleteHabitButton>), rendered in a danger section at the bottom. */
-  dangerZone?: React.ReactNode;
+  /** The Archive or Restore button for Edit, shown in its own section at the bottom. */
+  archiveAction?: React.ReactNode;
 }
 
 const HABIT_TYPES: { value: HabitType; label: string; description: string }[] =
@@ -113,7 +113,7 @@ export function HabitForm({
   categories,
   onSuccess,
   onCancel,
-  dangerZone,
+  archiveAction,
 }: HabitFormProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -622,12 +622,7 @@ export function HabitForm({
         )}
       </Section>
 
-      {dangerZone && (
-        <section className="space-y-3 rounded-2xl border border-[color:color-mix(in_srgb,var(--danger)_30%,transparent)] p-4">
-          <h2 className="text-base font-semibold text-[var(--danger)]">Danger zone</h2>
-          {dangerZone}
-        </section>
-      )}
+      {archiveAction && <Section title="Archive">{archiveAction}</Section>}
 
       {/* Sticky footer on phone so Create/Save is always reachable; inline on desktop (plan rule 6).
           It sticks just above the fixed BottomNav (h-16 plus the home-indicator inset), not behind it. */}

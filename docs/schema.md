@@ -67,7 +67,7 @@ Main habits table with type, schedule configuration, and target values.
 | schedule_config | JSONB | NOT NULL, default '{}' | Schedule configuration (see below) |
 | allow_over_target | BOOLEAN | NOT NULL, default FALSE | When true, `count` and `times_per_week` habits keep counting past `target_value` and show the overflow instead of capping at the target |
 | carry_over | BOOLEAN | NOT NULL, default FALSE | `specific_days` and `every_x_days` only (the server forces FALSE otherwise). A missed scheduled day stays on Home until it is ticked or the next scheduled day arrives |
-| is_active | BOOLEAN | NOT NULL, default TRUE | Whether habit is active |
+| is_active | BOOLEAN | NOT NULL, default TRUE | FALSE while the habit is archived: hidden from lists, the planner, reminders, and statistics, with its history kept |
 | is_private | BOOLEAN | NOT NULL, default FALSE | Private visibility flag |
 | created_at | TIMESTAMPTZ | NOT NULL, default NOW() | Creation timestamp |
 | updated_at | TIMESTAMPTZ | NOT NULL, default NOW() | Last update timestamp |
