@@ -43,7 +43,7 @@ const flagged = (items: PlannerOccurrence[]) => {
 };
 const block = (id: string, source: 'task' | 'habit', dateKey: string, startTime: string): PlannerBlock => ({
   id, user_id: 'user', source_type: source, task_id: source === 'task' ? 't1' : null, habit_id: source === 'habit' ? 'h1' : null,
-  start_date: dateKey, start_time: startTime, duration_minutes: 30, reminder_offsets: [], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '',
+  start_date: dateKey, start_time: startTime, duration_minutes: 30, reminder_offsets: [], quota_weekdays: [], is_enabled: true, is_all_day: false, is_one_off: false, created_at: '', updated_at: '',
 });
 const habit: Habit = {
   id: 'h1', user_id: 'user', category_id: null, name: 'Read', description: null, type: 'yes_no', target_value: null, target_unit: null,

@@ -61,3 +61,27 @@ describe('DayDetailWorkspace streak chip', () => {
     expect(screen.queryByText('Monday run')).toBeNull();
   });
 });
+
+
+describe('Day view one-off rows', () => {
+  const dateKey = '2026-11-24';
+  it('passes the planned tag and uses the listed count for the heading', () => {
+    render(<DayDetailWorkspace userId="u" detail={detail({ dateKey, completions: [], plannedHabitIds: ['mon'] })} />);
+    expect(screen.getByText('Planned')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Applicable habits (1)' })).toBeInTheDocument();
+    expect(screen.getByText('0 of 0 today')).toBeVisible();
+  });
+  it('keeps a done off-day row when refreshed props remove it after unticking', () => {
+    const { rerender } = render(<DayDetailWorkspace userId="u" detail={detail({ dateKey, completions: [{ ...lateEntry, completed_date: dateKey, completed_late: false }] })} />);
+    expect(screen.getByText('1 of 1 today')).toBeVisible();
+    rerender(<DayDetailWorkspace userId="u" detail={detail({ dateKey, habits: [], completions: [{ ...lateEntry, completed_date: dateKey, completed: false }] })} />);
+    expect(screen.getByText('Monday run')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Applicable habits (1)' })).toBeInTheDocument();
+  });
+  it('shows break wording and the done count', () => {
+    render(<DayDetailWorkspace userId="u" detail={detail({ dateKey, breakDays: [dateKey], completions: [{ ...lateEntry, completed_date: dateKey, completed_late: false }] })} />);
+    expect(screen.getByRole('heading', { name: 'Habits' })).toBeInTheDocument();
+    expect(screen.getAllByText('On break · 1 done').length).toBeGreaterThan(0);
+    expect(screen.getByText('On break. Nothing is due, but anything you do still counts.')).toBeVisible();
+  });
+});

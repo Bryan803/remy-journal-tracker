@@ -46,7 +46,7 @@ export function habitBlockLateness(input: HabitBlockLatenessInput): Record<strin
 
   const runStarts = new Map<string, { habitId: string; runStart: string }>();
   for (const block of input.blocks) {
-    if (block.source_type !== 'habit' || !block.is_enabled || !block.habit_id) continue;
+    if (block.source_type !== 'habit' || block.is_one_off || !block.is_enabled || !block.habit_id) continue;
     const habit = habits.get(block.habit_id);
     if (!habit) continue;
     const firstDay = dateKeyFromTimestamp(habit.created_at, timeZone);
@@ -74,10 +74,10 @@ export function habitBlockLateness(input: HabitBlockLatenessInput): Record<strin
     }
 
     const done = new Set(scheduled.filter(isDone));
-    // An entry done on a break day is done work: it counts as a scheduled, done date and ends an earlier miss run.
+    // Done work on any date ends an earlier miss run, even off schedule or on a break.
     for (const row of input.completions) {
       const date = row.completed_date;
-      if (row.habit_id !== habit.id || !breakDays?.has(date) || date < windowStart || date < firstDay || date > todayKey || done.has(date) || !isHabitCompletionComplete(habit, row)) continue;
+      if (row.habit_id !== habit.id || date < windowStart || date < firstDay || date > todayKey || done.has(date) || !isHabitCompletionComplete(habit, row)) continue;
       scheduled.push(date);
       done.add(date);
     }

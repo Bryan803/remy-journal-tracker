@@ -427,6 +427,12 @@ select {
   }
 }
 
+.dark input:is([type='date'], [type='time'], [type='datetime-local']),
+.peach-blossom input:is([type='date'], [type='time'], [type='datetime-local']) {
+  color-scheme: dark;
+}
+
+.planner-input::placeholder,
 .field-input::placeholder {
   color: var(--muted-foreground);
   opacity: 1;

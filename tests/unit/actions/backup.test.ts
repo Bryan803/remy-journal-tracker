@@ -86,6 +86,24 @@ it('rejects anonymous requests and never exports unlisted settings secrets', asy
 });
 
 const other = '00000000-0000-4000-8000-000000000003';
+it('exports and restores all-day one-off blocks, and defaults old backups in Merge and Replace', async () => {
+  const row = { id, user_id: mocks.user, source_type: 'habit', habit_id: other, start_date: '2026-12-28', start_time: '00:00:00', duration_minutes: 1440, is_all_day: true, is_one_off: true };
+  mocks.rows = { habits: [{ id: other }], planner_blocks: [row] };
+  const result = await buildBackup({ sections: ['planner'], includePrivate: false });
+  expect(result.error).toBeNull();
+  const exported = parseBackup(result.data!).sections.planner!.planner_blocks[0];
+  expect(exported).toEqual(row);
+  expect((await importBackupChunk({ section: 'planner', table: 'planner_blocks', rows: [exported], mode: 'replace', confirmation: 'planner' })).error).toBeNull();
+  expect(mocks.upsert).toHaveBeenLastCalledWith([row], { onConflict: 'id' });
+
+  const old = { id, ...Object.fromEntries(Object.entries(row).filter(([field]) => !['is_all_day', 'is_one_off'].includes(field))) };
+  for (const mode of ['merge', 'replace'] as const) {
+    mocks.rows.planner_blocks = mode === 'merge' ? [] : [row];
+    expect((await importBackupChunk({ section: 'planner', table: 'planner_blocks', rows: [old], mode, confirmation: 'planner' })).error).toBeNull();
+    expect((mode === 'merge' ? mocks.insert : mocks.upsert).mock.calls.at(-1)![0]).toEqual([{ ...old, is_all_day: false, is_one_off: false }]);
+  }
+});
+
 it('nulls a day_tasks.source_task_id whose task is absent, and keeps one that exists', async () => {
   const row = { id, name: 'D', task_date: '2026-09-30', type: 'yes_no', source_task_id: other };
   expect((await importBackupChunk({ section: 'day_tasks', table: 'day_tasks', rows: [row], mode: 'merge' })).error).toBeNull();

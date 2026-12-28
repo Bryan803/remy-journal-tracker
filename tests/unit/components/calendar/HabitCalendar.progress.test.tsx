@@ -11,7 +11,7 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/',
   useSearchParams: () => new URLSearchParams('view=month&date=2026-08-19'),
 }));
-vi.mock('@/actions/calendar', () => ({ loadCalendarRange: vi.fn(() => new Promise(() => undefined)) }));
+vi.mock('@/lib/calendar-client', () => ({ loadCalendarRange: vi.fn(() => new Promise(() => undefined)) }));
 vi.mock('@/lib/daily-progress', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/daily-progress')>();
   return { ...actual, calculateDailyProgressFromIndex: vi.fn(actual.calculateDailyProgressFromIndex) };
@@ -87,4 +87,14 @@ describe('HabitCalendar month progress', () => {
     rerender(<HabitCalendar initialRangeData={range} todayKey={todayKey} completionUpdates={completionUpdates} onDateSelect={() => undefined} />);
     expect(calculateDailyProgressFromIndex).not.toHaveBeenCalled();
   });
+});
+
+
+it.each([0, 2])('shows a break cell with %i done', (done) => {
+  const date = '2026-08-14';
+  const entries = ['daily', 'mwf'].slice(0, done).map((id) => completion({ id, habit_id: id, completed_date: date }));
+  render(<HabitCalendar initialRangeData={{ ...range, completions: entries }} completionUpdates={[]} todayKey={todayKey} />);
+  const cell = screen.getByRole('gridcell', { name: new RegExp(`.*14.*On break${done ? ', 2 done' : ''}`, 'i') });
+  expect(cell).toHaveClass('calendar-tone--break');
+  expect(cell.querySelector('.calendar-month__percent')).toHaveTextContent(done ? '2' : '—');
 });

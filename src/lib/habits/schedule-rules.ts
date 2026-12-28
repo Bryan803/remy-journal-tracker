@@ -46,6 +46,39 @@ export function isHabitAvailableOnDate(habit: Habit, dateKey: string, timeZone: 
   return habit.schedule_type === 'times_per_week' || isHabitDueOnDate(habit, dateKey, timeZone);
 }
 
+export interface HabitDayScore {
+  scheduled: boolean;
+  completed: boolean;
+  onTime: boolean;
+  /** A late entry on an optional day counts in rates but neither extends nor ends a streak. */
+  isStreakNeutral?: boolean;
+}
+
+/** Daily scoring: done work counts even off schedule or on a break; only a due day can be missed.
+ * Weekly quotas have their own denominator. Activity/privacy filtering belongs to the caller, so an archived
+ * habit's own history can still be scored. A late completion counts toward rates, but never an on-time streak. */
+export function getHabitDayScore(
+  habit: Habit,
+  completion: HabitCompletion | null | undefined,
+  dateKey: string,
+  timeZone: string,
+  breakDays?: ReadonlySet<string>,
+): HabitDayScore {
+  assertDateKey(dateKey);
+  if (habit.schedule_type === 'times_per_week' || dateKey < dateKeyFromTimestamp(habit.created_at, timeZone)) {
+    return { scheduled: false, completed: false, onTime: false };
+  }
+  const completed = completion?.habit_id === habit.id && completion.completed_date === dateKey
+    && isHabitCompletionComplete(habit, completion);
+  const due = isHabitDueOnDate(habit, dateKey, timeZone, breakDays);
+  return {
+    ...(completed && completion?.completed_late === true && !due ? { isStreakNeutral: true } : {}),
+    scheduled: completed || due,
+    completed,
+    onTime: completed && completion?.completed_late !== true,
+  };
+}
+
 export { startOfMondayWeek };
 
 interface WeeklyQuotaProgress {
@@ -55,7 +88,7 @@ interface WeeklyQuotaProgress {
   completed: number;
   remaining: number;
   isMet: boolean;
-  /** Every day of the week the habit exists on is a break day: the week is skipped (target 0, isMet true). */
+  /** All existing days are breaks and the plain quota was not reached: skipped (target 0, isMet true). */
   isBreakWeek: boolean;
 }
 
@@ -77,13 +110,12 @@ export function getWeeklyQuotaProgress(
   const createdDate = dateKeyFromTimestamp(habit.created_at, timeZone);
   const quota = weeklyQuotaOf(habit);
   // From the habit's first week on, target = min(quota, days of the week on/after its first day that are not break
-  // days); a week with none left is a break week (skipped). Weeks wholly before the first day keep the plain quota.
+  // days). A week with none left is skipped unless its done entries reach the plain quota.
+  // Weeks wholly before the first day keep the plain quota.
   let availableDays = 0;
   for (let day = weekStart; day <= weekEnd; day = addCalendarDays(day, 1)) {
     if (day >= createdDate && !breakDays?.has(day)) availableDays += 1;
   }
-  const isBreakWeek = weekEnd >= createdDate && availableDays === 0;
-  const target = weekEnd < createdDate ? quota : Math.min(quota, availableDays);
   const dates = new Set(
     completions
       .filter((completion) => completion.habit_id === habit.id)
@@ -92,6 +124,9 @@ export function getWeeklyQuotaProgress(
       .filter((completion) => isHabitCompletionComplete(habit, completion))
       .map((completion) => completion.completed_date),
   );
+  const allBreak = weekEnd >= createdDate && availableDays === 0;
+  const isBreakWeek = allBreak && dates.size < quota;
+  const target = weekEnd < createdDate || (allBreak && !isBreakWeek) ? quota : Math.min(quota, availableDays);
   const completed = habit.allow_over_target ? dates.size : Math.min(dates.size, target);
   return { weekStart, weekEnd, target, completed, remaining: Math.max(0, target - completed), isMet: completed >= target, isBreakWeek };
 }

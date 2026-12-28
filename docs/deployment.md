@@ -51,6 +51,12 @@ browser checks.
 5. Add the Supabase provider callback and approved application domains to the
    Google OAuth configuration.
 
+## Database migrations
+
+Apply pending files from `supabase/migrations/` before deploying the app or the
+`send-reminders` Edge Function. Both read the columns added by
+`20261228120000_planner_block_modes.sql`.
+
 ## Release checks
 
 - Sign in with Google and reload an authenticated page.

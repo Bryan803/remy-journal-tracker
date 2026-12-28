@@ -93,6 +93,7 @@ export async function loadCalendarRangeForUser({
     journalsResult,
     remindersResult,
     loadedBreaks,
+    plannedResult,
   ] = await Promise.all([
     habitsQuery,
     loadStatisticsCompletions(supabase, { userId, startDateKey, endDateKey, includePrivate }),
@@ -100,12 +101,20 @@ export async function loadCalendarRangeForUser({
     journalsQuery,
     remindersQuery,
     loadUserBreaks(supabase, userId, startDateKey, endDateKey),
+    supabase.from('planner_blocks').select('habit_id,start_date').eq('user_id', userId).eq('is_enabled', true).eq('is_one_off', true).gte('start_date', startDateKey).lte('start_date', endDateKey),
   ]);
 
   const visibleHabits = (habitsResult.data ?? []) as Habit[];
   const visibleHabitIds = new Set(visibleHabits.map((habit) => habit.id));
 
-  return createCalendarRangeData(
+  const plannedHabitIdsByDate: Record<string, string[]> = {};
+  for (const block of (plannedResult.data ?? []) as { habit_id: string | null; start_date: string }[]) {
+    if (block.habit_id && visibleHabitIds.has(block.habit_id)) {
+      const ids = plannedHabitIdsByDate[block.start_date] ??= [];
+      if (!ids.includes(block.habit_id)) ids.push(block.habit_id);
+    }
+  }
+  return { ...createCalendarRangeData(
     { startDateKey, endDateKey, timeZone, failureThreshold },
     {
       habits: visibleHabits,
@@ -128,5 +137,5 @@ export async function loadCalendarRangeForUser({
       ),
       breakDays: [...loadedBreaks.days],
     }
-  );
+  ), plannedHabitIdsByDate, breaks: loadedBreaks.breaks };
 }

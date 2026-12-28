@@ -62,7 +62,8 @@ describe('TodayHabitList shared completion semantics', () => {
     render(<TodayHabitList habits={[habit({ name: 'Future habit' })]} completions={[]} dateKey="2026-08-04" todayKey="2026-08-03" timeZone="Asia/Jakarta" userId="user" />);
     expect(screen.getByText(/future habits are shown for planning/i)).toBeVisible();
     // A single group is open by default, so the planned row is visible without a click.
-    expect(screen.getByText('Planned')).toBeVisible();
+    expect(screen.getByText('Future habit')).toBeVisible();
+    expect(screen.queryByText('Planned')).toBeNull();
   });
 });
 
@@ -112,7 +113,7 @@ describe('TodayHabitList break days', () => {
 
   it('on a break day shows the paused line and no late badges, but still lists habits for optional logging', () => {
     render(<TodayHabitList habits={habits} completions={[]} lateHistory={history} dateKey={TODAY} todayKey={TODAY} timeZone="UTC" userId="user" breakDays={[TODAY]} />);
-    expect(screen.getByText('Habits are paused while you’re away.')).toBeVisible();
+    expect(screen.getByText('On break. Nothing is due, but anything you do still counts.')).toBeVisible();
     expect(screen.getByText('Late habit')).toBeVisible();
     expect(screen.queryByText(/Late \d+d/)).toBeNull();
   });
@@ -263,5 +264,47 @@ describe('TodayHabitList hides met weekly quotas on Home', () => {
     render(<TodayHabitList habits={[{ ...metSwim, allow_over_target: true }]} completions={completions} dateKey={DAY} todayKey={DAY} timeZone="UTC" userId="user" hideMetWeeklyQuotas />);
     expect(screen.getByText('Swim')).toBeInTheDocument();
     expect(screen.getByText('2 / 2 this week')).toBeInTheDocument();
+  });
+});
+
+
+describe('one-off and off-day rows', () => {
+  it('lists a met weekly habit once on Home when a one-off puts it on the day', () => {
+    const weekly = habit({ schedule_type: 'times_per_week', schedule_config: { times: 1 } });
+    const met = completion({ completed: true, completed_date: '2026-08-03' });
+    const { rerender } = render(<TodayHabitList habits={[weekly]} completions={[met]} dateKey="2026-08-04" timeZone="UTC" userId="user" hideMetWeeklyQuotas />);
+    expect(screen.queryByText('Habit')).toBeNull();
+    rerender(<TodayHabitList habits={[weekly]} completions={[met]} plannedHabitIds={['habit']} dateKey="2026-08-04" timeZone="UTC" userId="user" hideMetWeeklyQuotas />);
+    expect(screen.getAllByText('Habit')).toHaveLength(1);
+  });
+  it.each([true, false])('tags only met planned weekly quotas with hiding=%s', (hideMetWeeklyQuotas) => {
+    const weekly = habit({ schedule_type: 'times_per_week', schedule_config: { times: 1 } });
+    const props = { habits: [weekly], plannedHabitIds: ['habit'], dateKey: '2026-08-04', timeZone: 'UTC', userId: 'user', hideMetWeeklyQuotas };
+    const { rerender } = render(<TodayHabitList {...props} completions={[]} />);
+    expect(screen.queryByText('Planned')).toBeNull();
+    rerender(<TodayHabitList {...props} completions={[completion({ completed: true, completed_date: '2026-08-03' })]} />);
+    expect(screen.getByText('Planned')).toBeVisible();
+  });
+  const offDay = habit({ schedule_type: 'specific_days', schedule_config: { days: [2] } });
+  it('tags a planned off-day row and excludes it from the total until done', () => {
+    render(<TodayHabitList habits={[offDay]} completions={[]} plannedHabitIds={['habit']} dateKey="2026-08-03" timeZone="UTC" userId="user" />);
+    expect(screen.getByText('Planned')).toBeVisible();
+    expect(screen.getByText('0 of 0 today')).toBeVisible();
+  });
+  it('lists a planned due habit once without a tag', () => {
+    render(<TodayHabitList habits={[habit({})]} completions={[]} plannedHabitIds={['habit']} dateKey="2026-08-03" timeZone="UTC" userId="user" />);
+    expect(screen.getAllByText('Habit')).toHaveLength(1);
+    expect(screen.queryByText('Planned')).toBeNull();
+    expect(screen.getByText('0 of 1 today')).toBeVisible();
+  });
+  it('keeps an unplanned off-day done row after unticking and resets on date change', () => {
+    const { rerender } = render(<TodayHabitList habits={[offDay]} completions={[completion({ completed: true })]} dateKey="2026-08-03" timeZone="UTC" userId="user" />);
+    expect(screen.getByText('1 of 1 today')).toBeVisible();
+    expect(screen.queryByText('Planned')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Habit' }));
+    expect(screen.getByText('Habit')).toBeVisible();
+    expect(screen.getByText('0 of 0 today')).toBeVisible();
+    rerender(<TodayHabitList habits={[offDay]} completions={[]} dateKey="2026-08-05" timeZone="UTC" userId="user" />);
+    expect(screen.queryByText('Habit')).toBeNull();
   });
 });

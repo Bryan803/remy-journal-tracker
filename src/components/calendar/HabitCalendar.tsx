@@ -191,12 +191,12 @@ export function HabitCalendar({ initialRangeData, todayKey, completionUpdates, r
   return (
     <section className="habit-calendar" data-testid="habit-calendar" aria-label="Calendar" aria-busy={loadingRange === visibleRangeKey || undefined}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex shrink-0 rounded-xl bg-[var(--secondary)] p-1" role="group" aria-label="Calendar view">
+        <div className="inline-flex max-w-full flex-wrap rounded-xl bg-[var(--secondary)] p-1" role="group" aria-label="Calendar view">
           {(['month', 'week', 'day'] as CalendarView[]).map((item) => (
             <button key={item} type="button" aria-pressed={view === item} onClick={() => changeState(selectedDate, item)} className={`interaction-target min-h-11 rounded-lg px-2.5 text-sm font-semibold capitalize sm:px-3 ${view === item ? 'bg-[var(--card)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{item[0].toUpperCase() + item.slice(1)}</button>
           ))}
         </div>
-        <div className="flex min-w-[13rem] flex-1 basis-[13rem] items-center gap-1" aria-label={`${view} navigation`}>
+        <div className="flex min-w-0 flex-1 basis-[13rem] items-center gap-1" aria-label={`${view} navigation`}>
           <button type="button" aria-label={`Previous ${view}`} onPointerEnter={() => prefetchRange(stepCalendarDate(selectedDate, view, -1))} onFocus={() => prefetchRange(stepCalendarDate(selectedDate, view, -1))} onClick={() => changeState(stepCalendarDate(selectedDate, view, -1))} className="interaction-target h-11 w-11 shrink-0 rounded-xl text-xl">‹</button>
           <Link data-testid="calendar-navigation-label" href={`/day/${selectedDate}`} className="interaction-target inline-flex min-h-11 min-w-0 flex-1 items-center justify-center truncate rounded-xl px-1 text-center text-sm font-semibold">{navigationLabel}</Link>
           <button type="button" aria-label={`Next ${view}`} onPointerEnter={() => prefetchRange(stepCalendarDate(selectedDate, view, 1))} onFocus={() => prefetchRange(stepCalendarDate(selectedDate, view, 1))} onClick={() => changeState(stepCalendarDate(selectedDate, view, 1))} className="interaction-target h-11 w-11 shrink-0 rounded-xl text-xl">›</button>
@@ -234,17 +234,17 @@ const MonthGrid = memo(function MonthGrid({ start, end, selectedDate, todayKey, 
   const dates: string[] = [];
   for (let date = start; date <= end; date = addCalendarDays(date, 1)) dates.push(date);
   const selectedMonth = selectedDate.slice(0, 7);
-  return <div>
+  return <div className="overflow-x-auto p-1 -m-1">
     <div className="calendar-month__weekdays" aria-hidden="true">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => <span key={day}>{day}</span>)}</div>
     <div className="calendar-month" role="grid" aria-label={formatCalendarDateKey(selectedDate, { month: 'long', year: 'numeric' })}>
       {dates.map((dateKey) => {
         const { progress, tone, style, indicators } = dayViews.get(dateKey) as CalendarDayView;
         const doneLate = doneLateDates.has(dateKey);
-        const label = `${formatCalendarDateKey(dateKey, { weekday: 'long', day: 'numeric', month: 'long' })}. ${getCalendarStatusLabel(tone.status, threshold)}${tone.status === 'break' ? '' : `. ${progress.completionPercentage === null ? 'No applicable items' : `${progress.completionRate}% complete`}`}${doneLate ? '. Done late' : ''}${indicators.length ? `. ${indicators.join(', ')}` : ''}`;
+        const label = `${formatCalendarDateKey(dateKey, { weekday: 'long', day: 'numeric', month: 'long' })}. ${getCalendarStatusLabel(tone.status, threshold)}${tone.status === 'break' ? (progress.habitsCompleted > 0 ? `, ${progress.habitsCompleted} done` : '') : `. ${progress.completionPercentage === null ? 'No applicable items' : `${progress.completionRate}% complete`}`}${doneLate ? '. Done late' : ''}${indicators.length ? `. ${indicators.join(', ')}` : ''}`;
         return <button key={dateKey} type="button" role="gridcell" aria-label={label} aria-selected={dateKey === selectedDate} aria-current={dateKey === todayKey ? 'date' : undefined} onClick={() => onSelect(dateKey)} style={style} className={`calendar-month__day calendar-tone--${tone.status} ${doneLate ? 'calendar-month__day--late' : ''} ${dateKey.slice(0, 7) !== selectedMonth ? 'calendar-month__day--neighbor' : ''}`}>
           {doneLate && <span className="calendar-late-mark" title="Done late" aria-hidden="true" />}
           <span className="calendar-month__number">{Number(dateKey.slice(8))}</span>
-          <span className="calendar-month__percent">{progress.completionPercentage === null ? '—' : `${progress.completionRate}%`}</span>
+          <span className="calendar-month__percent">{tone.status === 'break' ? (progress.habitsCompleted > 0 ? progress.habitsCompleted : '—') : progress.completionPercentage === null ? '—' : `${progress.completionRate}%`}</span>
           {(indicators.length > 0 || dateKey === todayKey) && <span className="calendar-month__markers" aria-hidden="true">{dateKey === todayKey ? '•' : ''}{indicators.length ? ` +${indicators.length}` : ''}</span>}
         </button>;
       })}
@@ -257,8 +257,8 @@ function CalendarSummary({ dateKey, selectedDate, todayKey, progress, tone, styl
 }) {
   const className = `calendar-summary calendar-tone--${tone.status} ${doneLate ? 'calendar-summary--late' : ''} ${dateKey === selectedDate ? 'calendar-summary--selected' : ''}`;
   const content = <>
-    <div className="min-w-0"><p className="truncate text-sm font-semibold">{formatCalendarDateKey(dateKey, { weekday: 'short', day: 'numeric', month: 'short' })}{dateKey === todayKey ? ' · Today' : ''}</p><p className="flex min-w-0 items-center gap-1.5 text-xs opacity-80"><span className="truncate">{getCalendarStatusLabel(tone.status, threshold)}{indicators.length ? ` · ${indicators.join(', ')}` : ''}</span>{doneLate && <span className="inline-flex shrink-0 items-center gap-1" title="Done late"><span className="calendar-late-mark" aria-hidden="true" />Done late</span>}</p></div>
-    <div className="shrink-0 text-right tabular-nums"><p className="font-semibold">{progress.completionPercentage === null ? '—' : `${progress.completionRate}%`}</p><p className="text-xs opacity-80">{tone.status === 'break' ? weeklyLabel ?? '' : `${progress.completed}/${progress.scheduled}${weeklyLabel ? ` · ${weeklyLabel}` : ''}`}</p></div>
+    <div className="min-w-0"><p className="truncate text-sm font-semibold">{formatCalendarDateKey(dateKey, { weekday: 'short', day: 'numeric', month: 'short' })}{dateKey === todayKey ? ' · Today' : ''}</p><p className="flex min-w-0 items-center gap-1.5 text-xs opacity-80"><span className="truncate">{getCalendarStatusLabel(tone.status, threshold)}{tone.status === 'break' && progress.habitsCompleted > 0 ? `, ${progress.habitsCompleted} done` : ''}{indicators.length ? ` · ${indicators.join(', ')}` : ''}</span>{doneLate && <span className="inline-flex shrink-0 items-center gap-1" title="Done late"><span className="calendar-late-mark" aria-hidden="true" />Done late</span>}</p></div>
+    <div className="shrink-0 text-right tabular-nums"><p className="font-semibold">{tone.status === 'break' ? (progress.habitsCompleted > 0 ? progress.habitsCompleted : '—') : progress.completionPercentage === null ? '—' : `${progress.completionRate}%`}</p><p className="text-xs opacity-80">{tone.status === 'break' ? weeklyLabel ?? '' : `${progress.completed}/${progress.scheduled}${weeklyLabel ? ` · ${weeklyLabel}` : ''}`}</p></div>
   </>;
   return href ? <Link href={href} style={style} aria-current={dateKey === todayKey ? 'date' : undefined} className={className}>{content}</Link> : <div style={style} aria-current={dateKey === todayKey ? 'date' : undefined} className={className}>{content}</div>;
 }

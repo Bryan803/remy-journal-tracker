@@ -34,6 +34,12 @@ the signed-in journeys sequentially against that dedicated account.
 The account's habits, journal entries, categories, and storage objects are test
 data. Keep it isolated from real user data and clean it periodically in Supabase.
 
+The break and phone Planner specs also create and delete rows directly through
+the Supabase REST API, using `NEXT_PUBLIC_SUPABASE_URL` and
+`NEXT_PUBLIC_SUPABASE_ANON_KEY`. These must point at the same project as the app
+under test. The specs stop if the account already has breaks in the past dates
+they use.
+
 ## Testing a preview deployment
 
 Set `PLAYWRIGHT_BASE_URL` to the root HTTPS URL of an accessible preview to run
@@ -66,4 +72,7 @@ successful default CI run does not mean authenticated journeys ran.
 - Category creation plus habit export/import
 - Dated task state, future planning, and past-date task creation/promotion
 - Numeric tracker and quote-library flows
+- Taking, undoing, and date-picking breaks from Home, and task history labels
+- Planner on a phone with touch input: all-day habits, tapping after scrolling,
+  and habit blocks on break days
 - Responsive Calendar, Planner, Statistics, journal templates, and privacy checks

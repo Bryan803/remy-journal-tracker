@@ -9,6 +9,11 @@ const db = vi.hoisted(() => ({
   fail: (() => false) as (table: string, op: string, values: unknown) => boolean,
   log: [] as string[],
 }));
+const loadWeek = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/planner/load-week', async (original) => ({
+  ...await original<typeof import('@/lib/planner/load-week')>(),
+  loadPlannerWeekForUser: loadWeek,
+}));
 
 function table(name: string) {
   const rows = () => (db.tables[name] ??= []);
@@ -89,7 +94,7 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { g
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/privacy', () => ({ isPrivacyUnlocked: async () => false }));
 
-import { deletePlannerEvent, restorePlannerBlockException, updatePlannerEvent } from '@/actions/planner';
+import { createPlannerBlock, updatePlannerBlock, setPlannerBlockException, deletePlannerBlock, deletePlannerEvent, restorePlannerBlockException, updatePlannerEvent } from '@/actions/planner';
 
 const START = '2026-08-24';
 
@@ -123,6 +128,155 @@ beforeEach(() => {
   db.tables = { planner_calendars: [{ id: 'calendar', user_id: 'user' }, { id: 'other', user_id: 'user' }], planner_events: [series()], planner_event_exceptions: [], planner_blocks: [{ id: 'block', user_id: 'user', source_type: 'habit' }], planner_block_exceptions: [] };
   db.fail = () => false;
   db.log = [];
+  loadWeek.mockReset().mockRejectedValue(new Error('No week loaded'));
+});
+
+describe('habit block modes and eligibility', () => {
+  it('keeps a legacy series editable when its anchor precedes creation, but rejects changing it to another earlier date', async () => {
+    Object.assign(db.tables.planner_blocks[0], { habit_id: 'habit', start_date: '2026-08-01' });
+    const input = { sourceType: 'habit' as const, sourceId: 'habit', startDate: '2026-08-01', startTime: '09:00', durationMinutes: 30 };
+    expect((await updatePlannerBlock('block', input)).error).toBeNull();
+    expect((await updatePlannerBlock('block', { ...input, startDate: '2026-08-02' })).error).toMatch(/first day/);
+  });
+  it('refuses moving a repeating occurrence before creation', async () => {
+    Object.assign(db.tables.planner_blocks[0], { habit_id: 'habit' });
+    expect((await setPlannerBlockException('block', '2026-08-25', { movedDate: '2026-08-01' })).error).toMatch(/first day/);
+    expect(db.log).toEqual([]);
+  });
+  it('strips all-day time overrides on save and restore', async () => {
+    Object.assign(db.tables.planner_blocks[0], { habit_id: 'habit', is_all_day: true });
+    expect((await setPlannerBlockException('block', '2026-08-25', { movedDate: '2026-08-26', startTime: '00:00', durationMinutes: 1440 })).error).toBeNull();
+    expect(db.tables.planner_block_exceptions[0]).toMatchObject({ start_time: null, duration_minutes: null });
+    expect((await restorePlannerBlockException('block', '2026-08-25', { isSkipped: false, movedDate: '2026-08-27', startTime: '00:00', durationMinutes: 1440 })).error).toBeNull();
+    expect(db.tables.planner_block_exceptions[0]).toMatchObject({ moved_date: '2026-08-27', start_time: null, duration_minutes: null });
+  });
+  it.each([null, { isSkipped: false, movedDate: null, startTime: null, durationMinutes: null }, { isSkipped: false, movedDate: '2026-08-25', startTime: null, durationMinutes: null }])('rejects incomplete one-off Undo snapshots %j', async (previous) => {
+    Object.assign(db.tables.planner_blocks[0], { is_one_off: true, start_time: '11:00', duration_minutes: 30 });
+    expect((await restorePlannerBlockException('block', '2026-08-25', previous)).error).toBeTruthy();
+    expect(db.log).toEqual([]);
+  });
+  const blockInput = { sourceType: 'habit' as const, sourceId: 'habit', startDate: '2026-08-25', startTime: '09:00', durationMinutes: 30 };
+  beforeEach(() => {
+    db.tables.planner_blocks[0].habit_id = 'habit';
+    db.tables.habits = [{ id: 'habit', user_id: 'user', is_active: true, is_private: false, created_at: '2026-08-24T00:00:00Z', schedule_type: 'specific_days', schedule_config: { days: [1, 3, 5] } }];
+    db.tables.profiles = [{ id: 'user', timezone: 'UTC' }];
+  });
+  it.each([false, true])('clears moves, skips and pins when switching from one-off=%s', async (oneOff) => {
+    Object.assign(db.tables.planner_blocks[0], { is_one_off: oneOff, is_enabled: true });
+    db.tables.planner_block_exceptions = [{ id: 'old', user_id: 'user', block_id: 'block', original_date: '2026-08-25', moved_date: '2026-08-26', keep_in_place: true }];
+    expect((await updatePlannerBlock('block', { ...blockInput, isOneOff: !oneOff })).error).toBeNull();
+    expect(db.tables.planner_block_exceptions).toEqual([]);
+    expect(db.tables.planner_blocks[0]).toMatchObject({ is_one_off: !oneOff, is_enabled: true });
+  });
+  it.each(['delete planner_block_exceptions', 'update planner_blocks'])('reports a failed mode switch and preserves moves: %s', async (step) => {
+    Object.assign(db.tables.planner_blocks[0], { is_one_off: false, is_enabled: true });
+    const moved = { id: 'old', user_id: 'user', block_id: 'block', original_date: '2026-08-25', moved_date: '2026-08-26', keep_in_place: false };
+    db.tables.planner_block_exceptions = [moved];
+    let failed = false;
+    db.fail = (name, op, values) => {
+      const match = !failed && `${op} ${name}` === step && (step.startsWith('delete') || (values as Row).is_enabled === true);
+      failed ||= match;
+      return match;
+    };
+    expect((await updatePlannerBlock('block', { ...blockInput, isOneOff: true })).error).toBeTruthy();
+    expect(failed).toBe(true);
+    expect(db.tables.planner_block_exceptions).toEqual([moved]);
+    expect(db.tables.planner_blocks[0]).toMatchObject({ is_one_off: false, is_enabled: true });
+  });
+  it('creates on an off-day and atomically switches all-day storage with signed reminder offsets', async () => {
+    const result = await createPlannerBlock({ ...blockInput, isAllDay: true, isOneOff: true, reminderOffsets: [-540, 240, 525600] });
+    expect(result.error).toBeNull();
+    expect(result.data).toMatchObject({ is_all_day: true, is_one_off: true, start_time: '00:00', duration_minutes: 1440, quota_weekdays: [], reminder_offsets: [-540, 240, 525600] });
+    expect((await updatePlannerBlock(result.data!.id, { ...blockInput, isAllDay: false, isOneOff: true })).data).toMatchObject({ is_all_day: false, start_time: '09:00', duration_minutes: 30 });
+  });
+  it.each([false, true])('pins an event overlap only outside a break day (break=%s)', async (onBreak) => {
+    Object.assign(db.tables.planner_blocks[0], { start_time: '09:00', duration_minutes: 30 });
+    loadWeek.mockResolvedValue({
+      breakDays: onBreak ? ['2026-08-26'] : [],
+      occurrences: [{ occurrenceKey: 'event:meeting', kind: 'event', dateKey: '2026-08-26', endDateKey: '2026-08-26', startTime: '09:00', durationMinutes: 30, isAllDay: false }],
+    });
+    expect((await setPlannerBlockException('block', '2026-08-25', { movedDate: '2026-08-26', startTime: '09:00' })).error).toBeNull();
+    expect(loadWeek).toHaveBeenCalled();
+    expect(db.tables.planner_block_exceptions[0].keep_in_place).toBe(!onBreak);
+  });
+  it('keeps a one-off pin during an ordinary edit and after moving it', async () => {
+    Object.assign(db.tables.planner_blocks[0], { is_one_off: true, start_date: '2026-08-25', start_time: '09:00', duration_minutes: 30 });
+    db.tables.planner_block_exceptions = [{ id: 'pin', user_id: 'user', block_id: 'block', original_date: '2026-08-25', keep_in_place: true }];
+    expect((await updatePlannerBlock('block', { ...blockInput, isOneOff: true })).error).toBeNull();
+    expect(db.tables.planner_block_exceptions[0].keep_in_place).toBe(true);
+    expect((await setPlannerBlockException('block', '2026-08-25', { movedDate: '2026-08-26' })).error).toBeNull();
+    expect(db.tables.planner_block_exceptions).toEqual([expect.objectContaining({ original_date: '2026-08-26', keep_in_place: true, moved_date: null })]);
+  });
+  it('reports persistent cleanup failures while keeping the original move stored and block disabled', async () => {
+    Object.assign(db.tables.planner_blocks[0], { is_one_off: false, is_enabled: true });
+    db.tables.planner_block_exceptions = [{ id: 'move', user_id: 'user', block_id: 'block', original_date: '2026-08-25', moved_date: '2026-08-26' }];
+    db.fail = (name) => name === 'planner_block_exceptions';
+    expect((await updatePlannerBlock('block', { ...blockInput, isOneOff: true })).error).toMatch(/partly saved/);
+    expect(db.tables.planner_block_exceptions[0].moved_date).toBe('2026-08-26');
+    expect(db.tables.planner_blocks[0]).toMatchObject({ is_one_off: false, is_enabled: false });
+  });
+  it.each([{ is_active: false }, { is_private: true }, { created_at: '2026-08-26T00:00:00Z' }])('refuses unavailable source %j', async (change) => {
+    Object.assign(db.tables.habits[0], change);
+    expect((await createPlannerBlock(blockInput)).error).toBeTruthy();
+    expect(db.log).toEqual([]);
+  });
+  it('ignores quota weekdays for one-off weekly habits', async () => {
+    Object.assign(db.tables.habits[0], { schedule_type: 'times_per_week', schedule_config: { times: 3 } });
+    expect((await createPlannerBlock({ ...blockInput, isOneOff: true })).data).toMatchObject({ quota_weekdays: [] });
+    expect((await createPlannerBlock(blockInput)).error).toMatch(/exactly 3/);
+  });
+  it('creates all-day task blocks with canonical storage', async () => {
+    db.tables.day_tasks = [{ id: 'task', user_id: 'user' }];
+    expect((await createPlannerBlock({ ...blockInput, sourceType: 'task', sourceId: 'task', isAllDay: true })).data).toMatchObject({ is_all_day: true, is_one_off: false, start_time: '00:00', duration_minutes: 1440 });
+  });
+  it('moves and removes one-offs directly without exceptions', async () => {
+    Object.assign(db.tables.planner_blocks[0], { is_one_off: true, is_all_day: false, start_time: '09:00', duration_minutes: 30 });
+    expect((await setPlannerBlockException('block', '2026-08-25', { movedDate: '2026-08-26', startTime: '10:00' })).error).toBeNull();
+    expect(db.tables.planner_blocks[0]).toMatchObject({ start_date: '2026-08-26', start_time: '10:00' });
+    expect((await setPlannerBlockException('block', '2026-08-26', { skipped: true })).error).toBeNull();
+    expect(db.tables.planner_blocks).toEqual([]);
+    expect(db.tables.planner_block_exceptions).toEqual([]);
+  });
+  it('undoes a one-off placement directly and refuses stale expected values', async () => {
+    Object.assign(db.tables.planner_blocks[0], { is_one_off: true, start_date: '2026-08-25', start_time: '10:00', duration_minutes: 30 });
+    const previous = { isSkipped: false, movedDate: '2026-08-25', startTime: '09:00', durationMinutes: 30 };
+    const expected = { ...previous, startTime: '10:00' };
+    expect((await restorePlannerBlockException('block', '2026-08-25', previous, { expected })).error).toBeNull();
+    expect(db.tables.planner_blocks[0]).toMatchObject({ start_time: '09:00' });
+    expect((await restorePlannerBlockException('block', '2026-08-25', previous, { expected })).error).toMatch(/changed since/);
+    expect(db.tables.planner_block_exceptions).toEqual([]);
+  });
+  it('pins a one-off Undo at its restored date and removes the old pin', async () => {
+    Object.assign(db.tables.planner_blocks[0], { is_one_off: true, start_date: '2026-08-26', start_time: '10:00', duration_minutes: 30 });
+    db.tables.planner_block_exceptions = [{ id: 'pin', user_id: 'user', block_id: 'block', original_date: '2026-08-26', keep_in_place: true }];
+    const previous = { isSkipped: false, movedDate: '2026-08-25', startTime: '09:00', durationMinutes: 30 };
+    expect((await restorePlannerBlockException('block', '2026-08-25', previous, { keepInPlace: true })).error).toBeNull();
+    expect(db.tables.planner_block_exceptions).toEqual([expect.objectContaining({ original_date: '2026-08-25', keep_in_place: true, moved_date: null, start_time: null, duration_minutes: null })]);
+  });
+  it('refuses moving a one-off before the habit first day', async () => {
+    Object.assign(db.tables.planner_blocks[0], { is_one_off: true });
+    Object.assign(db.tables.habits[0], { created_at: '2026-08-25T00:00:00Z' });
+    expect((await setPlannerBlockException('block', '2026-08-25', { movedDate: '2026-08-24' })).error).toBe('Choose a date on or after the habit’s first day.');
+    expect(db.log).toEqual([]);
+  });
+  it('reports a saved one-off Undo as successful if pin storage fails', async () => {
+    Object.assign(db.tables.planner_blocks[0], { is_one_off: true, start_time: '10:00', duration_minutes: 30 });
+    db.fail = (table) => table === 'planner_block_exceptions';
+    expect((await restorePlannerBlockException('block', '2026-08-25', { isSkipped: false, movedDate: '2026-08-25', startTime: '09:00', durationMinutes: 30 }, { keepInPlace: true })).error).toBeNull();
+    expect(db.tables.planner_blocks[0].start_time).toBe('09:00');
+  });
+  it('rejects occurrence all-day switches but allows moving or skipping all-day occurrences', async () => {
+    Object.assign(db.tables.planner_blocks[0], { is_all_day: true, start_time: '00:00', duration_minutes: 1440 });
+    expect((await setPlannerBlockException('block', '2026-08-25', { isAllDay: false })).error).toMatch(/All future times/);
+    expect((await setPlannerBlockException('block', '2026-08-25', { movedDate: '2026-08-26' })).error).toBeNull();
+    expect((await setPlannerBlockException('block', '2026-08-25', { skipped: true })).error).toBeNull();
+    expect((await deletePlannerBlock('block')).error).toBeNull();
+  });
+  it('rejects out-of-column reminder bounds and one-off tasks', async () => {
+    expect((await createPlannerBlock({ ...blockInput, reminderOffsets: [-1441] })).error).toBeTruthy();
+    expect((await createPlannerBlock({ ...blockInput, reminderOffsets: [525601] })).error).toBeTruthy();
+    expect((await createPlannerBlock({ ...blockInput, sourceType: 'task', isOneOff: true })).error).toBeTruthy();
+  });
 });
 
 describe('editing an entire series', () => {

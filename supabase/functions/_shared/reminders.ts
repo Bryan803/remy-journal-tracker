@@ -43,9 +43,6 @@ export function breakDaySet(breaks: readonly { start_date: string; end_date: str
   return days;
 }
 
-/** B7: on a break day, task/habit block reminders (by occurrence date) and nudges (by today) are suppressed; events still fire. */
-const isBlockKind = (kind: ReminderOccurrence['kind']) => kind === 'task' || kind === 'habit';
-
 // ---- time: profile-local wall time → UTC instant (handles DST) ----
 export function localDateTimeUtc(dateKey: string, time: string, timeZone: string): Date {
   assertDateKey(dateKey);
@@ -178,7 +175,15 @@ export function expandPlannerRecurrence(startDateKey: string, rule: PlannerRecur
   return counted.filter((dateKey) => dateKey >= rangeStart && dateKey <= rangeEnd);
 }
 
-// ---- reminder occurrence shape + collector (one-shot per offset) ----
+/** All-day offsets encode local clock minutes, rather than elapsed minutes across a DST change. */
+export function reminderFireTime(dateKey: string, startTime: string | null, isAllDay: boolean, offset: number, timeZone: string): Date {
+  if (!isAllDay) return new Date(localDateTimeUtc(dateKey, startTime ?? '00:00', timeZone).getTime() - offset * 60_000);
+  const dayOffset = Math.floor(-offset / 1440);
+  const minutes = -offset - dayOffset * 1440;
+  const time = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  return localDateTimeUtc(addCalendarDays(dateKey, dayOffset), time, timeZone);
+}
+
 export interface ReminderOccurrence {
   occurrenceKey: string;
   title: string;
@@ -188,6 +193,8 @@ export interface ReminderOccurrence {
   startTime: string | null;
   reminderOffsets: number[];
   isDone?: boolean;
+  isBreakDay?: boolean;
+  isOneOff?: boolean;
   /** Blocks only: linked item `habit:<id>` / `task:<id>` (the nudge item key). */
   itemKey?: string;
 }
@@ -201,11 +208,24 @@ export interface DuePlannerReminder {
   startsAtIso: string;
   startsAtLabel: string;
   href: string;
+  /** Blocks only: linked item `habit:<id>` / `task:<id>` (the nudge item key). */
   itemKey?: string;
+  isAllDay?: boolean;
+  /** Intended calendar dates, independent of midnight DST gaps and delivery delays. */
+  allDayDates?: { dateKey: string; fireDateKey: string };
 }
 
+/**
+ * One-shot-per-offset reminder collection for push delivery. Returns one entry per
+ * (occurrence, reminderOffset) whose fire time (start − offset) falls within `(previousTick, now]`,
+ * so a cron ticking every interval fires each reminder exactly once as its boundary passes.
+ *
+ * Task and habit block reminders are suppressed on their occurrence's local break date; events still fire.
+ *
+ * Framework-free (no Next/React imports) so a Deno Edge Function can import it.
+ */
 export function collectDuePlannerReminders(
-  occurrences: readonly ReminderOccurrence[],
+  occurrences: readonly (ReminderOccurrence & { isDone?: boolean; itemKey?: string })[],
   timeZone: string,
   previousTick: Date,
   now: Date,
@@ -216,12 +236,14 @@ export function collectDuePlannerReminders(
   const due: DuePlannerReminder[] = [];
   for (const occurrence of occurrences) {
     if (!occurrence.reminderOffsets.length) continue;
-    if (isBlockKind(occurrence.kind) && breakDays?.has(occurrence.dateKey)) continue;
+    if ((occurrence.kind === 'habit' || occurrence.kind === 'task') && (occurrence.isBreakDay || breakDays?.has(occurrence.dateKey))) continue;
+    if ((occurrence.kind === 'habit' || occurrence.kind === 'task') && occurrence.isDone === true) continue;
     const start = localDateTimeUtc(occurrence.dateKey, occurrence.startTime ?? '00:00', timeZone);
     for (const offset of occurrence.reminderOffsets) {
-      const fireAt = start.getTime() - offset * 60_000;
-      if (offset > 0 && current >= start.getTime()) continue;
-      if (offset < 0 && occurrence.isDone === true) continue;
+      const fireAt = reminderFireTime(occurrence.dateKey, occurrence.startTime, occurrence.isAllDay, offset, timeZone).getTime();
+      // A before-start reminder is stale once the item has started; offset 0 still fires in the window.
+      if (!occurrence.isAllDay && offset > 0 && current >= start.getTime()) continue;
+      // Half-open window (previousTick, now] — fires once when the boundary first passes.
       if (fireAt > prev && fireAt <= current) {
         due.push({
           occurrenceKey: occurrence.occurrenceKey,
@@ -233,6 +255,10 @@ export function collectDuePlannerReminders(
           startsAtLabel: occurrence.isAllDay ? `${occurrence.dateKey} · All day` : `${occurrence.dateKey} · ${occurrence.startTime}`,
           href: `/planner?date=${occurrence.dateKey}&orientation=vertical`,
           ...(occurrence.itemKey ? { itemKey: occurrence.itemKey } : {}),
+          ...(occurrence.isAllDay ? {
+            isAllDay: true,
+            allDayDates: { dateKey: occurrence.dateKey, fireDateKey: addCalendarDays(occurrence.dateKey, Math.floor(-offset / 1440)) },
+          } : {}),
         });
       }
     }
@@ -240,12 +266,13 @@ export function collectDuePlannerReminders(
   return due;
 }
 
-// ---- daily "late" nudges (mirrors collectDueNudges in src/lib/planner/reminders.ts) ----
 export interface NudgeCandidate {
   /** Linked item, `habit:<habitId>` or `task:<taskId>`: one nudge per item per day, however many blocks it has. */
   itemKey: string;
   title: string;
+  /** HH:MM or HH:MM:SS, profile-local. */
   startTime: string;
+  /** Result of firstMissedDateKey. */
   lateSinceDateKey: string | null;
 }
 
@@ -259,6 +286,11 @@ export interface DueNudge {
   href: string;
 }
 
+/**
+ * One "Late N days" nudge per late item per profile-local day, fired at the candidate's local start time
+ * when it falls within `(previousTick, now]`. `occurrenceKey` (`nudge:<itemKey>:<todayKey>`) is the dedupe key.
+ * No nudges on a break day (profile-local today); the day count skips break days.
+ */
 export function collectDueNudges(
   candidates: readonly NudgeCandidate[],
   timeZone: string,
@@ -294,8 +326,8 @@ export function collectDueNudges(
 export interface CombinedReminderNudge { reminder: DuePlannerReminder; nudge: DueNudge }
 
 /**
- * Pairs each due nudge with an at-start (offset 0) reminder due in the same tick for the same item's occurrence today,
- * so the user gets one push ("Starting now · Late N days") instead of two. Unpaired reminders and nudges pass through.
+ * Pairs each due nudge with a timed at-start reminder or an all-day on-the-day reminder in the same tick for
+ * the same item's occurrence today, so the user gets one push. Unpaired reminders and nudges pass through.
  * Each nudge takes at most one reminder (the first); a second block of the same item still sends its own reminder.
  */
 export function mergeAtStartNudges(
@@ -308,8 +340,9 @@ export function mergeAtStartNudges(
   const combined: CombinedReminderNudge[] = [];
   const unpairedNudges: DueNudge[] = [];
   for (const nudge of nudges) {
-    const reminder = reminders.find((item) => !paired.has(item) && item.offsetMinutes === 0 && item.itemKey === nudge.itemKey
-      && dateKeyFromTimestamp(item.startsAtIso, timeZone) === todayKey);
+    const reminder = reminders.find((item) => !paired.has(item) && item.itemKey === nudge.itemKey
+      && (item.isAllDay ? item.offsetMinutes <= 0 && item.offsetMinutes > -1440 : item.offsetMinutes === 0)
+      && (item.allDayDates?.dateKey ?? dateKeyFromTimestamp(item.startsAtIso, timeZone)) === todayKey);
     if (reminder) {
       paired.add(reminder);
       combined.push({ reminder, nudge });
@@ -321,8 +354,8 @@ export function mergeAtStartNudges(
 }
 
 /** Body of a combined at-start + nudge push, computed at send time like formatReminderBody. */
-export function formatStartingLateBody(startUtc: Date, now: Date, timeZone: string, days: number): string {
-  return `${formatReminderBody(startUtc, now, timeZone)} · ${formatLateBody(days)}`;
+export function formatStartingLateBody(startUtc: Date, now: Date, timeZone: string, days: number, isAllDay = false, allDayDates?: DuePlannerReminder['allDayDates']): string {
+  return `${formatReminderBody(startUtc, now, timeZone, isAllDay, allDayDates)} · ${formatLateBody(days)}`;
 }
 
 const MINUTE_MS = 60_000;
@@ -330,8 +363,17 @@ const DAY_MS = 86_400_000;
 const MAX_TTL_SECONDS = 15 * 60;
 const MIN_TTL_SECONDS = 60;
 
-/** Reminder body computed at send time so a late cron delivery never claims "In N min" for a started item. */
-export function formatReminderBody(startUtc: Date, now: Date, timeZone: string): string {
+/** Timed wording uses send time; all-day wording uses the intended occurrence and reminder dates. */
+export function formatReminderBody(startUtc: Date, now: Date, timeZone: string, isAllDay = false, allDayDates?: DuePlannerReminder['allDayDates']): string {
+  if (isAllDay) {
+    const startDay = allDayDates?.dateKey ?? dateKeyFromTimestamp(startUtc.toISOString(), timeZone);
+    const today = allDayDates?.fireDateKey ?? dateKeyFromTimestamp(now.toISOString(), timeZone);
+    const days = Math.round((Date.parse(`${startDay}T00:00Z`) - Date.parse(`${today}T00:00Z`)) / DAY_MS);
+    if (days === 0) return 'Today';
+    if (days === 1) return 'Tomorrow';
+    if (days > 1) return `In ${days} days`;
+    return formatLateBody(-days);
+  }
   const delta = startUtc.getTime() - now.getTime();
   if (Math.abs(delta) < MINUTE_MS) return 'Starting now';
   if (delta > 0) return `In ${Math.ceil(delta / MINUTE_MS)} min`;
@@ -358,6 +400,7 @@ interface EdgeEventException {
 }
 export interface EdgeBlock {
   id: string; source_type: 'task' | 'habit'; task_id: string | null; habit_id: string | null;
+  is_all_day?: boolean; is_one_off?: boolean;
   start_date: string; start_time: string; reminder_offsets: number[]; quota_weekdays: number[];
 }
 export interface EdgeBlockException {
@@ -422,7 +465,7 @@ export function expandEventOccurrences(
 
 export function expandBlockOccurrences(
   blocks: EdgeBlock[], habits: Map<string, EdgeHabit>, taskNames: Map<string, string>,
-  exceptions: EdgeBlockException[], rangeStart: string, rangeEnd: string, timeZone: string,
+  exceptions: EdgeBlockException[], rangeStart: string, rangeEnd: string, timeZone: string, breakDays?: ReadonlySet<string>,
 ): ReminderOccurrence[] {
   return blocks.flatMap((block) => {
     if (!block.reminder_offsets?.length) return [];
@@ -432,11 +475,12 @@ export function expandBlockOccurrences(
     const itemKey = block.source_type === 'task' ? (block.task_id ? `task:${block.task_id}` : null) : (block.habit_id ? `habit:${block.habit_id}` : null);
     const occurs = (dateKey: string) => {
       if (block.source_type === 'task') return dateKey === block.start_date;
-      if (!habit || dateKey < block.start_date) return false;
+      if (!habit || dateKey < block.start_date || dateKey < dateKeyFromTimestamp(habit.created_at, timeZone)) return false;
+      if (block.is_one_off) return dateKey === block.start_date;
       if (habit.schedule_type === 'times_per_week') return block.quota_weekdays.includes(new Date(`${dateKey}T00:00:00.000Z`).getUTCDay());
       return isHabitDueOnDate(habit, dateKey, timeZone);
     };
-    const own = exceptions.filter((item) => item.block_id === block.id);
+    const own = block.is_one_off ? [] : exceptions.filter((item) => item.block_id === block.id);
     const byDate = new Map(own.map((item) => [item.original_date, item]));
     const dates: string[] = [];
     for (let dateKey = rangeStart; dateKey <= rangeEnd; dateKey = addCalendarDays(dateKey, 1)) if (occurs(dateKey)) dates.push(dateKey);
@@ -444,13 +488,17 @@ export function expandBlockOccurrences(
     return [...dates.map((dateKey) => ({ dateKey, exception: byDate.get(dateKey) })), ...movedIn.map((exception) => ({ dateKey: exception.original_date, exception }))]
       .flatMap(({ dateKey, exception }): ReminderOccurrence[] => {
         if (exception?.is_skipped) return [];
+        const effectiveDate = exception?.moved_date ?? dateKey;
+        if (habit && effectiveDate < dateKeyFromTimestamp(habit.created_at, timeZone)) return [];
         return [{
           occurrenceKey: `${block.source_type}:${block.id}:${dateKey}`,
           title: block.source_type === 'task' ? (block.task_id && taskNames.get(block.task_id)) || 'Task session' : habit?.name ?? 'Habit',
           kind: block.source_type,
-          dateKey: exception?.moved_date ?? dateKey,
-          isAllDay: false,
-          startTime: exception?.start_time ?? block.start_time,
+          dateKey: effectiveDate,
+          isAllDay: block.is_all_day ?? false,
+          ...(block.is_one_off ? { isOneOff: true } : {}),
+          ...(block.source_type === 'habit' && breakDays?.has(effectiveDate) ? { isBreakDay: true } : {}),
+          startTime: block.is_all_day ? null : (exception?.start_time ?? block.start_time),
           reminderOffsets: block.reminder_offsets,
           ...(itemKey ? { itemKey } : {}),
         }];

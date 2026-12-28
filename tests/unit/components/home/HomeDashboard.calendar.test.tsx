@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HomeDashboard } from '@/components/home/HomeDashboard';
 import { ToastProvider } from '@/components/ui/Toast';
-import { loadCalendarRange } from '@/actions/calendar';
+import { loadCalendarRange } from '@/lib/calendar-client';
 import { recordCompletion } from '@/lib/habits/completions';
 import type { CalendarRangeData } from '@/lib/calendar-range';
 import type { DayTask, Habit, Note } from '@/types/database';
@@ -11,7 +11,7 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/',
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
-vi.mock('@/actions/calendar', () => ({ loadCalendarRange: vi.fn() }));
+vi.mock('@/lib/calendar-client', () => ({ loadCalendarRange: vi.fn() }));
 vi.mock('@/actions/breaks', () => ({ endBreakToday: vi.fn() }));
 vi.mock('@/lib/habits/completions', () => ({ recordCompletion: vi.fn(), updateHabitCompletionNote: vi.fn() }));
 vi.mock('@/components/home/HomeTasksCard', () => ({ HomeTasksCard: () => <div /> }));

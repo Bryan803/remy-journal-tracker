@@ -51,6 +51,32 @@ const data: PlannerWeekData = {
 };
 
 describe('PlannerWorkspace rail', () => {
+  it('replaces a block editor when an event is opened', async () => {
+    render(<PlannerWorkspace initialData={data} reminderCues={[]} todayKey="2026-08-24" initialOrientation="vertical" initialView="week" />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Schedule' })[0]);
+    expect(await screen.findByRole('dialog', { name: 'Schedule work session' })).toBeInTheDocument();
+    fireEvent.click(screen.getAllByText('Add event')[0].closest('button')!);
+    expect(screen.getAllByRole('dialog', { hidden: true })).toHaveLength(1);
+    expect(screen.queryByRole('dialog', { name: 'Schedule work session' })).not.toBeInTheDocument();
+  });
+
+  it.each([false, true])('Undo sends the actual previous one-off placement (pinned %s)', async (pinned) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-24T06:00:00Z'));
+    onTestFinished(() => { vi.useRealTimers(); });
+    const api = await import('@/actions/planner');
+    vi.mocked(api.setPlannerBlockException).mockResolvedValue({ data: null, error: null });
+    vi.mocked(api.restorePlannerBlockException).mockResolvedValue({ data: null, error: null });
+    const occurrence: PlannerOccurrence = { id: 'blk:2026-08-25', occurrenceKey: 'habit:blk:2026-08-25', conflictsWith: ['event:event:2026-08-25'], kind: 'habit', sourceId: 'blk', title: 'Read', dateKey: '2026-08-25', endDateKey: '2026-08-25', isAllDay: false, startTime: '09:00', durationMinutes: 30, colorToken: 'forest', calendarId: null, reminderOffsets: [] };
+    const block = { id: 'blk', user_id: 'user', source_type: 'habit' as const, task_id: null, habit_id: 'h1', start_date: '2026-08-25', start_time: '09:00', duration_minutes: 30, reminder_offsets: [], quota_weekdays: [], is_enabled: true, is_all_day: false, is_one_off: true, created_at: '', updated_at: '' };
+    const pin = { id: 'pin', user_id: 'user', block_id: 'blk', original_date: '2026-08-25', is_skipped: false, moved_date: null, start_time: null, duration_minutes: null, keep_in_place: true, created_at: '', updated_at: '' };
+    render(<PlannerWorkspace initialData={{ ...data, selectedDateKey: '2026-08-25', blocks: [block], blockHabits: [habit('h1')], blockExceptions: pinned ? [pin] : [], occurrences: [occurrence, { ...occurrence, id: 'event', sourceId: 'event', occurrenceKey: 'event:event:2026-08-25', kind: 'event', title: 'Meeting' }] }} reminderCues={[]} todayKey="2026-08-24" initialOrientation="vertical" initialView="day" />);
+    fireEvent.keyDown(screen.getByRole('button', { name: /^Read, 2026-08-25 at/ }), { key: 'Enter' });
+    const dialog = await screen.findByRole('dialog', { name: 'Edit habit block' });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Move to 07:00/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(api.restorePlannerBlockException).toHaveBeenCalledWith('blk', '2026-08-25', expect.objectContaining({ movedDate: '2026-08-25', startTime: '09:00', durationMinutes: 30 }), expect.objectContaining({ expected: expect.objectContaining({ movedDate: '2026-08-25', startTime: '07:00', durationMinutes: 30 }) })));
+  });
   it('renders the task tray and due-habit lists inside scroll containers', () => {
     render(<PlannerWorkspace initialData={data} reminderCues={[]} todayKey="2026-08-24" initialOrientation="vertical" initialView="week" />);
     // The desktop rail schedule buttons come from the task tray; the plan buttons from the habit tray.
@@ -87,7 +113,7 @@ describe('PlannerWorkspace rail', () => {
       dateKey, endDateKey: dateKey, isAllDay: false, startTime: '08:00', durationMinutes: 30, colorToken: 'forest',
       calendarId: null, reminderOffsets: [],
     });
-    const block = { id: 'blk', user_id: 'user', source_type: 'habit' as const, task_id: null, habit_id: 'h1', start_date: '2026-08-24', start_time: '08:00', duration_minutes: 30, reminder_offsets: [], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' };
+    const block = { id: 'blk', user_id: 'user', source_type: 'habit' as const, task_id: null, habit_id: 'h1', start_date: '2026-08-24', start_time: '08:00', duration_minutes: 30, reminder_offsets: [], quota_weekdays: [], is_enabled: true, is_all_day: false, is_one_off: false, created_at: '', updated_at: '' };
     const withBlock = { ...data, blocks: [block], blockHabits: [yesNoHabit], occurrences: [blockOccurrence('2026-08-24')] };
     completions.recordCompletion.mockClear();
     navigation.refresh.mockClear();
@@ -112,7 +138,7 @@ describe('PlannerWorkspace rail', () => {
       dateKey: '2026-08-30', endDateKey: '2026-08-30', isAllDay: false, startTime: '08:00', durationMinutes: 30, colorToken: 'forest',
       calendarId: null, reminderOffsets: [],
     };
-    const block = { id: 'blk', user_id: 'user', source_type: 'habit' as const, task_id: null, habit_id: 'h1', start_date: '2026-08-30', start_time: '08:00', duration_minutes: 30, reminder_offsets: [], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' };
+    const block = { id: 'blk', user_id: 'user', source_type: 'habit' as const, task_id: null, habit_id: 'h1', start_date: '2026-08-30', start_time: '08:00', duration_minutes: 30, reminder_offsets: [], quota_weekdays: [], is_enabled: true, is_all_day: false, is_one_off: false, created_at: '', updated_at: '' };
     const future = { ...data, selectedDateKey: '2026-08-30', blocks: [block], blockHabits: [yesNoHabit], occurrences: [blockOccurrence] };
     render(<PlannerWorkspace initialData={future} reminderCues={[]} todayKey="2026-08-24" initialOrientation="vertical" initialView="day" />);
     fireEvent.keyDown(screen.getByRole('button', { name: /^Clock-In Kerja, 2026-08-30 at/ }), { key: 'Enter' });
@@ -127,7 +153,7 @@ describe('PlannerWorkspace rail', () => {
       dateKey: '2026-08-24', endDateKey: '2026-08-24', isAllDay: false, startTime: '21:00', durationMinutes: 20, colorToken: 'blue',
       calendarId: null, reminderOffsets: [10],
     };
-    const block = { id: 'blk', user_id: 'user', source_type: 'habit' as const, task_id: null, habit_id: 'h1', start_date: '2026-08-01', start_time: '21:00', duration_minutes: 20, reminder_offsets: [10], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' };
+    const block = { id: 'blk', user_id: 'user', source_type: 'habit' as const, task_id: null, habit_id: 'h1', start_date: '2026-08-01', start_time: '21:00', duration_minutes: 20, reminder_offsets: [10], quota_weekdays: [], is_enabled: true, is_all_day: false, is_one_off: false, created_at: '', updated_at: '' };
     const withBlock = { ...data, blocks: [block], blockHabits: [habit('h1')], occurrences: [occurrence] };
     render(<PlannerWorkspace initialData={withBlock} reminderCues={[]} todayKey="2026-08-24" initialOrientation="vertical" initialView="day" />);
     fireEvent.keyDown(screen.getByRole('button', { name: /^Read, 2026-08-24 at 21:00/ }), { key: 'Enter' });
@@ -152,7 +178,7 @@ describe('PlannerWorkspace rail', () => {
       dateKey: '2026-08-24', endDateKey: '2026-08-24', isAllDay: false, startTime: '21:00', durationMinutes: 20, colorToken: 'blue',
       calendarId: null, reminderOffsets: offsets,
     };
-    const block = { id: 'blk', user_id: 'user', source_type: 'habit' as const, task_id: null, habit_id: 'h1', start_date: '2026-08-01', start_time: '21:00', duration_minutes: 20, reminder_offsets: offsets, quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' };
+    const block = { id: 'blk', user_id: 'user', source_type: 'habit' as const, task_id: null, habit_id: 'h1', start_date: '2026-08-01', start_time: '21:00', duration_minutes: 20, reminder_offsets: offsets, quota_weekdays: [], is_enabled: true, is_all_day: false, is_one_off: false, created_at: '', updated_at: '' };
     render(<PlannerWorkspace initialData={{ ...data, blocks: [block], blockHabits: [habit('h1')], occurrences: [occurrence] }} reminderCues={[]} todayKey="2026-08-24" initialOrientation="vertical" initialView="day" />);
     fireEvent.keyDown(screen.getByRole('button', { name: /^Read, 2026-08-24 at 21:00/ }), { key: 'Enter' });
     await screen.findByRole('dialog', { name: 'Edit habit block' });
@@ -209,11 +235,11 @@ describe('PlannerWorkspace rail', () => {
   it('shows a legacy 45 offset as a removable chip', async () => {
     actions.updatePlannerBlock.mockClear();
     await editHabitBlock([45, 120, -90]);
-    expect(screen.getByRole('checkbox', { name: '45 min' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: '2 h' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: '90 min after' })).toBeChecked();
-    fireEvent.click(screen.getByRole('checkbox', { name: '45 min' }));
-    expect(screen.queryByRole('checkbox', { name: '45 min' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove 45 min before' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove 2 h before' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove 90 min after' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove 45 min before' }));
+    expect(screen.queryByRole('button', { name: 'Remove 45 min before' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await vi.waitFor(() => expect(actions.updatePlannerBlock).toHaveBeenCalledWith('blk', expect.objectContaining({ reminderOffsets: [120, -90] })));
   });
@@ -249,7 +275,7 @@ describe('PlannerWorkspace late block badges', () => {
     dateKey, endDateKey: dateKey, isAllDay: false, startTime: '09:00', durationMinutes: 60, colorToken: 'blue',
     calendarId: null, reminderOffsets: [],
   });
-  const taskBlock = { id: 'tb', user_id: 'user', source_type: 'task' as const, task_id: 'a', habit_id: null, start_date: '2026-08-24', start_time: '09:00', duration_minutes: 60, reminder_offsets: [], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' };
+  const taskBlock = { id: 'tb', user_id: 'user', source_type: 'task' as const, task_id: 'a', habit_id: null, start_date: '2026-08-24', start_time: '09:00', duration_minutes: 60, reminder_offsets: [], quota_weekdays: [], is_enabled: true, is_all_day: false, is_one_off: false, created_at: '', updated_at: '' };
   const habitBlock = { ...taskBlock, id: 'hb', source_type: 'habit' as const, task_id: null, habit_id: 'h1', start_date: '2026-08-01' };
   const card = (title: string, dateKey: string) => screen.getByRole('button', { name: new RegExp(`^${title}, ${dateKey} at`) });
   const renderWeek = (overrides: Partial<PlannerWeekData>) =>
@@ -296,6 +322,22 @@ describe('PlannerWorkspace late block badges', () => {
     expect(card('Write report', '2026-08-24')).not.toHaveTextContent(/Late \d+d/);
   });
 
+  it('hides badges on break-day and one-off occurrences, retaining the repeating block badge on other dates', () => {
+    const once = { ...habitBlock, id: 'once', is_one_off: true };
+    renderWeek({
+      blocks: [habitBlock, once], blockHabits: [habit('h1')],
+      habitBlockLateness: { hb: { runStart: '2026-08-23', lateSince: '2026-08-23' }, once: { runStart: '2026-08-23', lateSince: '2026-08-23' } },
+      occurrences: [
+        { ...occurrenceOf('habit', 'hb', '2026-08-24', 'Break occurrence'), isBreakDay: true },
+        occurrenceOf('habit', 'hb', '2026-08-25', 'Regular occurrence'),
+        { ...occurrenceOf('habit', 'once', '2026-08-24', 'One-off occurrence'), isOneOff: true },
+      ],
+    });
+    expect(card('Break occurrence', '2026-08-24')).not.toHaveTextContent(/Late \d+d/);
+    expect(card('One-off occurrence', '2026-08-24')).not.toHaveTextContent(/Late \d+d/);
+    expect(card('Regular occurrence', '2026-08-25')).toHaveTextContent('Late 3d');
+  });
+
   it('habit block that is not late shows none', () => {
     renderWeek({ blocks: [habitBlock], blockHabits: [habit('h1')], completedBlockTaskIds: [], habitBlockLateness: {}, occurrences: [occurrenceOf('habit', 'hb', '2026-08-24', 'Habit h1'), occurrenceOf('habit', 'hb', '2026-08-25', 'Habit h1')] });
     expect(screen.queryByText(/Late \d+d/)).toBeNull();
@@ -325,7 +367,7 @@ describe('PlannerWorkspace block completion', () => {
     dateKey, endDateKey: dateKey, isAllDay: false, startTime: '09:00', durationMinutes: 60, colorToken: 'blue',
     calendarId: null, reminderOffsets: [],
   });
-  const taskBlock = (dateKey: string) => ({ id: 'tb', user_id: 'user', source_type: 'task' as const, task_id: 'a', habit_id: null, start_date: dateKey, start_time: '09:00', duration_minutes: 60, reminder_offsets: [], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' });
+  const taskBlock = (dateKey: string) => ({ id: 'tb', user_id: 'user', source_type: 'task' as const, task_id: 'a', habit_id: null, start_date: dateKey, start_time: '09:00', duration_minutes: 60, reminder_offsets: [], quota_weekdays: [], is_enabled: true, is_all_day: false, is_one_off: false, created_at: '', updated_at: '' });
   const habitBlock = { ...taskBlock('2026-08-01'), id: 'hb', source_type: 'habit' as const, task_id: null, habit_id: 'h1' };
   const taskStatus = (overrides: Partial<NonNullable<PlannerWeekData['blockTaskStatus']>[string]> = {}) => ({
     a: { id: 'a', name: 'Write report', task_date: '2026-08-24', type: 'yes_no' as const, target_value: null, target_unit: null, current_value: null,
@@ -442,7 +484,7 @@ describe('PlannerWorkspace editor conflicts', () => {
     dateKey: DAY, endDateKey: DAY, isAllDay: false, startTime, durationMinutes, colorToken: 'blue',
     calendarId: null, reminderOffsets: [],
   });
-  const habitBlock = { id: 'hb', user_id: 'user', source_type: 'habit' as const, task_id: null, habit_id: 'h1', start_date: DAY, start_time: '09:00', duration_minutes: 30, reminder_offsets: [], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' };
+  const habitBlock = { id: 'hb', user_id: 'user', source_type: 'habit' as const, task_id: null, habit_id: 'h1', start_date: DAY, start_time: '09:00', duration_minutes: 30, reminder_offsets: [], quota_weekdays: [], is_enabled: true, is_all_day: false, is_one_off: false, created_at: '', updated_at: '' };
   const renderDay = (overrides: Partial<PlannerWeekData>) =>
     render(<PlannerWorkspace initialData={{ ...data, ...overrides }} reminderCues={[]} todayKey={DAY} initialOrientation="vertical" initialView="day" />);
   const openBlock = async (title: string) => {
@@ -685,7 +727,7 @@ describe('PlannerWorkspace event editor', () => {
 
   it('locks all-day, calendar and reminders for one occurrence and puts back what was changed for the series', async () => {
     const { dialog, save } = await openEditor();
-    const allDay = dialog.getByRole('checkbox', { name: 'All-day event' });
+    const allDay = dialog.getByRole('switch', { name: 'All-day event' });
     const calendarField = dialog.getByRole('combobox', { name: /Calendar/ });
     const reminder = dialog.getByRole('checkbox', { name: '10 min' });
     const chooseScope = (name: string) => {
@@ -703,6 +745,24 @@ describe('PlannerWorkspace event editor', () => {
     chooseScope('This occurrence');
     fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(save).toHaveBeenCalledWith('ev', expect.objectContaining({ isAllDay: false, calendarId: 'c1', reminderOffsets: [10] }), 'occurrence', DAY));
+  });
+
+  it('sends each mode its own reminders when an event switches to all-day and back', async () => {
+    const { dialog, save } = await openEditor({ recurrence: null });
+    const allDay = dialog.getByRole('switch', { name: 'All-day event' });
+    fireEvent.click(allDay);
+    fireEvent.click(dialog.getByRole('button', { name: 'Add the day before reminder' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(save.mock.calls[0]?.[1]).toMatchObject({ isAllDay: true, reminderOffsets: [240] }));
+  });
+
+  it('keeps the timed reminders of an event after a round trip through all-day', async () => {
+    const { dialog, save } = await openEditor({ recurrence: null });
+    const allDay = dialog.getByRole('switch', { name: 'All-day event' });
+    fireEvent.click(allDay);
+    fireEvent.click(allDay);
+    fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(save.mock.calls[0]?.[1]).toMatchObject({ isAllDay: false, startTime: '08:00', durationMinutes: 60, reminderOffsets: [10] }));
   });
 
   it('keeps the form open with an error when the request never arrives', async () => {

@@ -30,6 +30,7 @@ export interface NudgeTaskState {
   completed_at: string | null; updated_at: string;
 }
 export interface NudgeHabit extends EdgeHabit {
+  allow_over_target?: boolean;
   type: string; tracker_mode: string | null; target_value: number | null;
   schedule_config: EdgeHabit['schedule_config'] & { times?: number };
 }
@@ -99,7 +100,8 @@ export function isHabitEntryDone(
  * Port of getWeeklyQuotaProgress (src/lib/habits/schedule-rules.ts) without its display cap: doneCount is the number of
  * distinct dates in dateKey's Monday week, on/after the habit's first local day, whose entry is done (break days included).
  * From the habit's first week on, target = min(quota, week days on/after its first day that are not break days);
- * 0 means a full-break week (skipped). Weeks wholly before the first day keep the plain quota.
+ * A full-break week is skipped (target 0) unless its done count reaches the plain quota.
+ * Weeks wholly before the first day keep the plain quota.
  */
 export function weeklyQuotaProgress(
   habit: Pick<NudgeHabit, 'id' | 'type' | 'tracker_mode' | 'target_value' | 'schedule_config' | 'created_at'>,
@@ -116,11 +118,11 @@ export function weeklyQuotaProgress(
   for (let day = weekStart; day <= weekEnd; day = addCalendarDays(day, 1)) {
     if (day >= createdDate && !breakDays?.has(day)) availableDays += 1;
   }
-  const target = weekEnd < createdDate ? quota : Math.min(quota, availableDays);
   const dates = new Set(completions
     .filter((row) => row.habit_id === habit.id && row.completed_date >= weekStart && row.completed_date <= weekEnd && row.completed_date >= createdDate)
     .filter((row) => isHabitEntryDone(habit, row))
     .map((row) => row.completed_date));
+  const target = weekEnd < createdDate || (availableDays === 0 && dates.size >= quota) ? quota : Math.min(quota, availableDays);
   return { weekStart, target, doneCount: dates.size };
 }
 
@@ -157,6 +159,19 @@ function doneResolver(input: NudgeSourceInput) {
   return {
     tasks,
     expand,
+    isReminderDone(block: EdgeBlock, dateKey: string): boolean | undefined {
+      if (!input.historyLoaded) return undefined;
+      if (block.source_type === 'task') {
+        const task = block.task_id ? tasks.get(block.task_id) : undefined;
+        return task ? isTaskStateDone(task, latestTaskState(task.id, input.taskStates, input.todayKey)) : undefined;
+      }
+      const habit = block.habit_id ? input.habits.get(block.habit_id) : undefined;
+      if (!habit) return undefined;
+      if (isHabitEntryDone(habit, completions.get(`${habit.id}:${dateKey}`))) return true;
+      if (habit.schedule_type !== 'times_per_week' || habit.allow_over_target) return false;
+      const progress = weeklyQuotaProgress(habit, input.habitCompletions, dateKey, timeZone, breakDays);
+      return progress.doneCount >= progress.target;
+    },
     /** Habit: done for that occurrence date (weekly credit for quota habits). Task: done as of today. */
     isDone(block: EdgeBlock, dateKey: string): boolean | undefined {
       if (!input.historyLoaded) return undefined;
@@ -174,17 +189,17 @@ function doneResolver(input: NudgeSourceInput) {
   };
 }
 
-/** Reminder occurrences for blocks (same rules as expandBlockOccurrences) with isDone set for the after-start skip. */
+/** Reminder occurrences with date-specific done state and met-week suppression. */
 export function expandBlockOccurrencesWithDone(input: NudgeSourceInput, rangeStart: string, rangeEnd: string): ReminderOccurrence[] {
-  const { tasks, isDone } = doneResolver(input);
+  const { tasks, isReminderDone } = doneResolver(input);
   const taskNames = new Map([...tasks.values()].map((task) => [task.id, task.name]));
   return input.blocks.flatMap((block) =>
-    expandBlockOccurrences([block], input.habits, taskNames, input.blockExceptions, rangeStart, rangeEnd, input.timeZone)
+    expandBlockOccurrences([block], input.habits, taskNames, input.blockExceptions, rangeStart, rangeEnd, input.timeZone, input.breakDays)
       .map((occurrence): ReminderOccurrence => {
-        const done = isDone(block, occurrence.dateKey);
-        // Unknown done state is never guessed: drop only the after-start offsets (they exist to chase undone items).
+        const done = isReminderDone(block, occurrence.dateKey);
+        // Unknown done state drops timed after-start offsets; all-day offsets describe clock times.
         return done === undefined
-          ? { ...occurrence, reminderOffsets: occurrence.reminderOffsets.filter((offset) => offset >= 0) }
+          ? { ...occurrence, reminderOffsets: occurrence.reminderOffsets.filter((offset) => occurrence.isAllDay || offset >= 0) }
           : { ...occurrence, isDone: done };
       }));
 }
@@ -204,6 +219,7 @@ export function buildNudgeCandidates(input: NudgeSourceInput): NudgeCandidate[] 
   const items = new Map<string, NudgeCandidate>();
 
   for (const block of input.blocks) {
+    if (block.source_type === 'habit' && block.is_one_off) continue;
     let itemKey: string;
     let title: string;
     let scheduled: string[];
@@ -229,10 +245,10 @@ export function buildNudgeCandidates(input: NudgeSourceInput): NudgeCandidate[] 
       scheduled = expand(block, windowStart, todayKey).map((occurrence) => occurrence.dateKey)
         .filter((dateKey) => inWindow(dateKey) && !breakDays?.has(dateKey));
       done = new Set(scheduled.filter((dateKey) => isDone(block, dateKey)));
-      // An entry done on a break day is done work: it counts as a scheduled, done date and ends an earlier miss run.
+      // Done work on any date ends an earlier miss run, even off schedule or on a break.
       for (const row of input.habitCompletions) {
         const dateKey = row.completed_date;
-        if (row.habit_id !== habit.id || !breakDays?.has(dateKey) || !inWindow(dateKey) || dateKey > todayKey || done.has(dateKey) || !isHabitEntryDone(habit, row)) continue;
+        if (row.habit_id !== habit.id || !inWindow(dateKey) || dateKey > todayKey || done.has(dateKey) || !isHabitEntryDone(habit, row)) continue;
         scheduled.push(dateKey);
         done.add(dateKey);
       }
@@ -249,7 +265,10 @@ export function buildNudgeCandidates(input: NudgeSourceInput): NudgeCandidate[] 
     const startTime = expand(block, todayKey, todayKey)
       .filter((occurrence) => occurrence.dateKey === todayKey)
       .reduce((earliest, occurrence) => earlierTime(earliest, occurrence.startTime ?? earliest), '99:99');
-    const blockTime = startTime === '99:99' ? block.start_time : startTime;
+    const onDayOffsets = block.reminder_offsets.filter((offset) => offset <= 0 && offset > -1440);
+    const minutes = onDayOffsets.length ? -Math.max(...onDayOffsets) : 540;
+    const allDayTime = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+    const blockTime = block.is_all_day ? allDayTime : startTime === '99:99' ? block.start_time : startTime;
 
     const existing = items.get(itemKey);
     items.set(itemKey, {

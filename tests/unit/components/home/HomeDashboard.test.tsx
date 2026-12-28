@@ -4,6 +4,7 @@ import { HomeDashboard } from '@/components/home/HomeDashboard';
 import type { CalendarRangeData } from '@/lib/calendar-range';
 import { ToastProvider } from '@/components/ui/Toast';
 import { endBreakToday } from '@/actions/breaks';
+import type { Habit, HabitCompletion } from '@/types/database';
 
 vi.mock('@/components/calendar', () => ({ HabitCalendar: ({ todayKey }: { todayKey: string }) => <div data-testid="calendar-today">{todayKey}</div> }));
 vi.mock('@/components/habits', () => ({ TodayHabitList: ({ dateKey, breakDays }: { dateKey: string; breakDays?: readonly string[] }) => <div data-testid="habit-date" data-break-days={(breakDays ?? []).join(',')}>{dateKey}</div> }));
@@ -14,6 +15,14 @@ vi.mock('@/components/home/HomeTasksCard', () => ({ HomeTasksCard: ({ tasks, day
 const range: CalendarRangeData = { startDateKey: '2026-08-01', endDateKey: '2026-08-31', timeZone: 'Asia/Jakarta', failureThreshold: 65, habits: [], completions: [], signalsByDate: {} };
 
 describe('HomeDashboard', () => {
+  it.each([true, false])('counts done off-day work in both sides of its total: done=%s', (completed) => {
+    const item: Habit = { id: 'h', user_id: 'user', category_id: null, name: 'Monday habit', description: null, type: 'yes_no', target_value: null, target_unit: null, schedule_type: 'specific_days', schedule_config: { days: [1] }, is_active: true, carry_over: false, created_at: '2026-08-01T00:00:00Z', updated_at: '' };
+    const entry: HabitCompletion = { id: 'c', habit_id: 'h', completed_date: '2026-08-18', completed, value: null, input_text: null, input_image_url: null, completed_late: false, created_at: '' };
+    render(<HomeDashboard userId="user" habits={[item]} initialCompletions={[entry]} initialCalendarRange={{ ...range, habits: [item], completions: [entry] }} hasJournalEntry={false} reminders={[]} dayTasks={[]} dateKey="2026-08-18" todayKey="2026-08-18" timeZone="Asia/Jakarta" />);
+    expect(screen.getByText(completed ? '1 of 1 habits complete' : 'A slow day, by design')).toBeInTheDocument();
+    expect(screen.getAllByText(completed ? '1/1' : 'Open day')).toHaveLength(2);
+  });
+
   it('uses the selected date for editable content while retaining the real today marker', () => {
     render(<HomeDashboard userId="user" habits={[]} initialCompletions={[]} initialCalendarRange={range} hasJournalEntry={false} reminders={[]} dayTasks={[]} dateKey="2026-08-12" todayKey="2026-08-18" timeZone="Asia/Jakarta" />);
     // The mobile and xl layouts both render in jsdom (media queries do not apply), so content appears twice.

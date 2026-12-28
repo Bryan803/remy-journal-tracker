@@ -39,7 +39,7 @@ const columns: Record<string, string> = {
   planner_calendars: `${common} name color_token position is_default is_visible is_private`,
   planner_events: `${common} calendar_id title is_all_day start_date start_time duration_minutes all_day_duration_days location notes recurrence recurrence_until reminder_offsets`,
   planner_event_exceptions: `${common} event_id original_date is_cancelled override_data moved_date`,
-  planner_blocks: `${common} source_type task_id habit_id start_date start_time duration_minutes reminder_offsets quota_weekdays is_enabled`,
+  planner_blocks: `${common} source_type task_id habit_id start_date start_time duration_minutes reminder_offsets quota_weekdays is_enabled is_all_day is_one_off`,
   planner_block_exceptions: `${common} block_id original_date is_skipped moved_date start_time duration_minutes keep_in_place`,
   planner_log_templates: `${common} name fields`,
   planner_log_weekday_defaults: `${common} weekday template_id`,
@@ -65,6 +65,7 @@ export const references: Record<string, Record<string, string>> = {
 const importDefaults: Record<string, Record<string, unknown>> = {
   habits: { carry_over: false },
   habit_completions: { completed_late: false },
+  planner_blocks: { is_all_day: false, is_one_off: false },
   planner_block_exceptions: { keep_in_place: false },
 };
 /** Optional columns old exports never had: dropped when absent or null, so a Replace keeps the live value. */

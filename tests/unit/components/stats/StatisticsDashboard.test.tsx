@@ -119,3 +119,19 @@ describe('StatisticsDashboard list tasks', () => {
     expect(screen.queryByText(/from the prior period/)).toBeNull();
   });
 });
+
+
+it.each([0, 2])('shows %i done on break heatmap and trend', (done) => {
+  const result = buildStatisticsAnalyticsModel({
+    habits: [habit, { ...habit, id: 'habit-2' }], dayTasks: [],
+    completions: done ? [entry, { ...entry, id: 'entry-2', habit_id: 'habit-2' }] : [],
+    range: { preset: '7', startDateKey: '2026-09-23', endDateKey: '2026-09-24' },
+    scope: { kind: 'all' }, timeZone: 'UTC', breakDays: new Set(['2026-09-24']),
+  });
+  render(<StatisticsDashboard model={result} habits={[habit]} categories={[]} privacyLocked={false} habitEntryLog={null} todayDateKey="2026-09-24" failureThreshold={65} />);
+  const cell = screen.getByRole('listitem', { name: `Sep 24: On break${done ? ', 2 done' : ''}` });
+  expect(cell).toHaveClass('calendar-tone--break');
+  expect(cell).toHaveTextContent(done ? '2' : '—');
+  expect(screen.getAllByTitle(`Sep 24: On break${done ? ', 2 done' : ''}`)).toHaveLength(2);
+  expect(screen.getAllByTitle(`Sep 24: On break${done ? ', 2 done' : ''}`)[0].querySelector('.calendar-tone--break')).toBeEmptyDOMElement();
+});

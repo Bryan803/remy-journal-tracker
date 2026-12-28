@@ -51,6 +51,7 @@ export function originalDateOf(occurrence: PlannerOccurrence) {
 
 /** "09:00–10:30" for a timed occurrence. */
 export function plannerTimeRange(item: PlannerOccurrence) {
+  if (item.isAllDay) return 'All day';
   const start = minutesFromTime(item.startTime ?? '00:00');
   return `${timeFromMinutes(start)}–${timeFromMinutes(start + (item.durationMinutes ?? 0))}`;
 }
@@ -217,8 +218,8 @@ export function BlockConflictPanel({ occurrence, search, onAction }: { occurrenc
       <ActionButton label="Back to tray" detail="Unscheduled, nothing is lost" busy={busy === 'tray'} busyText="Returning to the tray…" locked={locked} onClick={() => run('tray', { type: 'tray', occurrence })} />
     </> : <>
       {sameDayButton}
-      <ActionButton label={`Skip ${occurrence.dateKey === search.todayKey ? 'today' : shortDate(occurrence.dateKey)} on Planner`} detail="Hides this day’s block. The habit is unchanged." busy={busy === 'skip'} busyText="Skipping…" locked={locked} onClick={() => run('skip', { type: 'skip', occurrence })} />
-      <p className="mt-2 flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]"><RepeatIcon /> <span><strong className="font-semibold text-[var(--foreground)]">Only this day is moved.</strong> Other days stay put.</span></p>
+      {occurrence.isOneOff ? <ActionButton label="Back to tray" detail="Unscheduled, nothing is lost" busy={busy === 'tray'} busyText="Returning to the tray…" locked={locked} onClick={() => run('tray', { type: 'tray', occurrence })} /> : <ActionButton label={`Skip ${occurrence.dateKey === search.todayKey ? 'today' : shortDate(occurrence.dateKey)} on Planner`} detail="Hides this day’s block. The habit is unchanged." busy={busy === 'skip'} busyText="Skipping…" locked={locked} onClick={() => run('skip', { type: 'skip', occurrence })} />}
+      {!occurrence.isOneOff && (<p className="mt-2 flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]"><RepeatIcon /> <span><strong className="font-semibold text-[var(--foreground)]">Only this day is moved.</strong> Other days stay put.</span></p>)}
     </>}
     <FailureNote failed={failed} locked={locked} onRetry={() => failed && run(failed.id, failed.request)} />
     <p className="mt-2 text-xs text-[var(--muted-foreground)]">Still safe to save without moving.</p>

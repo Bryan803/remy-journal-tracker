@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { collectDueNudges as appNudges, collectDuePlannerReminders as appCollect, formatReminderBody as appBody, formatStartingLateBody as appStartingLate, mergeAtStartNudges as appMerge, reminderTtlSeconds as appTtl, type NudgeCandidate } from '@/lib/planner/reminders';
 import { buildPlannerOccurrences } from '@/lib/planner/occurrences';
+import { localDateTimeUtc } from '@/lib/planner/time';
+import { buildPlannerReminderCuesFromWeek } from '@/lib/planner/reminders';
+import { buildPlannerBlockTaskStatus, buildPlannerHabitCompletions } from '@/lib/planner/block-status';
 import {
   collectDueNudges as edgeNudges,
   collectDuePlannerReminders as edgeCollect,
@@ -28,6 +31,9 @@ import {
   isTaskStateDone,
   latestTaskState,
   weeklyQuotaProgress,
+  buildNudgeCandidates,
+  expandBlockOccurrencesWithDone,
+  type NudgeSourceInput,
   type NudgeHabit,
   type NudgeHabitCompletion,
   type NudgeTask,
@@ -174,8 +180,8 @@ describe('edge occurrence expansion matches buildPlannerOccurrences', () => {
   } as unknown as Habit;
   const task = { id: 't1', name: 'Write report' } as DayTask;
   const blocks: PlannerBlock[] = [
-    { id: 'b1', user_id: 'u', source_type: 'habit', task_id: null, habit_id: 'h1', start_date: '2026-09-28', start_time: '08:00:00', duration_minutes: 30, reminder_offsets: [10], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' },
-    { id: 'b2', user_id: 'u', source_type: 'task', task_id: 't1', habit_id: null, start_date: '2026-10-28', start_time: '14:00:00', duration_minutes: 60, reminder_offsets: [0, 15], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '' },
+    { id: 'b1', user_id: 'u', source_type: 'habit', task_id: null, habit_id: 'h1', start_date: '2026-09-28', start_time: '08:00:00', duration_minutes: 30, reminder_offsets: [10], quota_weekdays: [], is_enabled: true, is_all_day: false, is_one_off: false, created_at: '', updated_at: '' },
+    { id: 'b2', user_id: 'u', source_type: 'task', task_id: 't1', habit_id: null, start_date: '2026-10-28', start_time: '14:00:00', duration_minutes: 60, reminder_offsets: [0, 15], quota_weekdays: [], is_enabled: true, is_all_day: false, is_one_off: false, created_at: '', updated_at: '' },
   ];
   const blockExceptions = [
     { id: 'x1', user_id: 'u', block_id: 'b1', original_date: '2026-10-29', is_skipped: true, moved_date: null, start_time: null, duration_minutes: null, created_at: '', updated_at: '' },
@@ -406,7 +412,7 @@ describe('edge _shared break days match the app', () => {
   const prev = new Date('2026-03-10T07:00:00Z');
   const now = new Date('2026-03-10T08:55:00Z');
 
-  it('event reminders still fire on a break day; task/habit block reminders are suppressed', () => {
+  it('events still remind on a break day; task and habit blocks stay silent', () => {
     const edge = edgeCollect(edgeOccurrences, tz, prev, now, breaks);
     expect(edge).toEqual(appCollect(appOccurrences, tz, prev, now, breaks));
     expect(edge.map((r) => `${r.occurrenceKey}@${r.offsetMinutes}`)).toEqual([
@@ -431,9 +437,229 @@ describe('edge _shared break days match the app', () => {
     expect(edge.map((n) => n.daysLate)).toEqual([4]);
   });
 
+  it('task nudges skip breaks and exclude them from the late count', () => {
+    const candidates = [{ itemKey: 'task:t', title: 'Report', startTime: '09:00', lateSinceDateKey: '2026-03-05' }];
+    const at = new Date('2026-03-10T09:00Z');
+    const edge = edgeNudges(candidates, tz, prev, at, breaks);
+    expect(edge).toEqual(appNudges(candidates, tz, prev, at, breaks));
+    expect(edge).toEqual([]);
+    const nextDay = new Date('2026-03-11T09:00Z');
+    const edgeBack = edgeNudges(candidates, tz, new Date('2026-03-11T08:59Z'), nextDay, breaks);
+    expect(edgeBack).toEqual(appNudges(candidates, tz, new Date('2026-03-11T08:59Z'), nextDay, breaks));
+    expect(edgeBack[0].daysLate).toBe(4);
+  });
+
   it('pages user_breaks in a stable order (start_date, then id) (M4)', () => {
     const source = readFileSync('supabase/functions/send-reminders/index.ts', 'utf8');
     const query = source.slice(source.indexOf("from('user_breaks')"), source.indexOf('.range(from, to)', source.indexOf("from('user_breaks')")));
     expect(query).toContain(".order('start_date').order('id')");
+  });
+});
+
+
+describe('all-day wall-clock reminders match in app and edge', () => {
+  it.each(['2026-03-08', '2026-11-01'])('keeps every supported clock offset on DST day %s', (dateKey) => {
+    const tz = 'America/New_York';
+    for (const offset of [-1439, -1200, -540, -180, 0, 240, 900, 1440]) {
+      const minutes = ((-offset % 1440) + 1440) % 1440;
+      const day = offset > 0 ? new Date(Date.parse(`${dateKey}T00:00Z`) - 86400000).toISOString().slice(0, 10) : dateKey;
+      const time = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+      const now = localDateTimeUtc(day, time, tz);
+      const prev = new Date(now.getTime() - 60000);
+      const occurrence: PlannerOccurrence = { id: 'b', sourceId: 'b', occurrenceKey: `habit:b:${dateKey}`, kind: 'habit', title: 'Read', dateKey, endDateKey: dateKey, isAllDay: true, startTime: null, durationMinutes: null, colorToken: 'sage', calendarId: null, reminderOffsets: [offset] };
+      const edge = edgeCollect([occurrence], tz, prev, now);
+      expect(edge, `${dateKey} ${offset}`).toHaveLength(1);
+      expect(edge).toEqual(appCollect([occurrence], tz, prev, now));
+      expect(edgeCollect([occurrence], tz, now, new Date(now.getTime() + 60000))).toEqual([]);
+    }
+  });
+
+  it.each([30, 0, -15])('done task stays silent at offset %s; unticking enables it', (offset) => {
+    const now = new Date(Date.parse('2026-08-25T09:00Z') - offset * 60000);
+    const prev = new Date(now.getTime() - 60000);
+    const occurrence = { id: 'b', sourceId: 'b', occurrenceKey: 'task:b:2026-08-25', kind: 'task' as const, title: 'Read', dateKey: '2026-08-25', endDateKey: '2026-08-25', isAllDay: false, startTime: '09:00', durationMinutes: 60, colorToken: 'sage' as const, calendarId: null, reminderOffsets: [offset], isDone: true };
+    expect(edgeCollect([occurrence], 'UTC', prev, now)).toEqual([]);
+    expect(appCollect([occurrence], 'UTC', prev, now)).toEqual([]);
+    expect(edgeCollect([{ ...occurrence, isDone: false }], 'UTC', prev, now)).toHaveLength(1);
+  });
+});
+
+
+describe('block reminder rules from loaded state', () => {
+  const dateKey = '2026-03-10';
+  const habit = { id: 'h', name: 'Read', type: 'yes_no', target_value: null, tracker_mode: null, is_active: true, schedule_type: 'specific_days', schedule_config: { days: [1, 3, 5] }, created_at: '2026-01-01T00:00Z' } as unknown as Habit;
+  const block = { id: 'b', source_type: 'habit', habit_id: 'h', task_id: null, start_date: dateKey, start_time: '09:00', duration_minutes: 60, reminder_offsets: [30, 0, -15], quota_weekdays: [1, 2, 3, 4, 5], is_enabled: true, is_one_off: true, is_all_day: false } as PlannerBlock;
+  const row = (day: string) => ({ habit_id: 'h', completed_date: day, completed: true, value: null, completed_time: null, tracker_response: null, input_text: null, input_image_url: null }) as HabitCompletion & NudgeHabitCompletion;
+  const sources = (patch: Partial<NudgeSourceInput> = {}): NudgeSourceInput => ({ blocks: [block], habits: new Map([['h', habit as NudgeHabit]]), blockExceptions: [], tasks: [], taskStates: [], habitCompletions: [], historyLoaded: true, todayKey: dateKey, timeZone: 'UTC', ...patch });
+  const appOccurrences = (input: NudgeSourceInput) => buildPlannerOccurrences({ blocks: input.blocks as PlannerBlock[], habits: [...input.habits.values()] as Habit[], blockExceptions: input.blockExceptions as PlannerBlockException[], calendars: [], events: [], eventExceptions: [], notes: [], tasks: input.tasks as DayTask[], rangeStart: dateKey, rangeEnd: dateKey, timeZone: 'UTC', breakDays: input.breakDays });
+  const cueData = (input: NudgeSourceInput) => ({ blocks: input.blocks as PlannerBlock[], blockHabits: [...input.habits.values()] as Habit[], occurrences: appOccurrences(input), timeZone: 'UTC', breakDays: [...(input.breakDays ?? [])], blockTaskStatus: buildPlannerBlockTaskStatus(input.tasks as DayTask[], input.taskStates as DayTaskState[], dateKey), habitCompletions: input.historyLoaded ? buildPlannerHabitCompletions([...input.habits.values()] as Habit[], input.habitCompletions as HabitCompletion[], '2026-03-09', '2026-03-15') : undefined });
+
+  it('one-off off-day occurrence matches the app and never creates a nudge', () => {
+    const input = sources();
+    const app = appOccurrences(input);
+    const edge = expandBlockOccurrencesWithDone(input, dateKey, '2026-03-17');
+    expect(edge).toHaveLength(1);
+    expect(edge[0]).toMatchObject({ dateKey, isOneOff: true });
+    const prev = new Date('2026-03-10T08:29Z');
+    const now = new Date('2026-03-10T08:30Z');
+    expect(edgeCollect(edge, 'UTC', prev, now).map(r => r.fireAtIso)).toEqual(appCollect(app, 'UTC', prev, now).map(r => r.fireAtIso));
+    expect(buildNudgeCandidates(sources({ todayKey: '2026-03-17' }))).toEqual([]);
+  });
+
+  it.each([false, true])('date done hides push and Home/Planner cues (all-day=%s), unticking restores both', (is_all_day) => {
+    for (const completed of [false, true]) {
+      const input = sources({ blocks: [{ ...block, is_all_day, start_time: is_all_day ? '00:00' : '09:00', reminder_offsets: is_all_day ? [-510] : [30] }], habitCompletions: completed ? [row(dateKey)] : [] });
+      const prev = new Date('2026-03-10T08:29Z');
+      const now = new Date('2026-03-10T08:30Z');
+      expect(edgeCollect(expandBlockOccurrencesWithDone(input, dateKey, dateKey), 'UTC', prev, now)).toHaveLength(completed ? 0 : 1);
+      expect(buildPlannerReminderCuesFromWeek(cueData(input), now)).toHaveLength(completed ? 0 : 1);
+    }
+  });
+
+  it('met weekly quota suppresses every later block unless over-target is enabled', () => {
+    for (const allow_over_target of [false, true]) {
+      const weekly = { ...habit, schedule_type: 'times_per_week' as const, schedule_config: { times: 1 }, allow_over_target };
+      const input = sources({ habits: new Map([['h', weekly as NudgeHabit]]), blocks: [{ ...block, is_one_off: false, start_date: '2026-03-09', reminder_offsets: [30] }], habitCompletions: [row('2026-03-09')] });
+      const prev = new Date('2026-03-10T08:29Z');
+      const now = new Date('2026-03-10T08:30Z');
+      expect(edgeCollect(expandBlockOccurrencesWithDone(input, dateKey, dateKey), 'UTC', prev, now)).toHaveLength(allow_over_target ? 1 : 0);
+      expect(buildPlannerReminderCuesFromWeek(cueData(input), now)).toHaveLength(allow_over_target ? 1 : 0);
+    }
+  });
+
+  it('tasks use state as of today for pushes and both cue loaders, including after unticking', () => {
+    for (const completed_at of ['2026-03-09T08:00Z', null]) {
+      const input = sources({ blocks: [{ ...block, source_type: 'task', habit_id: null, task_id: 't', reminder_offsets: [30] }], tasks: [{ id: 't', name: 'Report', type: 'yes_no', target_value: null }], taskStates: [{ task_id: 't', state_date: '2026-03-09', current_value: null, completed_time: null, completed_at, updated_at: '2026-03-09T08:00Z' }] });
+      const prev = new Date('2026-03-10T08:29Z');
+      const now = new Date('2026-03-10T08:30Z');
+      expect(edgeCollect(expandBlockOccurrencesWithDone(input, dateKey, dateKey), 'UTC', prev, now)).toHaveLength(completed_at ? 0 : 1);
+      expect(buildPlannerReminderCuesFromWeek(cueData(input), now)).toHaveLength(completed_at ? 0 : 1);
+    }
+  });
+
+  it('preserves task cue visibility on breaks while suppressing task pushes', () => {
+    const input = sources({ blocks: [{ ...block, source_type: 'task', habit_id: null, task_id: 't', reminder_offsets: [30] }], tasks: [{ id: 't', name: 'Report', type: 'yes_no', target_value: null }], breakDays: new Set([dateKey]) });
+    const prev = new Date('2026-03-10T08:29Z');
+    const now = new Date('2026-03-10T08:30Z');
+    expect(edgeCollect(expandBlockOccurrencesWithDone(input, dateKey, dateKey), 'UTC', prev, now, input.breakDays)).toEqual([]);
+    expect(appCollect(appOccurrences(input), 'UTC', prev, now, input.breakDays)).toEqual([]);
+    expect(buildPlannerReminderCuesFromWeek(cueData(input), now)).toHaveLength(1);
+  });
+
+  it('unknown history preserves all-day clock reminders and drops timed after-start offsets', () => {
+    const timed = expandBlockOccurrencesWithDone(sources({ historyLoaded: false }), dateKey, dateKey);
+    expect(timed[0].reminderOffsets).toEqual([30, 0]);
+    const input = sources({ historyLoaded: false, blocks: [{ ...block, is_all_day: true, start_time: '00:00', reminder_offsets: [-1439] }] });
+    const allDay = expandBlockOccurrencesWithDone(input, dateKey, dateKey);
+    expect(edgeCollect(allDay, 'UTC', new Date('2026-03-10T23:58Z'), new Date('2026-03-10T23:59Z'))).toHaveLength(1);
+  });
+
+  it('a moved habit is quiet on the landing break date in app and edge', () => {
+    const input = sources({ blocks: [{ ...block, is_one_off: false }], breakDays: new Set([dateKey]), blockExceptions: [{ block_id: 'b', original_date: '2026-03-11', moved_date: dateKey, is_skipped: false, start_time: null }] });
+    const edge = expandBlockOccurrencesWithDone(input, dateKey, dateKey);
+    expect(edge[0]).toMatchObject({ dateKey, isBreakDay: true });
+    const prev = new Date('2026-03-10T08:29Z');
+    const now = new Date('2026-03-10T08:30Z');
+    expect(edgeCollect(edge, 'UTC', prev, now)).toEqual([]);
+    expect(appCollect(appOccurrences(input), 'UTC', prev, now)).toEqual([]);
+    expect(buildPlannerReminderCuesFromWeek(cueData(input), now)).toEqual([]);
+  });
+
+  it.each([{ reminder_offsets: [] }, { reminder_offsets: [240] }, { reminder_offsets: [-1200, -510] }, { reminder_offsets: [0, -510] }])('all-day late nudge uses earliest on-day time or 09:00 ($reminder_offsets)', ({ reminder_offsets }) => {
+    const input = sources({ blocks: [{ ...block, is_one_off: false, is_all_day: true, start_date: '2026-03-01', start_time: '00:00', reminder_offsets }], habits: new Map([['h', { ...habit, schedule_type: 'daily' } as NudgeHabit]]) });
+    const expected = reminder_offsets.includes(0) ? '00:00' : reminder_offsets.includes(-510) ? '08:30' : '09:00';
+    expect(buildNudgeCandidates(input)[0]?.startTime).toBe(expected);
+  });
+
+  it('all-day push bodies agree and describe dates in days', () => {
+    const now = new Date('2026-03-10T09:00Z');
+    for (const [start, body] of [['2026-03-10T00:00Z', 'Today'], ['2026-03-11T00:00Z', 'Tomorrow'], ['2026-03-13T00:00Z', 'In 3 days']]) {
+      expect(edgeBody(new Date(start), now, 'UTC', true)).toBe(body);
+      expect(appBody(new Date(start), now, 'UTC', true)).toBe(body);
+    }
+  });
+});
+
+describe('generated block occurrences agree in app and edge', () => {
+  it('matches dates, times, break and done state for every block mode', () => {
+    const todayKey = '2026-03-10';
+    const day = (offset: number) => new Date(Date.parse(`${todayKey}T00:00Z`) + offset * 86400000).toISOString().slice(0, 10);
+    let state = 7;
+    const int = (min: number, max: number) => { state = (state * 48271) % 2147483647; return min + Math.floor((state / 2147483647) * (max - min + 1)); };
+    const chance = (percent: number) => int(1, 100) <= percent;
+    const weekdays = () => [0, 1, 2, 3, 4, 5, 6].filter(() => chance(50));
+    const seen = new Set<string>();
+
+    for (let run = 0; run < 600; run += 1) {
+      const timeZone = ['UTC', 'Asia/Jakarta', 'America/New_York'][int(0, 2)];
+      const schedule = [
+        { schedule_type: 'daily', schedule_config: {} }, { schedule_type: 'specific_days', schedule_config: { days: weekdays() } },
+        { schedule_type: 'every_x_days', schedule_config: { interval: int(1, 4), start_date: day(int(-20, 2)) } }, { schedule_type: 'times_per_week', schedule_config: { times: int(1, 4) } },
+      ][int(0, 3)];
+      const habit = { id: 'h', name: 'Read', type: 'yes_no', target_value: null, tracker_mode: null, is_active: true, allow_over_target: chance(40), created_at: `${day(int(-30, 1))}T23:30:00Z`, ...schedule } as unknown as Habit;
+      const isAllDay = chance(50);
+      const block = {
+        id: 'b', source_type: 'habit', habit_id: 'h', task_id: null, start_date: day(int(-10, 2)), start_time: isAllDay ? '00:00:00' : '09:00:00', duration_minutes: isAllDay ? 1440 : 30,
+        reminder_offsets: [30, -15], quota_weekdays: weekdays(), is_enabled: true, is_one_off: chance(35), is_all_day: isAllDay,
+      } as PlannerBlock;
+      const blockExceptions = (chance(60) ? [{ id: 'x', block_id: 'b', original_date: day(int(-3, 3)), is_skipped: chance(30), moved_date: chance(60) ? day(int(-2, 3)) : null, start_time: chance(50) ? '11:00:00' : null, duration_minutes: null }] : []) as PlannerBlockException[];
+      const breakDays = new Set([-2, -1, 0, 1, 2].filter(() => chance(25)).map(day));
+      const habitCompletions = Array.from({ length: 12 }, (_, index) => day(-index)).filter(() => chance(30)).map((completed_date) => (
+        { habit_id: 'h', completed_date, completed: chance(85), value: null, completed_time: null, tracker_response: null, input_text: null, input_image_url: null }));
+      const isDone = (dateKey: string) => isHabitCompletionComplete(habit, habitCompletions.find((row) => row.completed_date === dateKey) as HabitCompletion | undefined)
+        || Boolean(!habit.allow_over_target && getWeeklyQuotaProgress(habit, habitCompletions as HabitCompletion[], dateKey, timeZone, breakDays)?.isMet);
+
+      const app = buildPlannerOccurrences({
+        calendars: [], events: [], eventExceptions: [], blocks: [block], blockExceptions, tasks: [], habits: [habit], notes: [], rangeStart: day(-1), rangeEnd: day(2), timeZone, breakDays,
+      }).filter((item) => item.dateKey >= day(-1)).map((item) => [item.occurrenceKey, item.dateKey, item.isAllDay, item.startTime, Boolean(item.isBreakDay), Boolean(item.isOneOff), isDone(item.dateKey)]);
+      const edge = expandBlockOccurrencesWithDone({
+        blocks: [block], blockExceptions, habits: new Map([['h', habit as unknown as NudgeHabit]]), tasks: [], taskStates: [], habitCompletions, historyLoaded: true, todayKey, timeZone, breakDays,
+      }, day(-1), day(2)).filter((item) => item.dateKey >= day(-1) && item.dateKey <= day(2)).map((item) => [item.occurrenceKey, item.dateKey, item.isAllDay, item.startTime, Boolean(item.isBreakDay), Boolean(item.isOneOff), item.isDone]);
+      const byKey = (rows: typeof edge | typeof app) => [...rows].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+      expect(byKey(edge), `case ${run}`).toEqual(byKey(app));
+      for (const [, , allDay, , onBreak, oneOff, done] of edge) seen.add(`${allDay}${onBreak}${oneOff}${done}`);
+    }
+    // Every combination of all-day, break, one-off and done was exercised.
+    expect([...seen].sort()).toHaveLength(16);
+  });
+});
+
+
+describe('all-day push wording and nudge merging', () => {
+  const occurrence = (dateKey: string, offset: number): PlannerOccurrence & { itemKey: string } => ({ id: 'b', sourceId: 'b', occurrenceKey: `habit:b:${dateKey}`, kind: 'habit', title: 'Read', dateKey, endDateKey: dateKey, isAllDay: true, startTime: null, durationMinutes: null, colorToken: 'sage', calendarId: null, reminderOffsets: [offset], itemKey: 'habit:h' });
+
+  it('merges an on-day 09:00 reminder and its nudge, and keeps both dedupe keys', () => {
+    const dateKey = '2026-03-10';
+    const prev = new Date('2026-03-10T08:59Z');
+    const now = new Date('2026-03-10T09:00Z');
+    const candidates = [{ itemKey: 'habit:h', title: 'Read', startTime: '09:00', lateSinceDateKey: '2026-03-09' }];
+    const app = appMerge(appCollect([occurrence(dateKey, -540)], 'UTC', prev, now), appNudges(candidates, 'UTC', prev, now), dateKey, 'UTC');
+    const edge = edgeMerge(edgeCollect([occurrence(dateKey, -540)], 'UTC', prev, now), edgeNudges(candidates, 'UTC', prev, now), dateKey, 'UTC');
+    expect(edge).toEqual(app);
+    expect(edge.reminders).toEqual([]);
+    expect(edge.nudges).toEqual([]);
+    expect(edge.combined).toHaveLength(1);
+    const { reminder, nudge } = edge.combined[0];
+    expect([reminder.occurrenceKey, nudge.occurrenceKey]).toEqual(['habit:b:2026-03-10', 'nudge:habit:h:2026-03-10']);
+    expect(edgeStartingLate(new Date(reminder.startsAtIso), now, 'UTC', nudge.daysLate, true, reminder.allDayDates)).toBe('Today · Late 1 day');
+    expect(appStartingLate(new Date(reminder.startsAtIso), now, 'UTC', nudge.daysLate, true, reminder.allDayDates)).toBe('Today · Late 1 day');
+  });
+
+  it.each([
+    { tz: 'UTC', dateKey: '2026-03-10', offset: -1439, fire: '2026-03-10T23:59Z', send: '2026-03-11T00:01Z', body: 'Today' },
+    { tz: 'Africa/Cairo', dateKey: '2026-04-24', offset: -540, fire: '2026-04-24T06:00Z', send: '2026-04-24T06:01Z', body: 'Today' },
+    { tz: 'Asia/Beirut', dateKey: '2026-03-29', offset: -540, fire: '2026-03-29T06:00Z', send: '2026-03-29T06:01Z', body: 'Today' },
+    { tz: 'Africa/Cairo', dateKey: '2026-04-24', offset: 240, fire: '2026-04-23T18:00Z', send: '2026-04-23T18:01Z', body: 'Tomorrow' },
+    { tz: 'UTC', dateKey: '2026-03-13', offset: 4320, fire: '2026-03-10T00:00Z', send: '2026-03-10T00:01Z', body: 'In 3 days' },
+  ])('uses intended calendar dates ($tz, $dateKey, $offset)', ({ tz, dateKey, offset, fire, send, body }) => {
+    const at = new Date(fire);
+    const prev = new Date(at.getTime() - 60000);
+    const now = new Date(send);
+    const app = appCollect([occurrence(dateKey, offset)], tz, prev, now);
+    const edge = edgeCollect([occurrence(dateKey, offset)], tz, prev, now);
+    expect(edge).toEqual(app);
+    expect(edge).toHaveLength(1);
+    expect(edgeBody(new Date(edge[0].startsAtIso), now, tz, true, edge[0].allDayDates)).toBe(body);
+    expect(appBody(new Date(app[0].startsAtIso), now, tz, true, app[0].allDayDates)).toBe(body);
   });
 });

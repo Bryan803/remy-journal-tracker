@@ -71,6 +71,53 @@ const titles = () => send.mock.calls.map((call) => JSON.parse(call[1]).title);
 const pushError = (statusCode?: number) => Object.assign(new Error('push failed'), { statusCode });
 
 describe('send-reminders delivery', () => {
+  it('combines an all-day on-day reminder with its late nudge and claims both once', async () => {
+    use({
+      habits: [{ id: 'h1', user_id: 'u1', name: 'Read', type: 'yes_no', tracker_mode: null, target_value: null, schedule_type: 'daily', schedule_config: {}, created_at: '2026-12-01T00:00Z', is_active: true, is_private: false }],
+      planner_blocks: [taskBlock({ source_type: 'habit', task_id: null, habit_id: 'h1', start_date: '2026-12-01', start_time: '00:00', is_all_day: true, reminder_offsets: [-540] })],
+      habit_completions: [{ habit_id: 'h1', completed_date: '2026-12-23', completed: true }],
+    });
+    await tick();
+    await tick('2026-12-25T09:01Z');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(send.mock.calls[0][1]).body).toBe('Today · Late 1 day');
+    expect(client.tables.reminder_deliveries.map(row => row.occurrence_key).sort()).toEqual(['habit:b1:2026-12-25', 'nudge:habit:h1:2026-12-25']);
+  });
+
+  it('keeps Today for a 23:59 all-day reminder delivered after midnight', async () => {
+    use({ planner_events: [event({ is_all_day: true, start_time: null, reminder_offsets: [-1439] })] });
+    await tick('2026-12-26T00:01Z');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(send.mock.calls[0][1]).body).toBe('Today · 2026-12-25 · All day');
+  });
+
+  it.each(['2026-03-08', '2026-11-01'])('scans and dedupes all-day clock reminders across DST on %s', async (dateKey) => {
+    for (const offset of [-1439, -540, 0, 240, 1440]) {
+      const block = taskBlock({ is_all_day: true, start_date: dateKey, start_time: '00:00', reminder_offsets: [offset] });
+      use({
+        profiles: [{ id: 'u1', timezone: 'America/New_York' }],
+        planner_blocks: [block],
+        day_tasks: [{ id: 't1', user_id: 'u1', name: 'Report', type: 'yes_no', target_value: null }],
+      });
+      send.mockClear();
+      const fireAt = reminders.reminderFireTime(dateKey, null, true, offset, 'America/New_York');
+      await tick(fireAt.toISOString());
+      await tick(new Date(fireAt.getTime() + 60000).toISOString());
+      expect(send, `${dateKey} ${offset}`).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(send.mock.calls[0][1]).body).toContain(offset > 0 ? 'Tomorrow' : 'Today');
+    }
+  });
+
+  it.each([30, 0, -15])('task completed on an earlier date suppresses offset %s', async (offset) => {
+    use({
+      planner_blocks: [taskBlock({ reminder_offsets: [offset] })],
+      day_tasks: [{ id: 't1', user_id: 'u1', name: 'Report', type: 'yes_no', target_value: null }],
+      day_task_states: [{ task_id: 't1', user_id: 'u1', state_date: '2026-12-24', completed_at: '2026-12-24T09:00Z', updated_at: '2026-12-24T09:00Z' }],
+    });
+    await tick(new Date(Date.parse('2026-12-25T09:00Z') - offset * 60000).toISOString());
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('retries on the next tick when nothing was delivered because of a temporary error', async () => {
     use({ planner_events: [event()] });
     send.mockRejectedValueOnce(pushError(503));

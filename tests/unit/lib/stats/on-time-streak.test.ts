@@ -127,3 +127,18 @@ describe('currentOnTimeStreak', () => {
     expect(currentOnTimeStreak(habit(), daily, '2026-08-26', 'UTC', undefined, WINDOW).count).toBe(0);
   });
 });
+
+
+describe('late optional entries are neutral for streaks', () => {
+  it.each([
+    { name: 'break day', schedule: 'daily' as const, config: {}, breaks: new Set(['2026-08-25']), expected: 2 },
+    { name: 'off day', schedule: 'specific_days' as const, config: { days: [1, 3] }, breaks: undefined, expected: 2 },
+    { name: 'due day', schedule: 'daily' as const, config: {}, breaks: undefined, expected: 1 },
+  ])('$name', ({ schedule, config, breaks, expected }) => {
+    const h = habit({ created_at: '2026-08-24T00:00:00Z', schedule_type: schedule, schedule_config: config as Habit['schedule_config'] });
+    const rows = [done('2026-08-24'), done('2026-08-25', { completed_late: true }), done('2026-08-26')];
+    expect(currentOnTimeStreak(h, rows, '2026-08-26', 'UTC', breaks, '2026-08-24', '2026-08-27').count).toBe(expected);
+    expect(calculateStreak(h, rows, '2026-08-26', 'UTC', breaks, '2026-08-27')).toEqual({ current: expected, longest: expected });
+    expect(calculateHabitStats(h, rows, '2026-08-24', '2026-08-26', 'UTC', breaks)).toMatchObject({ totalScheduled: 3, totalCompleted: 3 });
+  });
+});

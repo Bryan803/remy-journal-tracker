@@ -99,7 +99,7 @@ describe('collectDuePlannerReminders after-start reminders', () => {
     const doneTask = { ...occurrence, occurrenceKey: 'task:b1:2026-08-25', kind: 'task' as const, reminderOffsets: [-30, 10], isDone: true };
     expect(collectDuePlannerReminders([doneTask], 'UTC', new Date('2026-08-25T09:29:00Z'), new Date('2026-08-25T09:30:00Z'))).toEqual([]);
     const before = collectDuePlannerReminders([doneTask], 'UTC', new Date('2026-08-25T08:49:00Z'), new Date('2026-08-25T08:50:00Z'));
-    expect(before.map((r) => r.offsetMinutes)).toEqual([10]);
+    expect(before).toEqual([]);
   });
 
   it('event after-start fires once regardless', () => {

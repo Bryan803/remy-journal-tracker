@@ -5,8 +5,8 @@ import { withServerTiming } from '@/lib/server-timing';
 
 import { createClient } from '@/lib/supabase/server';
 import type { Habit, HabitCompletion } from '@/types/database';
-import { addCalendarDays, assertDateKey, assertResultDateEditable, dateKeyFromDate } from '@/lib/calendar-date';
-import { isHabitAvailableOnDate } from '@/lib/habits/schedule-rules';
+import { addCalendarDays, assertDateKey, assertResultDateEditable, dateKeyFromDate, dateKeyFromTimestamp } from '@/lib/calendar-date';
+import { isHabitDueOnDate } from '@/lib/habits/schedule-rules';
 import { getCarryOverDateKey } from '@/lib/habits/carry-over';
 import { HABIT_LATENESS_LOOKBACK_DAYS } from '@/lib/habits/lateness';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
@@ -43,7 +43,7 @@ async function saveCompletion(params: RecordCompletionParams) {
   assertDateKey(dateKey);
   const { data: claims, error: authError } = await supabase.auth.getClaims();
   const userId = claims?.claims.sub;
-  if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
+  if (authError || !userId) return { data: null, error: actionError('Unauthorized') };
   const [{ data: habit }, { data: profile }] = await Promise.all([
     (supabase as any).from('habits').select('*').eq('id', habitId).eq('user_id', userId).maybeSingle(),
     supabase.from('profiles').select('timezone').eq('id', userId).maybeSingle(),
@@ -51,7 +51,7 @@ async function saveCompletion(params: RecordCompletionParams) {
   const profileTimeZone = (profile as { timezone?: string } | null)?.timezone ?? 'UTC';
   const todayKey = dateKeyFromDate(new Date(), profileTimeZone);
   try { assertResultDateEditable(dateKey, todayKey); } catch (error) { return { data: null, error: actionError(error) }; }
-  if (!habit || !isHabitAvailableOnDate(habit, dateKey, profileTimeZone)) return { data: null, error: actionError('Habit is not applicable on this date') };
+  if (!habit || dateKey < dateKeyFromTimestamp(habit.created_at, profileTimeZone)) return { data: null, error: actionError('Habit is not applicable on this date') };
   const loadBreaks = () => loadUserBreaks(supabase, userId, addCalendarDays(todayKey, -HABIT_LATENESS_LOOKBACK_DAYS), todayKey);
   const loadExisting = (): Promise<{ data: HabitCompletion | null; error: unknown }> =>
     (supabase as any).from('habit_completions').select('*').eq('habit_id', habitId).eq('completed_date', dateKey).maybeSingle();
@@ -85,7 +85,7 @@ async function saveCompletion(params: RecordCompletionParams) {
   };
   // Every save rewrites the flag. An incomplete entry is never late; late entries only exist before today.
   let completedLate = false;
-  if (dateKey < todayKey && isHabitCompletionComplete(habit as Habit, { ...row, id: '', created_at: '', completed_late: false } as HabitCompletion)) {
+  if (dateKey < todayKey && isHabitDueOnDate(habit, dateKey, profileTimeZone) && isHabitCompletionComplete(habit as Habit, { ...row, id: '', created_at: '', completed_late: false } as HabitCompletion)) {
     if (late === true) completedLate = true;
     else {
       // Normal save of a past day: editing a late entry keeps it late, and completing the current carried day from
@@ -124,7 +124,7 @@ export async function updateHabitCompletionNote(habitId: string, dateKey: string
   assertDateKey(dateKey);
   const { data: claims, error: authError } = await supabase.auth.getClaims();
   const userId = claims?.claims.sub;
-  if (authError || !userId) return { data: null, error: new Error('Unauthorized') };
+  if (authError || !userId) return { data: null, error: actionError('Unauthorized') };
   const [{ data: habit }, { data: profile }] = await Promise.all([
     (supabase as any).from('habits').select('*').eq('id', habitId).eq('user_id', userId).maybeSingle(),
     supabase.from('profiles').select('timezone').eq('id', userId).maybeSingle(),
@@ -132,7 +132,7 @@ export async function updateHabitCompletionNote(habitId: string, dateKey: string
   const timeZone = (profile as { timezone?: string } | null)?.timezone ?? 'UTC';
   try {
     assertResultDateEditable(dateKey, dateKeyFromDate(new Date(), timeZone));
-    if (!habit || !isHabitAvailableOnDate(habit, dateKey, timeZone)) throw new Error('Habit is not applicable on this date');
+    if (!habit || dateKey < dateKeyFromTimestamp(habit.created_at, timeZone)) throw new Error('Habit is not applicable on this date');
     const note = normalizeEntryNote(value);
     const { data, error } = await (supabase as any).from('habit_completions').upsert(
       { habit_id: habitId, completed_date: dateKey, note },

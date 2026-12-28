@@ -5,7 +5,7 @@ import type { PlannerBlock, PlannerOccurrence, PlannerWeekData } from '@/types/p
 function block(id: string, sourceType: 'task' | 'habit'): PlannerBlock {
   return {
     id, user_id: 'user', source_type: sourceType, task_id: sourceType === 'task' ? `task-${id}` : null, habit_id: sourceType === 'habit' ? 'habit' : null,
-    start_date: '2026-08-24', start_time: '09:00', duration_minutes: 30, reminder_offsets: [], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '',
+    start_date: '2026-08-24', start_time: '09:00', duration_minutes: 30, reminder_offsets: [], quota_weekdays: [], is_enabled: true, is_all_day: false, is_one_off: false, created_at: '', updated_at: '',
   };
 }
 

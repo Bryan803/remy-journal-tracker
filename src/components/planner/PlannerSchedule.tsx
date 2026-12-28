@@ -8,6 +8,7 @@ import { DEFAULT_PLANNER_HOUR_HEIGHT } from '@/lib/planner/zoom';
 import { layoutPlannerDay, type PlannerBlockSlot, type PlannerDayLayout } from '@/lib/planner/overlap';
 import { segmentForDate } from '@/lib/planner/segments';
 import type { PlannerOccurrence } from '@/types/planner';
+import { StatusMark } from '@/components/ui/StatusMark';
 import { LateBadge } from '@/components/ui/LateBadge';
 import './planner.css';
 
@@ -70,19 +71,21 @@ function OccurrenceCard({ item, dateKey, slot, orientation, hourHeight, onOpen, 
   // Short blocks (< 30 min) have no room for the meta line; the time is kept in the aria-label and title.
   const showMeta = (item.durationMinutes ?? 60) >= 30;
   const startLabel = timeFromMinutes(minutesFromTime(item.startTime ?? '00:00'));
-  const metaText = `${dateKey === item.dateKey ? startLabel : 'Continued'}${item.providerLabel ? ` · ${item.provider === 'microsoft' ? 'Outlook' : 'Google'}` : ''}${item.hasConflict ? ' · Conflict' : ''}`;
+  const onBreak = item.kind === 'habit' && Boolean(item.isBreakDay);
+  const conflict = item.hasConflict && !onBreak;
+  const metaText = `${dateKey === item.dateKey ? startLabel : 'Continued'}${item.providerLabel ? ` · ${item.provider === 'microsoft' ? 'Outlook' : 'Google'}` : ''}${conflict ? ' · Conflict' : ''}`;
   const cancelDrag = () => { dragState.current = null; setDragMinutes(null); };
   // The browser took the gesture over (a scroll) or the capture was lost: no pointerup follows, so put the card back.
   const dropPointer = (event: React.PointerEvent) => { if (dragState.current?.pointerId === event.pointerId) cancelDrag(); };
   const done = (item.kind === 'habit' || item.kind === 'task') && Boolean(isDone?.(item));
-  const lateDays = dateKey === item.dateKey ? Math.floor(lateDaysFor?.(item) ?? 0) : 0;
+  const lateDays = !onBreak && dateKey === item.dateKey ? Math.floor(lateDaysFor?.(item) ?? 0) : 0;
   const moved = movedSeq !== null;
   // The tag needs the meta line's room; a short block keeps only the outline and the spoken label.
   const showTag = autoMoved && showMeta && dateKey === item.dateKey;
   return <div
     role="button"
     tabIndex={0}
-    className={`planner-occurrence planner-${item.kind} ${done ? 'is-done' : ''} ${moved ? 'is-moved' : ''} ${dragMinutes !== null ? 'is-dragging' : ''}`}
+    className={`planner-occurrence planner-${item.kind} ${done ? 'is-done' : ''} ${onBreak ? 'is-on-break' : ''} ${moved ? 'is-moved' : ''} ${dragMinutes !== null ? 'is-dragging' : ''}`}
     data-color={item.colorToken}
     // Alternates the outline animation so a second move of the same block replays it.
     data-replay={moved ? movedSeq % 2 : undefined}
@@ -90,7 +93,7 @@ function OccurrenceCard({ item, dateKey, slot, orientation, hourHeight, onOpen, 
     title={metaText}
     onPointerDown={(event) => {
       event.stopPropagation();
-      if (!draggable) return;
+      if (!draggable || dragState.current) return;
       dragState.current = { pointerId: event.pointerId, startClient: orientation === 'vertical' ? event.clientY : event.clientX, moved: false };
       event.currentTarget.setPointerCapture(event.pointerId);
     }}
@@ -103,6 +106,7 @@ function OccurrenceCard({ item, dateKey, slot, orientation, hourHeight, onOpen, 
       setDragMinutes(snapStartMinutes(segment.start + snapped));
     }}
     onPointerUp={(event) => {
+      event.stopPropagation();
       const state = dragState.current;
       if (!state || state.pointerId !== event.pointerId) return;
       const moved = state.moved;
@@ -122,7 +126,7 @@ function OccurrenceCard({ item, dateKey, slot, orientation, hourHeight, onOpen, 
       if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); event.stopPropagation(); onOpen(item); }
     }}
     onClick={(event) => { event.stopPropagation(); if (!draggable) onOpen(item); }}
-    aria-label={`${item.title}, ${dateKey} at ${startLabel}${item.providerLabel ? `, from ${item.providerLabel}, read only` : ''}${item.hasConflict ? ', conflicts with another item' : ''}${done ? ', done' : ''}${autoMoved ? ', moved automatically' : ''}${lateDays > 0 ? `, late ${lateDays === 1 ? '1 day' : `${lateDays} days`}` : ''}${draggable ? ', drag to reschedule' : ''}`}
+    aria-label={`${item.title}, ${dateKey} at ${startLabel}${item.providerLabel ? `, from ${item.providerLabel}, read only` : ''}${conflict ? ', conflicts with another item' : ''}${done ? ', done' : ''}${onBreak ? ', On break' : ''}${autoMoved ? ', moved automatically' : ''}${lateDays > 0 ? `, late ${lateDays === 1 ? '1 day' : `${lateDays} days`}` : ''}${draggable ? ', drag to reschedule' : ''}`}
   >
     {showTag
       ? <span className="planner-occurrence-heading"><span className="planner-occurrence-title">{item.title}</span><span className="planner-moved-tag" aria-hidden="true">Moved</span></span>
@@ -132,8 +136,31 @@ function OccurrenceCard({ item, dateKey, slot, orientation, hourHeight, onOpen, 
   </div>;
 }
 
+function AllDayPill({ item, isDone, onOpen, style }: { item: PlannerOccurrence; isDone?: (item: PlannerOccurrence) => boolean; onOpen: (item: PlannerOccurrence) => void; style?: React.CSSProperties }) {
+  const block = item.kind === 'habit' || item.kind === 'task';
+  const done = block && Boolean(isDone?.(item));
+  const onBreak = item.kind === 'habit' && Boolean(item.isBreakDay);
+  return <button type="button" data-color={item.colorToken} style={style}
+    className={`planner-all-day-item ${item.kind === 'external' ? 'planner-external' : ''} ${done ? 'is-done' : ''} ${onBreak ? 'is-on-break' : ''}`}
+    title={item.title}
+    aria-label={`${item.title}, all day${item.endDateKey === item.dateKey ? '' : ` through ${formatCalendarDateKey(item.endDateKey, { month: 'short', day: 'numeric' })}`}${block ? done ? ', done' : ', not done' : ''}${onBreak ? ', On break' : ''}${item.providerLabel ? `, from ${item.providerLabel}, read only` : ''}`}
+    onPointerDown={(event) => event.stopPropagation()} onPointerUp={(event) => event.stopPropagation()}
+    onClick={(event) => { event.stopPropagation(); onOpen(item); }}>
+    {block && <StatusMark done={done} size={20} />}
+    <span className="planner-all-day-title">{item.title}</span>
+  </button>;
+}
+
 function InteractiveTimeGrid({ dateKey, children, orientation, hourHeight, onCreate, onDropItem }: { dateKey: string; children: React.ReactNode; orientation: 'vertical' | 'horizontal'; hourHeight: number; onCreate: (dateKey: string, startTime: string, duration: number) => void; onDropItem?: (dateKey: string, startTime: string) => void }) {
-  const startRef = useRef<number | null>(null);
+  const startRef = useRef<{ pointerId: number; pixels: number } | null>(null);
+  useEffect(() => {
+    const cancel = () => { startRef.current = null; };
+    window.addEventListener('scroll', cancel, true);
+    return () => window.removeEventListener('scroll', cancel, true);
+  }, []);
+  const cancelPointer = (event: React.PointerEvent) => {
+    if (startRef.current?.pointerId === event.pointerId) startRef.current = null;
+  };
   const pixelOffset = (event: React.PointerEvent<HTMLDivElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect();
     return orientation === 'vertical' ? event.clientY - bounds.top : event.clientX - bounds.left;
@@ -143,7 +170,7 @@ function InteractiveTimeGrid({ dateKey, children, orientation, hourHeight, onCre
     role="gridcell"
     tabIndex={0}
     aria-label={`Timeline for ${formatCalendarDateKey(dateKey, { weekday: 'long', month: 'long', day: 'numeric' })}. Press Enter to add an event at 06:00.`}
-    onKeyDown={(event) => { if (event.key === 'Enter') onCreate(dateKey, '06:00', 60); }}
+    onKeyDown={(event) => { if (event.key === 'Enter' && event.target === event.currentTarget) onCreate(dateKey, '06:00', 60); }}
     onDragOver={onDropItem ? (event) => { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; } : undefined}
     onDrop={onDropItem ? (event) => {
       event.preventDefault();
@@ -151,10 +178,14 @@ function InteractiveTimeGrid({ dateKey, children, orientation, hourHeight, onCre
       const { startTime } = dropTimeFromPointer({ clientX: event.clientX, clientY: event.clientY }, { top: bounds.top, left: bounds.left }, orientation, hourHeight);
       onDropItem(dateKey, startTime);
     } : undefined}
-    onPointerDown={(event) => { startRef.current = pixelOffset(event); event.currentTarget.setPointerCapture(event.pointerId); }}
+    onPointerDown={(event) => {
+      if (event.target !== event.currentTarget || startRef.current || event.button !== 0 || event.isPrimary === false) return;
+      startRef.current = { pointerId: event.pointerId, pixels: pixelOffset(event) };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }}
     onPointerUp={(event) => {
-      if (startRef.current === null) return;
-      const startPixels = startRef.current;
+      if (!startRef.current || startRef.current.pointerId !== event.pointerId || event.target !== event.currentTarget) return;
+      const startPixels = startRef.current.pixels;
       const endPixels = pixelOffset(event);
       startRef.current = null;
       const from = snapMinutesFromOffset(Math.min(startPixels, endPixels), hourHeight);
@@ -163,8 +194,8 @@ function InteractiveTimeGrid({ dateKey, children, orientation, hourHeight, onCre
       const to = snapMinutesFromOffset(Math.max(startPixels, endPixels), hourHeight);
       onCreate(dateKey, timeFromMinutes(from), Math.max(PLANNER_SNAP_MINUTES, to - from + PLANNER_SNAP_MINUTES));
     }}
-    onPointerCancel={() => { startRef.current = null; }}
-    onLostPointerCapture={() => { startRef.current = null; }}
+    onPointerCancel={cancelPointer}
+    onLostPointerCapture={cancelPointer}
   >{children}</div>;
 }
 
@@ -230,15 +261,7 @@ export function PlannerSchedule({ dates, selectedDate, todayKey, orientation, oc
     <div className="planner-mobile-all-day" aria-label={`All-day events for ${formatCalendarDateKey(selectedDate, { month: 'long', day: 'numeric' })}`}>
       <span className="planner-mobile-all-day-label">All day</span>
       <div className="planner-mobile-all-day-list">
-        {selectedAllDay.length ? selectedAllDay.map((item) => <button
-          key={item.occurrenceKey}
-          type="button"
-          data-color={item.colorToken}
-          className={`planner-all-day-item ${item.kind === 'external' ? 'planner-external' : ''}`}
-          onClick={() => onOpen(item)}
-        >
-          {item.title}<span className="sr-only">, all day through {item.endDateKey}</span>
-        </button>) : <span className="planner-mobile-all-day-empty">No all-day items</span>}
+        {selectedAllDay.length ? selectedAllDay.map((item) => <AllDayPill key={item.occurrenceKey} item={item} isDone={isDone} onOpen={onOpen} />) : <span className="planner-mobile-all-day-empty">No all-day items</span>}
       </div>
     </div>
     <div className="planner-all-day" aria-label="All-day events">
@@ -249,7 +272,7 @@ export function PlannerSchedule({ dates, selectedDate, todayKey, orientation, oc
           const first = Math.max(0, dates.indexOf(item.dateKey));
           const last = Math.min(lastIndex, dates.indexOf(item.endDateKey) < 0 ? lastIndex : dates.indexOf(item.endDateKey));
           if (item.endDateKey < dates[0] || item.dateKey > dates[lastIndex]) return null;
-          return <button key={item.occurrenceKey} type="button" data-color={item.colorToken} className={`planner-all-day-item ${item.kind === 'external' ? 'planner-external' : ''}`} style={{ gridColumn: `${first + 1} / span ${last - first + 1}` }} onClick={() => onOpen(item)}>{item.title}<span className="sr-only">, all day through {item.endDateKey}{item.providerLabel ? `, from ${item.providerLabel}, read only` : ''}</span></button>;
+          return <AllDayPill key={item.occurrenceKey} item={item} isDone={isDone} onOpen={onOpen} style={{ gridColumn: `${first + 1} / span ${last - first + 1}` }} />;
         })}
       </div>
     </div>

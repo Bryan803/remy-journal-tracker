@@ -34,7 +34,7 @@ const habit = { id: 'habit', user_id: 'user', category_id: null, name: 'Stretch'
 function block(id: string, startDate: string, startTime: string, durationMinutes: number, sourceType: 'task' | 'habit' = 'task'): PlannerBlock {
   return {
     id, user_id: 'verified-owner', source_type: sourceType, task_id: sourceType === 'task' ? `task-${id}` : null, habit_id: sourceType === 'habit' ? 'habit' : null,
-    start_date: startDate, start_time: `${startTime}:00`, duration_minutes: durationMinutes, reminder_offsets: [], quota_weekdays: [], is_enabled: true, created_at: '', updated_at: '',
+    start_date: startDate, start_time: `${startTime}:00`, duration_minutes: durationMinutes, reminder_offsets: [], quota_weekdays: [], is_enabled: true, is_all_day: false, is_one_off: false, created_at: '', updated_at: '',
   };
 }
 
@@ -124,6 +124,20 @@ beforeEach(() => {
     return weekFrom(snapshot);
   });
   mocks.from.mockImplementation((table: string) => {
+    if (table === 'planner_blocks') return {
+      update: (values: Record<string, unknown>) => {
+        const filters: Filter[] = [];
+        const builder = {
+          eq: (column: string, value: unknown) => { filters.push(['eq', column, value]); return builder; },
+          select: async () => {
+            const target = db.blocks.find((item) => filters.every(([, column, value]) => item[column as keyof PlannerBlock] === value));
+            if (target) Object.assign(target, values);
+            return { data: target ? [{ id: target.id }] : [], error: null };
+          },
+        };
+        return builder;
+      },
+    };
     if (table !== 'planner_block_exceptions') throw new Error(`unexpected table ${table}`);
     return exceptionsTable();
   });
@@ -132,6 +146,25 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('autoResolvePlannerConflicts', () => {
+  it('keeps a one-off habit pinned by its current start date', async () => {
+    db.blocks = [{ ...block('once', WED, '10:00', 30, 'habit'), is_one_off: true }];
+    db.exceptions = [exception('once', WED, { keep_in_place: true })];
+    db.events = [event('Standup', WED, '10:00', 30)];
+    const result = await autoResolvePlannerConflicts(MON, WED);
+    expect(result.error).toBeNull();
+    expect(result.data?.moved).toEqual([]);
+    expect(db.blocks[0].start_time).toBe('10:00:00');
+    expect(db.writes).toEqual([]);
+  });
+  it('moves one-off habits directly and returns their previous placement for Undo', async () => {
+    db.blocks = [{ ...block('once', WED, '10:00', 30, 'habit'), is_one_off: true }];
+    db.events = [event('Standup', WED, '10:00', 30)];
+    const result = await autoResolvePlannerConflicts(MON, WED);
+    expect(result.error).toBeNull();
+    expect(result.data?.moved).toEqual([expect.objectContaining({ blockId: 'once', previous: { isSkipped: false, movedDate: WED, startTime: '10:00', durationMinutes: 30 } })]);
+    expect(db.blocks[0].start_time).toBe('08:00');
+    expect(db.exceptions).toEqual([]);
+  });
   it('does nothing when the setting is off', async () => {
     mocks.prefs.mockResolvedValue({ data: { workStart: '07:00', workEnd: '22:00', autoResolve: false }, error: null });
     db.blocks = [block('b1', WED, '10:00', 30)];

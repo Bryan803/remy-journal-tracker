@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { addCalendarDays, assertDateKey, calendarDaysBetween, dateKeyFromDate, localDayIntervalUtc, localDayStartUtc, startOfCalendarWeek } from '@/lib/calendar-date';
+import { addCalendarDays, assertDateKey, calendarDaysBetween, dateKeyFromDate, dateKeyFromTimestamp, localDayIntervalUtc, localDayStartUtc, startOfCalendarWeek } from '@/lib/calendar-date';
 import { applyDayTaskStatesAsOf } from '@/lib/day-tasks/state';
 import { breakLookbackStart, loadUserBreaks } from '@/lib/breaks/server';
 import { loadHabitLatenessHistory } from '@/lib/habits/lateness-history';
@@ -9,9 +9,9 @@ import { habitBlockLateness } from '@/lib/planner/block-lateness';
 import { buildPlannerBlockTaskStatus, buildPlannerHabitCompletions } from '@/lib/planner/block-status';
 import { loadPlannerEventsForWeek, withMissingParents } from '@/lib/planner/event-reads';
 import { loadDayTaskStatesThrough, loadLatenessBlockExceptions } from '@/lib/planner/lateness-reads';
-import { selectUnplannedDueHabits } from '@/lib/planner/due-habits';
+import { selectPlannerHabitTray } from '@/lib/planner/due-habits';
 import { buildPlannerOccurrences } from '@/lib/planner/occurrences';
-import { buildPlannerReminderCues } from '@/lib/planner/reminders';
+import { buildPlannerReminderCuesFromWeek } from '@/lib/planner/reminders';
 import { selectAllPages } from '@/lib/supabase/paging';
 import type { createClient } from '@/lib/supabase/server';
 import type { DayTask, DayTaskState, Habit, HabitCompletion, Note } from '@/types/database';
@@ -66,6 +66,7 @@ export async function loadPlannerWeekForUser(context: PlannerReadContext, startD
   const blocksThrough = todayKey > endDateKey ? todayKey : endDateKey;
   // Sessions of the night before can run into the week; an event can start up to 366 days before it.
   const previousDayKey = addCalendarDays(startDateKey, -1);
+  const reminderHistoryStart = startOfCalendarWeek(previousDayKey);
   const eventsFrom = addCalendarDays(startDateKey, -366);
 
   let calendarsQuery = supabase.from('planner_calendars').select('*').eq('user_id', userId).order('position').order('created_at');
@@ -75,8 +76,12 @@ export async function loadPlannerWeekForUser(context: PlannerReadContext, startD
   let habitsQuery = supabase.from('habits').select('*').eq('user_id', userId).eq('is_active', true).order('name');
   let externalCalendarsQuery = supabase.from('planner_external_calendars').select('*').eq('user_id', userId).eq('is_visible', true).order('name');
   let externalTimedQuery = supabase.from('planner_external_events').select('*').eq('user_id', userId).eq('is_all_day', false).lt('start_at', externalRangeEnd).gt('end_at', externalRangeStart);
-  // Habit block done state: the completions of the week and the night before it (at most 8 rows per habit), narrowed to planned habits below.
-  let weekCompletionsQuery = supabase.from('habit_completions').select('*, habits!inner(user_id, is_private)').eq('habits.user_id', userId).gte('completed_date', previousDayKey).lte('completed_date', endDateKey);
+  // Include the previous day's whole week so a session crossing Sunday midnight has its weekly quota history.
+  const weekCompletionsQuery = (from: number, to: number) => {
+    let query = supabase.from('habit_completions').select('*, habits!inner(user_id, is_private)').eq('habits.user_id', userId).gte('completed_date', reminderHistoryStart).lte('completed_date', endDateKey);
+    if (!includePrivate) query = query.eq('habits.is_private', false);
+    return query.order('completed_date').order('id').range(from, to);
+  };
   let externalAllDayQuery = supabase.from('planner_external_events').select('*').eq('user_id', userId).eq('is_all_day', true).lte('start_date', endDateKey).gte('end_date', startDateKey);
   if (!includePrivate) {
     calendarsQuery = calendarsQuery.eq('is_private', false);
@@ -87,7 +92,6 @@ export async function loadPlannerWeekForUser(context: PlannerReadContext, startD
     externalCalendarsQuery = externalCalendarsQuery.eq('is_private', false);
     externalTimedQuery = externalTimedQuery.eq('is_private', false);
     externalAllDayQuery = externalAllDayQuery.eq('is_private', false);
-    weekCompletionsQuery = weekCompletionsQuery.eq('habits.is_private', false);
   }
 
   const [calendarsResult, eventsResult, eventExceptionsResult, blocksResult, blockExceptionsResult, lateBlockExceptionsResult, tasksResult, statesResult, habitsResult, notesResult, journalResult, dayLogResult, templatesResult, defaultsResult, externalConnectionsResult, externalCalendarsResult, externalTimedResult, externalAllDayResult, lateHistoryRows, breaks, weekCompletionsResult] = await Promise.all([
@@ -112,9 +116,9 @@ export async function loadPlannerWeekForUser(context: PlannerReadContext, startD
     externalTimedQuery,
     externalAllDayQuery,
     loadHabitLatenessHistory(supabase, userId, todayKey),
-    // Break days: habit blocks and due habits pause on them, and late badges skip them.
+    // Break days keep habit blocks visible as optional and suppress due state and lateness.
     loadUserBreaks(supabase, userId, breakLookbackStart(todayKey < startDateKey ? todayKey : startDateKey), blocksThrough),
-    weekCompletionsQuery.order('completed_date').order('id'),
+    selectAllPages<HabitCompletion>(weekCompletionsQuery),
   ]);
   const firstError = [calendarsResult, eventsResult, eventExceptionsResult, blocksResult, blockExceptionsResult, lateBlockExceptionsResult, tasksResult, statesResult, habitsResult, notesResult, journalResult, dayLogResult, templatesResult, defaultsResult, externalConnectionsResult, externalCalendarsResult, externalTimedResult, externalAllDayResult].find((result) => result.error)?.error;
   if (firstError) throw new Error(firstError.message);
@@ -163,19 +167,19 @@ export async function loadPlannerWeekForUser(context: PlannerReadContext, startD
     : templates.find((item) => item.id === defaultTemplateId) ?? templates[0] ?? null;
   const breakDays = breaks.days;
   const dueHabits = getHabitsDueOnDate(habits, selectedDateKey, timeZone, breakDays);
-  for (const habit of habits.filter((item) => item.schedule_type === 'times_per_week' && !breakDays.has(selectedDateKey))) {
-    const weekdayBlocks = blocks.filter((block) => block.habit_id === habit.id && block.start_date <= endDateKey);
+  for (const habit of habits.filter((item) => item.schedule_type === 'times_per_week' && !breakDays.has(selectedDateKey) && dateKeyFromTimestamp(item.created_at, timeZone) <= selectedDateKey)) {
+    const weekdayBlocks = blocks.filter((block) => block.habit_id === habit.id && !block.is_one_off && block.start_date <= endDateKey);
     if (!weekdayBlocks.length || weekdayBlocks.some((block) => block.quota_weekdays.includes(weekday))) dueHabits.push(habit);
   }
   const occurrences = buildPlannerOccurrences({ calendars, events, eventExceptions, blocks, blockExceptions, tasks, habits, notes: noteReminders, externalConnections, externalCalendars, externalEvents, rangeStart: startDateKey, rangeEnd: endDateKey, timeZone, breakDays });
-  const unplannedDueHabits = selectUnplannedDueHabits({ habits, dueHabits, blocks, occurrences, selectedDateKey, weekday });
+  const habitTray = selectPlannerHabitTray({ habits, dueHabits, blocks, occurrences, selectedDateKey, weekday, timeZone });
   const blockHabitIds = new Set(blocks.filter((block) => block.habit_id).map((block) => block.habit_id));
   const blockHabits = habits.filter((habit) => blockHabitIds.has(habit.id));
   const blockTaskIds = new Set(blocks.filter((block) => block.task_id).map((block) => block.task_id));
   // Task blocks show the day task's status as of today whatever their date, matching Home and /tasks.
   const blockTaskStatus = buildPlannerBlockTaskStatus(tasks.filter((task) => blockTaskIds.has(task.id)), taskStates, todayKey);
   const completedBlockTaskIds = Object.values(blockTaskStatus).filter((status) => status.done).map((status) => status.id);
-  const completionsFrom = occurrences.some((item) => item.kind === 'habit' && item.dateKey < startDateKey) ? previousDayKey : startDateKey;
+  const completionsFrom = occurrences.some((item) => item.kind === 'habit' && item.dateKey < startDateKey) ? reminderHistoryStart : startDateKey;
   // A failed read leaves habit done state unknown (absent) rather than showing every block as not done.
   const habitCompletions = weekCompletionsResult.error ? undefined
     : buildPlannerHabitCompletions(blockHabits, (weekCompletionsResult.data ?? []) as HabitCompletion[], completionsFrom, endDateKey);
@@ -190,7 +194,7 @@ export async function loadPlannerWeekForUser(context: PlannerReadContext, startD
 
   return {
     startDateKey, endDateKey, selectedDateKey, timeZone, calendars, externalConnections, externalCalendars, events, eventExceptions,
-    blocks, blockExceptions, occurrences, openTasks, dueHabits: unplannedDueHabits, blockHabits, noteReminders,
+    blocks, blockExceptions, occurrences, openTasks, dueHabits: habitTray, blockHabits, noteReminders,
     journalExists: Boolean(journalResult.data), dayLog, dayLogTemplate, logTemplates: templates,
     privateLogNotice: !includePrivate, habitBlockLateness: habitLateness, completedBlockTaskIds, blockTaskStatus, habitCompletions,
     breakDays: [...breakDays].sort(),
@@ -201,5 +205,5 @@ export async function loadUpcomingPlannerReminderCuesForUser(context: PlannerRea
   if (Number.isNaN(now.getTime())) throw new Error('Invalid reminder time.');
   const todayKey = dateKeyFromDate(now, context.timeZone);
   const week = await loadPlannerWeekForUser(context, startOfCalendarWeek(todayKey), todayKey);
-  return buildPlannerReminderCues(week.occurrences, context.timeZone, now);
+  return buildPlannerReminderCuesFromWeek(week, now);
 }
