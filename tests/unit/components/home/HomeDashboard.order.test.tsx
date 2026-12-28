@@ -39,8 +39,8 @@ function range(signals: CalendarRangeData['signalsByDate'] = {}): CalendarRangeD
 
 function home(dayTasks: DayTask[], calendarRange = range()) {
   const view = render(<HomeDashboard userId="u" habits={[]} initialCompletions={[]} initialCalendarRange={calendarRange} hasJournalEntry={false} reminders={[]} dayTasks={dayTasks} dateKey={TODAY} todayKey={TODAY} timeZone="UTC" />);
-  const stacked = view.container.querySelector<HTMLElement>('.xl\\:hidden')!;
-  const xlRight = view.container.querySelector<HTMLElement>('.xl\\:grid')!.children[1] as HTMLElement;
+  const stacked = view.container.querySelector<HTMLElement>('[data-home-layout="stacked"]')!;
+  const xlRight = view.container.querySelector<HTMLElement>('[data-home-layout="wide"]')!.children[1] as HTMLElement;
   return { ...view, layouts: { stacked, xlRight } };
 }
 

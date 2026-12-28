@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openAccount } from './account';
 
 // Past-date task creation across the three flows (home dialog, list task sheet, planner block).
 // Written for the deferred Final e2e pass — not run during the unattended build. The server never
@@ -78,20 +79,18 @@ test.describe('Past-date task creation', () => {
     await expect(sheet.getByRole('alert')).toHaveCount(0);
   });
 
-  test('plans a habit block on yesterday from the planner block editor', async ({ page }, testInfo) => {
+  test('plans a habit block on yesterday from the planner block editor', async ({ page, request }, testInfo) => {
     test.setTimeout(120_000);
     const prefix = testPrefix(testInfo.project.name);
     const yesterday = shiftDate(todayKey(), -1);
 
-    // Requires at least one habit to appear in the planner's Due habits tray.
-    await page.goto('/habits/new');
-    await page.getByPlaceholder('e.g., Drink water').fill(`${prefix} plan me`);
-    await page.getByRole('radio', { name: 'Yes/No' }).check();
-    await page.getByRole('button', { name: 'Create Habit' }).click();
-    await expect(page).toHaveURL(/\/habits$/);
+    // Backdated: a habit can't be planned before the day it was created.
+    const name = `${prefix} plan me`;
+    await (await openAccount(request)).habit(name);
 
     await page.goto('/planner');
-    await page.getByRole('button', { name: /Plan/ }).first().click();
+    await page.getByRole('searchbox', { name: 'Search habits' }).locator('visible=true').fill(name);
+    await page.getByRole('button', { name: 'Plan', exact: true }).locator('visible=true').click();
     const dialog = page.getByRole('dialog', { name: 'Plan habit time' });
     await dialog.getByRole('button', { name: 'Yesterday' }).click();
     await expect(dialog.locator('input[type="date"]')).toHaveValue(yesterday);

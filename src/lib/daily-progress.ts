@@ -1,6 +1,5 @@
 import type { DayTask, DayTaskAssignmentEvent, Habit, HabitCompletion } from '@/types/database';
-import { getHabitsDueOnDate } from '@/lib/habits/schedule-rules';
-import { isHabitCompletionComplete } from '@/lib/habits/status';
+import { getHabitDayScore } from '@/lib/habits/schedule-rules';
 import { assertDateKey, dateKeyFromTimestamp } from '@/lib/calendar-date';
 
 export { assertDateKey, dateKeyFromDate, dateKeyFromTimestamp } from '@/lib/calendar-date';
@@ -13,7 +12,7 @@ export interface DailyProgressInput {
   habits: Habit[];
   completions: HabitCompletion[];
   dayTasks?: DayTask[];
-  /** Local break days: nothing is scheduled on them (habits or assigned day tasks). */
+  /** Local break days: only done habits count; assigned day tasks stay unscored. */
   breakDays?: ReadonlySet<string>;
 }
 
@@ -28,7 +27,7 @@ export interface DailyProgress {
   completed: number;
   completionPercentage: number | null;
   completionRate: number;
-  /** A break day: never scored (scheduled 0, percentage null) and shown with the calendar 'break' status. */
+  /** A break day retains the calendar 'break' status even when done habits count. */
   isBreak: boolean;
 }
 
@@ -107,19 +106,16 @@ export function calculateDailyProgress(input: DailyProgressInput): DailyProgress
 export function calculateDailyProgressFromIndex({ dateKey, index, carryoverTasks }: { dateKey: string; index: DailyProgressIndex; carryoverTasks?: number }): DailyProgress {
   assertDateKey(dateKey);
   const carryover = carryoverTasks ?? getCarryoverDayTasksAsOf(index.tasksByAssignedDate, dateKey, index.timeZone).length;
-  if (index.breakDays?.has(dateKey)) {
-    // Break days are rest by choice: even assigned day tasks do not make the day scored (they still carry over).
-    return { date: dateKey, habitsScheduled: 0, habitsCompleted: 0, dayTasksScheduled: 0, dayTasksCompleted: 0, carryoverTasks: carryover, scheduled: 0, completed: 0, completionPercentage: null, completionRate: 0, isBreak: true };
-  }
-  const scheduledHabits = getHabitsDueOnDate(index.habits, dateKey, index.timeZone);
+  const isBreak = index.breakDays?.has(dateKey) ?? false;
   const completionsByHabit = index.completionsByDate.get(dateKey);
-  const habitsCompleted = scheduledHabits.filter((habit) => isHabitCompletionComplete(habit, completionsByHabit?.get(habit.id))).length;
-  const assignedTasks = index.assignedTasksByDate.get(dateKey) ?? [];
+  const scores = index.habits.map((habit) => getHabitDayScore(habit, completionsByHabit?.get(habit.id), dateKey, index.timeZone, index.breakDays));
+  const habitsCompleted = scores.filter((score) => score.completed).length;
+  const assignedTasks = isBreak ? [] : index.assignedTasksByDate.get(dateKey) ?? [];
   const dayTasksCompleted = assignedTasks.filter((task) => isDayTaskCompleteAsOf(task, dateKey, index.timeZone)).length;
-  const habitsScheduled = scheduledHabits.length;
+  const habitsScheduled = scores.filter((score) => score.scheduled).length;
   const dayTasksScheduled = assignedTasks.length;
   const scheduled = habitsScheduled + dayTasksScheduled;
   const completed = habitsCompleted + dayTasksCompleted;
   const completionPercentage = scheduled === 0 ? null : (completed / scheduled) * 100;
-  return { date: dateKey, habitsScheduled, habitsCompleted, dayTasksScheduled, dayTasksCompleted, carryoverTasks: carryover, scheduled, completed, completionPercentage, completionRate: completionPercentage === null ? 0 : Math.round(completionPercentage), isBreak: false };
+  return { date: dateKey, habitsScheduled, habitsCompleted, dayTasksScheduled, dayTasksCompleted, carryoverTasks: carryover, scheduled, completed, completionPercentage, completionRate: completionPercentage === null ? 0 : Math.round(completionPercentage), isBreak };
 }

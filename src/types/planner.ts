@@ -77,6 +77,8 @@ export interface PlannerBlock {
   id: string;
   user_id: string;
   source_type: PlannerBlockSource;
+  is_all_day: boolean;
+  is_one_off: boolean;
   task_id: string | null;
   habit_id: string | null;
   start_date: string;
@@ -253,6 +255,10 @@ export interface PlannerOccurrence {
    * blocks of private habits, private note reminders. Absent on everything else.
    */
   isPrivate?: boolean;
+  /** Habit occurrence on a break: optional, never busy or late. */
+  isBreakDay?: boolean;
+  /** Habit block planned only for this date. */
+  isOneOff?: boolean;
   hasConflict?: boolean;
   /** occurrenceKeys of the items this one clashes with (see findPlannerConflicts). */
   conflictsWith?: string[];
@@ -266,6 +272,15 @@ export type PlannerBlockTaskStatus = Pick<
   DayTask,
   'id' | 'name' | 'task_date' | 'type' | 'target_value' | 'target_unit' | 'current_value' | 'completed_time' | 'submitted_at' | 'completed_at' | 'source_task_id'
 > & { state_date: string | null; done: boolean };
+
+/** Planner tray metadata. Optional for older cached week data. */
+export type PlannerTrayHabit = Habit & {
+  isDue?: boolean;
+  isPlanned?: boolean;
+  isPlannedOnDate?: boolean;
+  /** Repeating occurrences only; one-offs never reserve a weekly habit's week. */
+  isPlannedThisWeek?: boolean;
+};
 
 export interface PlannerWeekData {
   startDateKey: string;
@@ -281,7 +296,7 @@ export interface PlannerWeekData {
   blockExceptions: PlannerBlockException[];
   occurrences: PlannerOccurrence[];
   openTasks: DayTask[];
-  dueHabits: Habit[];
+  dueHabits: PlannerTrayHabit[];
   /** Habits referenced by habit blocks, so blocks can be completed from the timeline (Task 22). */
   blockHabits: Habit[];
   noteReminders: Note[];

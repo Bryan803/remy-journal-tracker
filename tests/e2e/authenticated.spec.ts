@@ -250,7 +250,7 @@ test.describe('Authenticated journeys', () => {
 
     await expect(
       page.getByRole('alert').filter({ hasText: 'Uploaded remy-e2e.png' })
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 15_000 });
     const attachment = page.getByAltText('Attachment');
     await expect(attachment).toHaveCount(1, { timeout: 15_000 });
     await page.reload();

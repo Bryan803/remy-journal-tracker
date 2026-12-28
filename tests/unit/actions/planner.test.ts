@@ -21,11 +21,11 @@ function tables(block: Partial<PlannerBlock> | null) {
   const upsert = vi.fn((row: Record<string, unknown>) => ({ select: () => ({ single: async () => ({ data: { id: 'x', ...row }, error: null }) }) }));
   const filters: string[] = [];
   from.mockImplementation((table: string) => {
-    if (table === 'planner_blocks') {
+    if (table === 'planner_blocks' || table === 'habits') {
       const builder = {
         select: () => builder,
         eq: (column: string, value: string) => { filters.push(`${column}=${value}`); return builder; },
-        maybeSingle: async () => ({ data: block, error: null }),
+        maybeSingle: async () => ({ data: table === 'habits' ? { created_at: '2026-08-01T00:00:00Z' } : block, error: null }),
       };
       return builder;
     }

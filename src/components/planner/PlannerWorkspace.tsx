@@ -4,10 +4,9 @@ import { Select } from '@/components/ui/Select';
 
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from 'react';
 import {
   autoResolvePlannerConflicts,
-  createPlannerBlock,
   createPlannerCalendar,
   createPlannerEvent,
   deletePlannerBlock,
@@ -19,7 +18,6 @@ import {
   startPlannerDayLog,
   switchPlannerDayLogTemplate,
   updatePlannerCalendar,
-  updatePlannerBlock,
   updatePlannerEvent,
   type PlannerAutoResolveResult,
   type PlannerBlockExceptionSnapshot,
@@ -30,21 +28,21 @@ import {
 import { addCalendarDays, calendarDaysBetween, formatCalendarDateKey } from '@/lib/calendar-date';
 import { breakAwareDaysLate } from '@/lib/breaks';
 import { weeklyQuotaOf } from '@/lib/habits/schedule-rules';
-import { REMINDER_CHOICES } from '@/lib/planner/reminder-choices';
-import { planBlockSave, type BlockEditScope } from '@/lib/planner/block-editor';
+import { ReminderPicker } from './ReminderPicker';
+import { useReminderModes } from './useReminderModes';
+import { BlockEditor, type BlockEditorState } from './BlockEditor';
+import { HabitTray } from './HabitTray';
+import { settled, type ConflictTools, type TouchedBlock, Field, useDurationField, unchangedSaved, ConflictNotice } from './PlannerEditorFields';
 import { autoMoveClearedEvent, EMPTY_AUTO_NOTICE, joinTitles, mergeAutoNotice, STALE_UNDO_ERROR, unmovedClashLabel, type PlannerAutoMove, type PlannerAutoNotice, type PlannerAutoStuck } from '@/lib/planner/auto-resolve-notice';
 import { plannerBlockDoneCheck, plannerHabitCompletionKey } from '@/lib/planner/block-status';
 import { findDraftConflicts } from '@/lib/planner/conflicts';
 import { DEFAULT_PLANNER_WORKING_HOURS, type PlannerWorkingHours } from '@/lib/planner/free-slots';
-import { validateDurationMinutes } from '@/lib/planner/validation';
 import { PLANNER_ZOOM_HOUR_HEIGHT, PLANNER_ZOOM_LABELS, PLANNER_ZOOM_LEVELS } from '@/lib/planner/zoom';
 import { Button, Modal, ModalFooter, ConfirmModal, buttonClass } from '@/components/ui';
-import { DateChips } from '@/components/ui/DateChips';
 import { FloatingLayer } from '@/components/ui/FloatingLayer';
 import { MoreIcon } from '@/components/layout/navIcons';
 import { useDayRollover } from '@/components/layout/useDayRollover';
 import type {
-  PlannerBlock,
   PlannerBlockException,
   PlannerCalendar,
   PlannerDayLog,
@@ -57,7 +55,7 @@ import type {
 } from '@/types/planner';
 import { AutoResolveBanner, type PlannerAutoNoticePart } from './AutoResolveBanner';
 import { HabitBlockControl, TaskBlockControl } from './BlockControls';
-import { BlockConflictPanel, EventConflictPanel, originalDateOf, plannerDayPhrase, plannerDayWord, plannerTimeRange, type PlannerConflictHandler, type PlannerSlotSearch } from './ConflictPanel';
+import { EventConflictPanel, originalDateOf, plannerDayPhrase, plannerDayWord, plannerTimeRange, type PlannerConflictHandler, type PlannerSlotSearch } from './ConflictPanel';
 import { dropDayLogDraft, editDayLogDraft, getDayLogDraft, saveDayLogDraft, subscribeDayLogDrafts, type DayLogDraft } from './dayLogDrafts';
 import { PlannerUndoToast, type PlannerToastState } from './PlannerUndoToast';
 import { PlannerSchedule } from './PlannerSchedule';
@@ -66,6 +64,15 @@ import { usePlannerZoom } from './usePlannerZoom';
 
 type Orientation = 'vertical' | 'horizontal';
 type PlannerView = 'day' | 'week';
+type EventEditorState = { occurrence?: PlannerOccurrence; dateKey: string; startTime: string; duration: number };
+type PlannerOpenEditor =
+  | { kind: 'none' }
+  | { kind: 'event'; state: EventEditorState }
+  | { kind: 'block-create'; state: BlockEditorState }
+  | { kind: 'block-edit'; occurrence: PlannerOccurrence }
+  | { kind: 'external'; occurrence: PlannerOccurrence }
+  | { kind: 'calendars' | 'tray' | 'log' };
+
 type ToolPanel = 'calendars' | 'tray' | 'log' | null;
 
 interface PlannerWorkspaceProps {
@@ -96,9 +103,6 @@ interface PlannerUndo {
   afterUndo?: () => void;
 }
 
-/** A block day a write just changed; `originalDate: null` means every day of the block. */
-type TouchedBlock = { blockId: string; originalDate: string | null };
-
 const weekdayCodes = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const;
 const colorOptions: Array<{ token: PlannerCalendar['color_token']; label: string }> = [
   { token: 'sage', label: 'Sage' }, { token: 'forest', label: 'Forest' },
@@ -108,11 +112,6 @@ const colorOptions: Array<{ token: PlannerCalendar['color_token']; label: string
 ];
 
 const snapshotOf = (row: PlannerBlockException): PlannerBlockExceptionSnapshot => ({ isSkipped: row.is_skipped, movedDate: row.moved_date, startTime: row.start_time, durationMinutes: row.duration_minutes, keepInPlace: row.keep_in_place });
-
-/** An action's result; a request that never reached the server becomes an error to show instead of a throw. */
-async function settled<T>(call: () => Promise<T>) {
-  try { return await call(); } catch { return { data: null, error: 'Check your connection and try again.' }; }
-}
 
 function dateUrl(pathname: string, dateKey: string, orientation: Orientation, view: PlannerView) {
   return `${pathname}?date=${dateKey}&orientation=${orientation}&view=${view}`;
@@ -126,12 +125,20 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
   const orientation = initialOrientation;
   const view = initialView;
   const [zoom, setZoom] = usePlannerZoom();
-  const [eventEditor, setEventEditor] = useState<{ occurrence?: PlannerOccurrence; dateKey: string; startTime: string; duration: number } | null>(null);
-  const [blockEditor, setBlockEditor] = useState<{ sourceType: 'task' | 'habit'; sourceId: string; title: string; weeklyQuota?: number; initialDate?: string; initialTime?: string } | null>(null);
-  const [blockOccurrence, setBlockOccurrence] = useState<PlannerOccurrence | null>(null);
-  const [externalSheet, setExternalSheet] = useState<PlannerOccurrence | null>(null);
-  const [calendarManager, setCalendarManager] = useState(false);
-  const [toolPanel, setToolPanel] = useState<ToolPanel>(null);
+  const [openEditor, setOpenEditor] = useState<PlannerOpenEditor>({ kind: 'none' });
+  const eventEditor = openEditor.kind === 'event' ? openEditor.state : null;
+  const blockEditor = openEditor.kind === 'block-create' ? openEditor.state : null;
+  const blockOccurrence = openEditor.kind === 'block-edit' ? openEditor.occurrence : null;
+  const externalSheet = openEditor.kind === 'external' ? openEditor.occurrence : null;
+  const calendarManager = openEditor.kind === 'calendars';
+  const toolPanel: ToolPanel = openEditor.kind === 'tray' || openEditor.kind === 'log' ? openEditor.kind : null;
+  const closeEditor = (kind: PlannerOpenEditor['kind']) => setOpenEditor((current) => current.kind === kind ? { kind: 'none' } : current);
+  const setEventEditor = (state: EventEditorState | null) => state ? setOpenEditor({ kind: 'event', state }) : closeEditor('event');
+  const setBlockEditor = (state: BlockEditorState | null) => state ? setOpenEditor({ kind: 'block-create', state }) : closeEditor('block-create');
+  const setBlockOccurrence = (occurrence: PlannerOccurrence | null) => occurrence ? setOpenEditor({ kind: 'block-edit', occurrence }) : closeEditor('block-edit');
+  const setExternalSheet = (occurrence: PlannerOccurrence | null) => occurrence ? setOpenEditor({ kind: 'external', occurrence }) : closeEditor('external');
+  const setCalendarManager = (open: boolean) => open ? setOpenEditor({ kind: 'calendars' }) : closeEditor('calendars');
+  const setToolPanel = (panel: ToolPanel) => panel ? setOpenEditor({ kind: panel }) : setOpenEditor((current) => current.kind === 'tray' || current.kind === 'log' || current.kind === 'calendars' ? { kind: 'none' } : current);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const moreMenuAnchor = useRef<HTMLButtonElement>(null);
   const [pending, startTransition] = useTransition();
@@ -213,7 +220,7 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
     const breakDays = new Set(initialData.breakDays ?? []);
     const blockById = new Map(blocks.map((block) => [block.id, block]));
     return (occurrence: PlannerOccurrence) => {
-      if (occurrence.dateKey >= todayKey) return 0;
+      if (occurrence.dateKey >= todayKey || occurrence.isBreakDay || occurrence.isOneOff) return 0;
       if (occurrence.kind === 'task') {
         const taskId = blockById.get(occurrence.sourceId)?.task_id;
         if (!completedBlockTaskIds || !taskId || completedTasks.has(taskId)) return 0;
@@ -481,7 +488,10 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
     const blockId = occurrence.sourceId;
     const originalDate = originalDateOf(occurrence);
     const stored = initialData.blockExceptions.find((item) => item.block_id === blockId && item.original_date === originalDate);
-    const previous: PlannerBlockExceptionSnapshot | null = stored ? { isSkipped: stored.is_skipped, movedDate: stored.moved_date, startTime: stored.start_time, durationMinutes: stored.duration_minutes, keepInPlace: stored.keep_in_place } : null;
+    const block = initialData.blocks.find((item) => item.id === blockId);
+    const previous: PlannerBlockExceptionSnapshot | null = block?.is_one_off
+      ? { isSkipped: false, movedDate: block.start_date, startTime: block.start_time, durationMinutes: block.duration_minutes, keepInPlace: stored?.keep_in_place ?? false }
+      : stored ? snapshotOf(stored) : null;
     const { title } = occurrence;
     const fromTime = (occurrence.startTime ?? '').slice(0, 5);
     // Only the moved block's own editor closes (focus then goes to the toast); an event editor with unsaved edits, or an
@@ -502,7 +512,10 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
     if (result.error) return result.error;
     if (closing) setBlockOccurrence(null);
     invalidateUndo({ blockId, originalDate });
-    const undo = { blockId, originalDate, occurrenceKey: occurrence.occurrenceKey, previous, expected: result.data && snapshotOf(result.data) };
+    const expected = block?.is_one_off && request.type !== 'skip'
+      ? { ...previous!, movedDate: request.slot.dateKey, startTime: request.slot.startTime }
+      : result.data && snapshotOf(result.data);
+    const undo = { blockId, originalDate, occurrenceKey: occurrence.occurrenceKey, previous, expected };
     if (request.type === 'skip') {
       showToast(`Skipped ${title} ${plannerDayPhrase(occurrence.dateKey, todayKey)} on Planner`, { ...undo, done: `Skip undone. ${title} is back at ${fromTime}.`, failed: `Couldn’t undo. ${title} stays skipped.` }, closing);
       return null;
@@ -539,7 +552,7 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
     }
   };
 
-  return <div className="mx-auto w-full max-w-[112rem] py-1 sm:py-3">
+  return <div className="@container/planner mx-auto w-full max-w-[112rem] py-1 sm:py-3">
     <header className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 sm:gap-x-1.5 sm:px-3 sm:py-4">
       <h1 className="mr-1 text-2xl font-semibold sm:text-3xl">Planner</h1>
       <div className="flex items-center gap-0.5">
@@ -549,16 +562,16 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
       </div>
       <Button variant="secondary" onClick={() => navigate(todayKey)}>Today</Button>
       <div className="flex rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-1" aria-label="Planner range">
-        {(['day', 'week'] as const).map((value) => <button key={value} type="button" onClick={() => changeView(value)} aria-pressed={view === value} className={`min-h-11 rounded-lg px-3 text-sm font-semibold capitalize sm:px-2.5 ${view === value ? 'bg-[var(--card)] text-[var(--primary)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{value}</button>)}
+        {(['day', 'week'] as const).map((value) => <button key={value} type="button" onClick={() => changeView(value)} aria-pressed={view === value} className={`min-h-11 rounded-lg px-3 text-sm font-semibold capitalize sm:px-2.5 ${view === value ? 'bg-[var(--card)] text-[var(--primary-text)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{value}</button>)}
       </div>
       <div className="ml-auto flex items-center gap-2 sm:order-2">
         <button ref={moreMenuAnchor} type="button" aria-label="More planner options" aria-expanded={moreMenuOpen} aria-haspopup="menu" onClick={() => setMoreMenuOpen((open) => !open)} className="flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]"><MoreIcon className="h-5 w-5" /></button>
         <Button onClick={() => setEventEditor({ dateKey: selectedDate, startTime: '09:00', duration: 60 })}><PlusIcon /> <span className="hidden sm:inline">Add event</span><span className="sr-only sm:hidden">Add event</span></Button>
       </div>
-      <div className="flex w-full items-center gap-2 sm:order-1 sm:w-auto">
+      <div className="flex w-full flex-wrap items-center gap-2 sm:order-1 sm:w-auto">
         <span id="planner-zoom-label" className="text-xs font-semibold text-[var(--muted-foreground)] sm:sr-only">Time grid</span>
-        <div role="group" aria-labelledby="planner-zoom-label" className="flex rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-1">
-          {PLANNER_ZOOM_LEVELS.map((value) => <button key={value} type="button" onClick={() => setZoom(value)} aria-pressed={zoom === value} className={`min-h-11 whitespace-nowrap rounded-lg px-2.5 text-sm sm:px-2 font-semibold ${zoom === value ? 'bg-[var(--card)] text-[var(--primary)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{PLANNER_ZOOM_LABELS[value]}</button>)}
+        <div role="group" aria-labelledby="planner-zoom-label" className="flex flex-wrap rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-1">
+          {PLANNER_ZOOM_LEVELS.map((value) => <button key={value} type="button" onClick={() => setZoom(value)} aria-pressed={zoom === value} className={`min-h-11 whitespace-nowrap rounded-lg px-2.5 text-sm sm:px-2 font-semibold ${zoom === value ? 'bg-[var(--card)] text-[var(--primary-text)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{PLANNER_ZOOM_LABELS[value]}</button>)}
         </div>
       </div>
       <FloatingLayer anchorRef={moreMenuAnchor} open={moreMenuOpen} onDismiss={() => setMoreMenuOpen(false)} align="end" className="z-50 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-[0_12px_30px_rgb(48_61_52_/_0.18)]">
@@ -566,7 +579,7 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
           <div className="px-1">
             <p className="mb-1 text-xs font-semibold text-[var(--muted-foreground)]">Time axis</p>
             <div className="flex rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-1" aria-label="Time axis orientation">
-              {(['vertical', 'horizontal'] as const).map((value) => <button key={value} type="button" onClick={() => changeOrientation(value)} aria-pressed={orientation === value} className={`min-h-11 flex-1 rounded-lg px-3 text-sm font-semibold capitalize ${orientation === value ? 'bg-[var(--card)] text-[var(--primary)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{value}</button>)}
+              {(['vertical', 'horizontal'] as const).map((value) => <button key={value} type="button" onClick={() => changeOrientation(value)} aria-pressed={orientation === value} className={`min-h-11 flex-1 rounded-lg px-3 text-sm font-semibold capitalize ${orientation === value ? 'bg-[var(--card)] text-[var(--primary-text)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{value}</button>)}
             </div>
           </div>
           <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); setToolPanel('calendars'); }} className="flex min-h-11 w-full items-center gap-2 rounded-xl px-2 text-left text-sm font-medium hover:bg-[var(--secondary)]"><CalendarIcon /> Calendars</button>
@@ -579,11 +592,11 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
 
     {reminderCues.length > 0 && <div className="mb-3"><ReminderCueStrip cues={reminderCues} headingId="planner-cues-heading" /></div>}
 
-    <nav className="mb-3 grid grid-cols-7 gap-1 xl:hidden" aria-label="Select day">
+    <nav className="mb-3 grid grid-cols-7 gap-px xl:@min-[61rem]/planner:hidden" aria-label="Select day">
       {weekDates.map((dateKey) => {
         const isSelected = dateKey === selectedDate;
         const isToday = dateKey === todayKey;
-        return <button key={dateKey} type="button" onClick={() => navigate(dateKey)} aria-current={isSelected ? 'date' : undefined} className={`min-h-14 rounded-xl border px-1 py-2 text-center ${isSelected ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]' : isToday ? 'border-[var(--border)] bg-[var(--card)] text-[var(--primary)]' : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]'}`}>
+        return <button key={dateKey} type="button" onClick={() => navigate(dateKey)} aria-current={isSelected ? 'date' : undefined} className={`min-h-14 rounded-xl border py-2 text-center ${isSelected ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-text)]' : isToday ? 'border-[var(--border)] bg-[var(--card)] text-[var(--primary-text)]' : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]'}`}>
           <span className="block text-[10px] font-semibold uppercase">{formatCalendarDateKey(dateKey, { weekday: 'narrow' })}</span>
           <strong className="text-sm">{Number(dateKey.slice(-2))}</strong>
           {isToday && <span aria-hidden="true" className="mx-auto mt-0.5 block h-1 w-1 rounded-full bg-[var(--primary)]" />}
@@ -591,13 +604,13 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
       })}
     </nav>
 
-    <div className="mb-3 xl:hidden">
+    <div className="mb-3 xl:@min-[61rem]/planner:hidden">
       <button type="button" onClick={() => setToolPanel('tray')} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-semibold text-[var(--foreground)]"><TaskIcon /> Tray</button>
     </div>
 
-    <div className="grid min-w-0 gap-4 xl:grid-cols-[17rem_minmax(0,1fr)]">
-      <aside className="hidden space-y-3 xl:block xl:sticky xl:top-3 xl:max-h-[calc(100dvh-1.5rem)] xl:overflow-y-auto" aria-label="Planner tools">
-        <UtilityRail data={initialData} selectedDate={selectedDate} onDateChange={navigate} onManageCalendars={() => setCalendarManager(true)} onSchedule={(sourceType, sourceId, title, weeklyQuota) => setBlockEditor({ sourceType, sourceId, title, weeklyQuota })} onDragItem={(item) => { draggedItem.current = item; }} onOpenLog={() => setToolPanel('log')} />
+    <div className="grid min-w-0 gap-4 xl:@min-[61rem]/planner:grid-cols-[17rem_minmax(0,1fr)]">
+      <aside className="hidden space-y-3 xl:@min-[61rem]/planner:block xl:sticky xl:top-3 xl:max-h-[calc(100dvh-1.5rem)] xl:overflow-y-auto" aria-label="Planner tools">
+        <UtilityRail todayKey={todayKey} data={initialData} selectedDate={selectedDate} onDateChange={navigate} onManageCalendars={() => setCalendarManager(true)} onSchedule={(sourceType, sourceId, title, weeklyQuota) => setBlockEditor({ sourceType, sourceId, title, weeklyQuota })} onDragItem={(item) => { draggedItem.current = item; }} onOpenLog={() => setToolPanel('log')} />
       </aside>
       <div className={`min-w-0 ${pending ? 'opacity-65' : ''}`} aria-busy={pending}>
         {!selectedDayHasTimed && <p className="mb-2 text-sm text-[var(--muted-foreground)]">Nothing planned — tap a time to add something</p>}
@@ -611,7 +624,7 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
       router.refresh();
       if (autoResolve && change === 'saved') void runAutoResolve();
     }} />}
-    {blockEditor && <BlockEditor key={`${blockEditor.sourceType}:${blockEditor.sourceId}:${blockEditor.initialDate ?? selectedDate}:${blockEditor.initialTime ?? ''}`} state={blockEditor} occurrences={initialData.occurrences} selectedDate={selectedDate} todayKey={todayKey} onClose={() => setBlockEditor(null)} onSaved={() => { setBlockEditor(null); router.refresh(); }} />}
+    {blockEditor && <BlockEditor breakDays={initialData.breakDays} habit={initialData.dueHabits.find((habit) => habit.id === blockEditor.sourceId)} timeZone={initialData.timeZone} key={`${blockEditor.sourceType}:${blockEditor.sourceId}:${blockEditor.initialDate ?? selectedDate}:${blockEditor.initialTime ?? ''}`} state={blockEditor} occurrences={initialData.occurrences} selectedDate={selectedDate} todayKey={todayKey} onClose={() => setBlockEditor(null)} onSaved={() => { setBlockEditor(null); router.refresh(); }} />}
     {blockOccurrence && <BlockOccurrenceEditor key={blockOccurrence.occurrenceKey} occurrence={blockOccurrence} data={initialData} doneControl={doneControlFor(blockOccurrence)} todayKey={todayKey} conflict={{ search: slotSearch, onResolve: resolveConflict }} autoMove={autoMoves.get(blockOccurrence.occurrenceKey)} onMoveBack={moveBack} onClose={() => setBlockOccurrence(null)} onSaved={(touched) => {
       setBlockOccurrence(null);
       if (touched) invalidateUndo(touched);
@@ -620,11 +633,11 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
     {/* The sheet follows the loaded data, so a block moved out of the way drops off its list. */}
     {externalSheet && <ExternalEventSheet key={externalSheet.occurrenceKey} occurrence={initialData.occurrences.find((item) => item.occurrenceKey === externalSheet.occurrenceKey) ?? externalSheet} conflict={{ search: slotSearch, onResolve: resolveConflict }} onClose={() => setExternalSheet(null)} />}
     <PlannerUndoToast toast={toast} onDismiss={dismissToast} />
-    <CalendarManager isOpen={calendarManager || toolPanel === 'calendars'} calendars={initialData.calendars} onClose={() => { setCalendarManager(false); setToolPanel(null); }} onChanged={() => router.refresh()} />
+    <CalendarManager isOpen={calendarManager} calendars={initialData.calendars} onClose={() => { setCalendarManager(false); setToolPanel(null); }} onChanged={() => router.refresh()} />
     <Modal isOpen={toolPanel === 'tray'} onClose={() => setToolPanel(null)} title="Tray" size="lg">
       <div className="space-y-5">
         <section aria-label="Tasks"><h3 className="text-sm font-semibold">Tasks</h3><TaskTray data={initialData} selectedDate={selectedDate} onSchedule={(id, title) => { setToolPanel(null); setBlockEditor({ sourceType: 'task', sourceId: id, title }); }} /></section>
-        <section aria-label="Due habits"><h3 className="text-sm font-semibold">Due habits</h3><HabitTray data={initialData} onSchedule={(id, title, weeklyQuota) => { setToolPanel(null); setBlockEditor({ sourceType: 'habit', sourceId: id, title, weeklyQuota }); }} /></section>
+        <section aria-label="Habits"><h3 className="text-sm font-semibold">Habits</h3><HabitTray onDragItem={(item) => { draggedItem.current = item; }} todayKey={todayKey} data={initialData} onSchedule={(id, title, weeklyQuota) => { setToolPanel(null); setBlockEditor({ sourceType: 'habit', sourceId: id, title, weeklyQuota }); }} /></section>
       </div>
     </Modal>
     <Modal isOpen={toolPanel === 'log'} onClose={() => setToolPanel(null)} title="Daily log" size="lg"><DailyLogPanel key={selectedDate} data={initialData} onChanged={() => router.refresh()} onLeave={(logId) => { void saveClosedLog(logId); }} /></Modal>
@@ -632,17 +645,17 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
 }
 type DragItem = { sourceType: 'task' | 'habit'; sourceId: string; title: string; weeklyQuota?: number };
 
-function UtilityRail({ data, selectedDate, onDateChange, onManageCalendars, onSchedule, onDragItem, onOpenLog }: { data: PlannerWeekData; selectedDate: string; onDateChange: (date: string) => void; onManageCalendars: () => void; onSchedule: (type: 'task' | 'habit', id: string, title: string, weeklyQuota?: number) => void; onDragItem?: (item: DragItem) => void; onOpenLog: () => void }) {
+function UtilityRail({ todayKey, data, selectedDate, onDateChange, onManageCalendars, onSchedule, onDragItem, onOpenLog }: { todayKey: string; data: PlannerWeekData; selectedDate: string; onDateChange: (date: string) => void; onManageCalendars: () => void; onSchedule: (type: 'task' | 'habit', id: string, title: string, weeklyQuota?: number) => void; onDragItem?: (item: DragItem) => void; onOpenLog: () => void }) {
   return <>
     <RailCard title="Jump to a day"><input type="date" value={selectedDate} onChange={(event) => onDateChange(event.target.value)} className="mt-3 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 text-sm" /></RailCard>
-    <RailCard title="Calendars" action={<button type="button" onClick={onManageCalendars} className="min-h-11 text-sm font-semibold text-[var(--primary)]">Manage</button>}>
+    <RailCard title="Calendars" action={<button type="button" onClick={onManageCalendars} className="min-h-11 text-sm font-semibold text-[var(--primary-text)]">Manage</button>}>
       <div className="mt-2 space-y-1">{data.calendars.map((calendar) => <CalendarVisibility key={calendar.id} calendar={calendar} />)}</div>
-      {data.externalCalendars.length > 0 && <div className="mt-2 border-t border-[var(--border)] pt-2"><p className="px-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Read-only connections</p>{data.externalCalendars.map((calendar) => { const provider = data.externalConnections.find((item) => item.id === calendar.connection_id)?.provider; return <div key={calendar.id} className="flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm"><span aria-hidden="true" className="h-3 w-3 rounded-full" data-color={calendar.color_token} style={{ background: 'var(--planner-color)' }} /><span className="min-w-0 flex-1 truncate">{calendar.name}</span><span className="text-[10px] font-semibold text-[var(--muted-foreground)]">{provider === 'microsoft' ? 'Outlook' : 'Google'}</span>{calendar.is_private && <LockIcon />}</div>; })}<Link href="/settings/planner" className="mt-1 inline-flex min-h-11 items-center text-xs font-semibold text-[var(--primary)]">Connection settings <ChevronRightIcon /></Link></div>}
+      {data.externalCalendars.length > 0 && <div className="mt-2 border-t border-[var(--border)] pt-2"><p className="px-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Read-only connections</p>{data.externalCalendars.map((calendar) => { const provider = data.externalConnections.find((item) => item.id === calendar.connection_id)?.provider; return <div key={calendar.id} className="flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm"><span aria-hidden="true" className="h-3 w-3 rounded-full" data-color={calendar.color_token} style={{ background: 'var(--planner-color)' }} /><span className="min-w-0 flex-1 truncate">{calendar.name}</span><span className="text-[10px] font-semibold text-[var(--muted-foreground)]">{provider === 'microsoft' ? 'Outlook' : 'Google'}</span>{calendar.is_private && <LockIcon />}</div>; })}<Link href="/settings/planner" className="mt-1 inline-flex min-h-11 items-center text-xs font-semibold text-[var(--primary-text)]">Connection settings <ChevronRightIcon /></Link></div>}
     </RailCard>
     <RailCard title="Task tray"><TaskTray data={data} selectedDate={selectedDate} onSchedule={(id, title) => onSchedule('task', id, title)} onDragItem={onDragItem} /></RailCard>
-    <RailCard title="Due habits"><HabitTray data={data} onSchedule={(id, title, weeklyQuota) => onSchedule('habit', id, title, weeklyQuota)} onDragItem={onDragItem} /></RailCard>
-    <RailCard title="Daily reflection"><p className="mt-2 text-xs text-[var(--muted-foreground)]">{data.dayLog ? `${data.dayLog.template_name} started` : `${data.dayLogTemplate?.name ?? 'Daily log'} is ready`}</p>{data.privateLogNotice && <p className="mt-2 flex gap-1 text-xs text-[var(--muted-foreground)]"><LockIcon /> Private log details stay hidden while Private is locked.</p>}<button type="button" onClick={onOpenLog} className="mt-2 min-h-11 text-sm font-semibold text-[var(--primary)]">{data.dayLog ? 'Open daily log' : 'Start daily log'}</button></RailCard>
-    <RailCard title="Journal"><p className="mt-2 text-sm text-[var(--muted-foreground)]">{data.journalExists ? 'An entry exists for this day.' : 'No journal entry yet.'}</p><Link href={`/journal/${selectedDate}${data.journalExists ? '' : '/edit'}`} className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-[var(--primary)]">{data.journalExists ? 'Open entry' : 'Write entry'} <ChevronRightIcon /></Link></RailCard>
+    <RailCard title="Habits"><HabitTray inRail todayKey={todayKey} data={data} onSchedule={(id, title, weeklyQuota) => onSchedule('habit', id, title, weeklyQuota)} onDragItem={onDragItem} /></RailCard>
+    <RailCard title="Daily reflection"><p className="mt-2 text-xs text-[var(--muted-foreground)]">{data.dayLog ? `${data.dayLog.template_name} started` : `${data.dayLogTemplate?.name ?? 'Daily log'} is ready`}</p>{data.privateLogNotice && <p className="mt-2 flex gap-1 text-xs text-[var(--muted-foreground)]"><LockIcon /> Private log details stay hidden while Private is locked.</p>}<button type="button" onClick={onOpenLog} className="mt-2 min-h-11 text-sm font-semibold text-[var(--primary-text)]">{data.dayLog ? 'Open daily log' : 'Start daily log'}</button></RailCard>
+    <RailCard title="Journal"><p className="mt-2 text-sm text-[var(--muted-foreground)]">{data.journalExists ? 'An entry exists for this day.' : 'No journal entry yet.'}</p><Link href={`/journal/${selectedDate}${data.journalExists ? '' : '/edit'}`} className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-[var(--primary-text)]">{data.journalExists ? 'Open entry' : 'Write entry'} <ChevronRightIcon /></Link></RailCard>
   </>;
 }
 
@@ -665,24 +678,9 @@ function CalendarVisibility({ calendar }: { calendar: PlannerCalendar }) {
 function TaskTray({ data, selectedDate, onSchedule, onDragItem }: { data: PlannerWeekData; selectedDate: string; onSchedule: (id: string, title: string) => void; onDragItem?: (item: DragItem) => void }) {
   const [tab, setTab] = useState<'due' | 'all'>('due');
   const tasks = tab === 'due' ? data.openTasks.filter((task) => task.task_date <= selectedDate) : data.openTasks;
-  return <div className="mt-2"><div className="flex rounded-lg bg-[var(--secondary)] p-1">{([['due', 'Due & carryover'], ['all', 'All open']] as const).map(([value, label]) => <button key={value} type="button" onClick={() => setTab(value)} className={`min-h-11 flex-1 rounded-md px-1 text-[11px] font-semibold ${tab === value ? 'bg-[var(--card)] text-[var(--primary)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{label}</button>)}</div><div className="mt-2 max-h-72 space-y-2 overflow-y-auto">{tasks.length ? tasks.map((task) => <div key={task.id} draggable={Boolean(onDragItem)} onDragStart={onDragItem ? (event) => { onDragItem({ sourceType: 'task', sourceId: task.id, title: task.name }); if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'copy'; event.dataTransfer.setData('text/plain', task.name); } } : undefined} className={`flex items-center gap-2 rounded-lg bg-[var(--secondary)] p-2 ${onDragItem ? 'cursor-grab active:cursor-grabbing' : ''}`}><span className="min-w-0 flex-1 truncate text-xs font-medium">{task.name}</span><button type="button" onClick={() => onSchedule(task.id, task.name)} className="planner-rail-action min-h-11 rounded-lg px-2 text-xs font-semibold text-[var(--primary)]">Schedule</button></div>) : <p className="py-2 text-xs text-[var(--muted-foreground)]">No open tasks here.</p>}</div></div>;
+  return <div className="mt-2"><div className="flex rounded-lg bg-[var(--secondary)] p-1">{([['due', 'Due & carryover'], ['all', 'All open']] as const).map(([value, label]) => <button key={value} type="button" onClick={() => setTab(value)} className={`min-h-11 flex-1 rounded-md px-1 text-[11px] font-semibold ${tab === value ? 'bg-[var(--card)] text-[var(--primary-text)] shadow-sm' : 'text-[var(--muted-foreground)]'}`}>{label}</button>)}</div><div className="mt-2 max-h-72 space-y-2 overflow-y-auto in-[[role=dialog]]:max-h-none in-[[role=dialog]]:overflow-visible">{tasks.length ? tasks.map((task) => <div key={task.id} draggable={Boolean(onDragItem)} onDragStart={onDragItem ? (event) => { onDragItem({ sourceType: 'task', sourceId: task.id, title: task.name }); if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'copy'; event.dataTransfer.setData('text/plain', task.name); } } : undefined} className={`flex items-center gap-2 rounded-lg bg-[var(--secondary)] p-2 ${onDragItem ? 'cursor-grab active:cursor-grabbing' : ''}`}><span className="min-w-0 flex-1 truncate text-xs font-medium">{task.name}</span><button type="button" onClick={() => onSchedule(task.id, task.name)} className="planner-rail-action min-h-11 rounded-lg px-2 text-xs font-semibold text-[var(--primary-text)]">Schedule</button></div>) : <p className="py-2 text-xs text-[var(--muted-foreground)]">No open tasks here.</p>}</div></div>;
 }
 
-function HabitTray({ data, onSchedule, onDragItem }: { data: PlannerWeekData; onSchedule: (id: string, title: string, weeklyQuota?: number) => void; onDragItem?: (item: DragItem) => void }) {
-  return <div className="mt-2 max-h-72 space-y-2 overflow-y-auto">{data.dueHabits.length ? data.dueHabits.map((habit) => {
-    const weeklyQuota = habit.schedule_type === 'times_per_week' ? weeklyQuotaOf(habit) : undefined;
-    return <div key={habit.id} draggable={Boolean(onDragItem)} onDragStart={onDragItem ? (event) => { onDragItem({ sourceType: 'habit', sourceId: habit.id, title: habit.name, weeklyQuota }); if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'copy'; event.dataTransfer.setData('text/plain', habit.name); } } : undefined} className={`flex items-center gap-2 rounded-lg bg-[var(--secondary)] p-2 ${onDragItem ? 'cursor-grab active:cursor-grabbing' : ''}`}><span className="min-w-0 flex-1 truncate text-xs font-medium">{habit.name}</span><button type="button" onClick={() => onSchedule(habit.id, habit.name, weeklyQuota)} className="planner-rail-action min-h-11 rounded-lg px-2 text-xs font-semibold text-[var(--primary)]">Plan</button></div>;
-  }) : <p className="py-2 text-xs text-[var(--muted-foreground)]">No habits due.</p>}</div>;
-}
-
-type ConflictTools = { search: PlannerSlotSearch; onResolve: PlannerConflictHandler };
-
-/** The saved occurrence when the editor's draft still matches its date, time and length (its conflicts are still current). */
-function unchangedSaved(occurrence: PlannerOccurrence | undefined, items: PlannerOccurrence[], draft: { date: string; time: string; duration: number }) {
-  const saved = occurrence && items.find((item) => item.occurrenceKey === occurrence.occurrenceKey);
-  if (!saved || saved.isAllDay || !saved.conflictsWith?.length) return undefined;
-  return saved.dateKey === draft.date && (saved.startTime ?? '').slice(0, 5) === draft.time && saved.durationMinutes === draft.duration ? saved : undefined;
-}
 
 function EventEditor({ openState, data, conflict, movedOff = [], onClose, onSaved }: { openState: { occurrence?: PlannerOccurrence; dateKey: string; startTime: string; duration: number }; data: PlannerWeekData; conflict?: ConflictTools; movedOff?: PlannerAutoMove[]; onClose: () => void; onSaved: (change: 'saved' | 'deleted') => void }) {
   const occurrence = openState.occurrence;
@@ -692,9 +690,10 @@ function EventEditor({ openState, data, conflict, movedOff = [], onClose, onSave
   const [title, setTitle] = useState(occurrence?.title ?? event?.title ?? '');
   const [calendarId, setCalendarId] = useState(event?.calendar_id ?? data.calendars.find((item) => item.is_default)?.id ?? data.calendars[0]?.id ?? '');
   const [date, setDate] = useState(occurrence?.dateKey ?? openState.dateKey);
-  const [time, setTime] = useState((occurrence?.startTime ?? event?.start_time ?? openState.startTime).slice(0, 5));
-  const [duration, setDuration] = useState(occurrence?.durationMinutes ?? event?.duration_minutes ?? openState.duration);
-  const [allDay, setAllDay] = useState(event?.is_all_day ?? false);
+  const [time, setTime] = useState(event?.is_all_day ? '09:00' : (occurrence?.startTime ?? event?.start_time ?? openState.startTime).slice(0, 5));
+  const [duration, setDuration] = useState(event?.is_all_day ? 30 : occurrence?.durationMinutes ?? event?.duration_minutes ?? openState.duration);
+  const reminderModes = useReminderModes(event?.is_all_day ?? false, event?.reminder_offsets ?? []);
+  const { allDay, setAllDay, reminders, setReminders } = reminderModes;
   const [allDayDays, setAllDayDays] = useState(occurrence?.isAllDay ? calendarDaysBetween(occurrence.dateKey, occurrence.endDateKey) + 1 : event?.all_day_duration_days ?? 1);
   // The opened occurrence's own text; null there means it was cleared for this day.
   const [location, setLocation] = useState((occurrence?.location === undefined ? event?.location : occurrence.location) ?? '');
@@ -710,7 +709,6 @@ function EventEditor({ openState, data, conflict, movedOff = [], onClose, onSave
   const [endMode, setEndMode] = useState<'never' | 'until' | 'count'>(recurrenceValue?.until ? 'until' : recurrenceValue?.count ? 'count' : 'never');
   const [until, setUntil] = useState(recurrenceValue?.until ?? '');
   const [count, setCount] = useState(recurrenceValue?.count ?? 10);
-  const [reminders, setReminders] = useState<number[]>(event?.reminder_offsets ?? []);
   const [scope, setScope] = useState<PlannerSeriesScope>(event?.recurrence ? 'occurrence' : 'series');
   const [error, setError] = useState<string | null>(null);
   // An exception can't hold these: they belong to the whole series, so a one-time change goes back to the saved ones.
@@ -718,9 +716,8 @@ function EventEditor({ openState, data, conflict, movedOff = [], onClose, onSave
   const changeScope = (next: PlannerSeriesScope) => {
     setScope(next);
     if (next !== 'occurrence' || !event) return;
-    setAllDay(event.is_all_day);
+    reminderModes.reset(event.is_all_day, event.reminder_offsets);
     setCalendarId(event.calendar_id);
-    setReminders(event.reminder_offsets);
   };
   const durationField = useDurationField(duration, setDuration, 2880);
   const [pending, startTransition] = useTransition();
@@ -756,13 +753,14 @@ function EventEditor({ openState, data, conflict, movedOff = [], onClose, onSave
   return <Modal isOpen onClose={onClose} title={event ? 'Edit event' : 'New event'} size="xl">
     <div className="space-y-4">
       <Field label="Title"><input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} required autoFocus className="planner-input" /></Field>
-      <div className="grid gap-4 sm:grid-cols-2"><Field label="Calendar"><Select value={calendarId} disabled={seriesFieldsLocked} onChange={(e) => setCalendarId(e.target.value)} className="planner-input disabled:opacity-60">{data.calendars.map((calendar) => <option key={calendar.id} value={calendar.id}>{calendar.name}</option>)}</Select></Field><label className={`flex min-h-11 items-center gap-2 pt-6 text-sm font-medium ${seriesFieldsLocked ? 'opacity-60' : ''}`}><input type="checkbox" checked={allDay} disabled={seriesFieldsLocked} onChange={(e) => setAllDay(e.target.checked)} /> All-day event</label></div>
+      <div className="grid gap-4 sm:grid-cols-2"><Field label="Calendar"><Select value={calendarId} disabled={seriesFieldsLocked} onChange={(e) => setCalendarId(e.target.value)} className="planner-input disabled:opacity-60">{data.calendars.map((calendar) => <option key={calendar.id} value={calendar.id}>{calendar.name}</option>)}</Select></Field><label className={`flex min-h-11 items-center gap-2 sm:pt-6 text-sm font-medium ${seriesFieldsLocked ? 'opacity-60' : ''}`}><input type="checkbox" role="switch" className="planner-switch" checked={allDay} disabled={seriesFieldsLocked} onChange={(e) => setAllDay(e.target.checked)} /> All-day event</label></div>
       <div className="grid gap-4 sm:grid-cols-3"><Field label="Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="planner-input" /></Field>{allDay ? <Field label="Days"><input type="number" min={1} max={366} value={allDayDays} onChange={(e) => setAllDayDays(Number(e.target.value))} className="planner-input" /></Field> : <><Field label="Start time"><input type="time" step={300} value={time} onChange={(e) => setTime(e.target.value)} className="planner-input" /></Field>{durationField.render('Minutes')}</>}</div>
       {savedConflict && conflict && <EventConflictPanel occurrence={savedConflict} search={conflict.search} onAction={conflict.onResolve} />}
       {!savedConflict && !draftConflicts.length && movedOff.length > 0 && <p className="rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-3 text-sm text-[var(--foreground)]">No conflicts. {joinTitles(movedOff.map((move, index) => `${move.title}${index === 0 ? ' was moved' : ''} to ${move.to.startTime}`))}.</p>}
       <div className="grid gap-4 sm:grid-cols-2"><Field label="Location"><input value={location} onChange={(e) => setLocation(e.target.value)} maxLength={500} className="planner-input" /></Field><Field label="Repeat"><Select value={repeat} onChange={(e) => setRepeat(e.target.value as typeof repeat)} className="planner-input"><option value="none">Does not repeat</option><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option><option value="YEARLY">Yearly</option></Select></Field></div>
       {repeat !== 'none' && <fieldset className="rounded-xl border border-[var(--border)] p-3"><legend className="px-1 text-sm font-semibold">Recurrence</legend><div className="grid gap-3 sm:grid-cols-2"><Field label="Every"><div className="flex items-center gap-2"><input type="number" min={1} max={999} value={interval} onChange={(e) => setInterval(Number(e.target.value))} className="planner-input" /><span className="text-sm lowercase">{repeat}</span></div></Field>{(repeat === 'MONTHLY' || repeat === 'YEARLY') && <Field label="Month day (negative counts from end)"><input type="number" min={-31} max={31} value={monthDay} onChange={(e) => setMonthDay(e.target.value ? Number(e.target.value) : '')} className="planner-input" /></Field>}</div>{repeat === 'WEEKLY' && <WeekdayChoices values={weekdays} onChange={setWeekdays} />}<details className="mt-3 rounded-xl bg-[var(--secondary)] p-3"><summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Advanced recurrence controls</summary>{repeat !== 'DAILY' && repeat !== 'WEEKLY' && <><p className="mb-2 text-xs font-semibold text-[var(--muted-foreground)]">Weekdays</p><WeekdayChoices values={weekdays} onChange={setWeekdays} /></>}{repeat === 'YEARLY' && <fieldset className="mt-3"><legend className="text-xs font-semibold text-[var(--muted-foreground)]">Months</legend><div className="mt-2 grid grid-cols-6 gap-1">{Array.from({ length: 12 }, (_, index) => index + 1).map((month) => <label key={month} className={`flex min-h-11 items-center justify-center rounded-lg border text-xs ${months.includes(month) ? 'border-[var(--primary)] bg-[var(--primary-soft)]' : 'border-[var(--border)]'}`}><input type="checkbox" className="sr-only" checked={months.includes(month)} onChange={() => setMonths((items) => items.includes(month) ? items.filter((item) => item !== month) : [...items, month])} />{month}</label>)}</div></fieldset>}<div className="mt-3 grid gap-3 sm:grid-cols-3"><Field label="Ordinal weekday"><Select value={ordinalWeekday} onChange={(event) => setOrdinalWeekday(event.target.value as typeof ordinalWeekday)} className="planner-input"><option value="">None</option>{weekdayCodes.map((day) => <option key={day}>{day}</option>)}</Select></Field><Field label="Ordinal (-5 to 5)"><input type="number" min={-5} max={5} value={ordinal} onChange={(event) => setOrdinal(event.target.value ? Number(event.target.value) : '')} className="planner-input" /></Field><Field label="Set position"><input type="number" min={-366} max={366} value={setPosition} onChange={(event) => setSetPosition(event.target.value ? Number(event.target.value) : '')} className="planner-input" /></Field></div><p className="mt-2 text-xs text-[var(--muted-foreground)]">Negative values count from the end, such as −1 for the last matching weekday.</p></details><div className="mt-3 grid gap-3 sm:grid-cols-2"><Field label="Ends"><Select value={endMode} onChange={(e) => setEndMode(e.target.value as typeof endMode)} className="planner-input"><option value="never">Never</option><option value="until">On date</option><option value="count">After occurrences</option></Select></Field>{endMode === 'until' && <Field label="Until"><input type="date" value={until} onChange={(e) => setUntil(e.target.value)} className="planner-input" /></Field>}{endMode === 'count' && <Field label="Count"><input type="number" min={1} max={10000} value={count} onChange={(e) => setCount(Number(e.target.value))} className="planner-input" /></Field>}</div></fieldset>}
-      <fieldset disabled={seriesFieldsLocked} className="disabled:opacity-60"><legend className="text-sm font-semibold">Remind me</legend><ReminderChoiceGroups values={reminders} onChange={setReminders} /></fieldset>
+      <ReminderPicker values={reminders} onChange={setReminders} isAllDay={allDay} disabled={seriesFieldsLocked} />
+      {reminderModes.notice && <p role="status" className="text-xs text-[var(--muted-foreground)]">Reminders now use the selected mode. Switching back restores your previous choices.</p>}
       {seriesFieldsLocked && <p className="text-xs text-[var(--muted-foreground)]">Repeat, all-day, calendar and reminders apply to every time. Choose “Entire series” to change them.</p>}
       <Field label="Notes"><textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} maxLength={10000} className="planner-input resize-y" /></Field>
       {event?.recurrence && <Field label="Apply changes to"><Select value={scope} onChange={(e) => changeScope(e.target.value as PlannerSeriesScope)} className="planner-input"><option value="occurrence">This occurrence</option><option value="following">This and following</option><option value="series">Entire series</option></Select><p className="mt-1 text-xs text-[var(--muted-foreground)]">Changing the recurrence pattern clears affected future exceptions.</p></Field>}
@@ -773,24 +771,7 @@ function EventEditor({ openState, data, conflict, movedOff = [], onClose, onSave
   </Modal>;
 }
 
-type BlockEditorState = { sourceType: 'task' | 'habit'; sourceId: string; title: string; weeklyQuota?: number; initialDate?: string; initialTime?: string };
 
-const MAX_REMINDERS = 8;
-function reminderLabel(offset: number) {
-  const n = Math.abs(offset);
-  return `${n % 1440 === 0 ? `${n / 1440} d` : n % 60 === 0 ? `${n / 60} h` : `${n} min`}${offset < 0 ? ' after' : ''}`;
-}
-
-/** Before/after-start reminder chips from the shared choice list; offsets without a chip are shown as extra checked chips so they can be removed. */
-function ReminderChoiceGroups({ values, onChange }: { values: number[]; onChange: (values: number[]) => void }) {
-  const id = useId();
-  const full = values.length >= MAX_REMINDERS;
-  return <>{([['before', 'Before'], ['after', 'After start']] as const).map(([group, heading]) => {
-    const choices = REMINDER_CHOICES.filter((choice) => choice.group === group);
-    const extras = values.filter((value) => (value < 0) === (group === 'after') && !REMINDER_CHOICES.some((choice) => choice.value === value)).map((value) => ({ value, label: reminderLabel(value) }));
-    return <div key={group} role="group" aria-labelledby={`${id}-${group}`} className="mt-2"><p id={`${id}-${group}`} className="text-xs font-semibold text-[var(--muted-foreground)]">{heading}</p><div className="mt-1 flex flex-wrap gap-2">{[...choices, ...extras].map(({ value, label }) => <label key={value} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-xs transition-colors has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 has-[:checked]:border-[color:color-mix(in_srgb,var(--primary)_45%,transparent)] has-[:checked]:bg-[var(--primary-soft)] has-[:checked]:text-[var(--primary-text)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--ring)]"><input type="checkbox" className="sr-only" checked={values.includes(value)} disabled={full && !values.includes(value)} onChange={() => onChange(values.includes(value) ? values.filter((item) => item !== value) : [...values, value])} />{label}</label>)}</div></div>;
-  })}{full && <p className="mt-2 text-xs text-[var(--muted-foreground)]">Up to {MAX_REMINDERS} reminders.</p>}</>;
-}
 
 /** Opens an already-planned habit/task block in the full scheduling form (same fields as scheduling a new one). */
 function BlockOccurrenceEditor({ occurrence, data, doneControl, todayKey, conflict, autoMove, onMoveBack, onClose, onSaved }: { occurrence: PlannerOccurrence; data: PlannerWeekData; doneControl: ReactNode; todayKey: string; conflict?: ConflictTools; autoMove?: PlannerAutoMove; onMoveBack?: (move: PlannerAutoMove) => Promise<string | null>; onClose: () => void; onSaved: (touched?: TouchedBlock) => void }) {
@@ -798,90 +779,7 @@ function BlockOccurrenceEditor({ occurrence, data, doneControl, todayKey, confli
   const habit = block?.habit_id ? data.blockHabits.find((item) => item.id === block.habit_id) : undefined;
   const weeklyQuota = habit?.schedule_type === 'times_per_week' ? weeklyQuotaOf(habit) : undefined;
   const state: BlockEditorState = { sourceType: occurrence.kind === 'task' ? 'task' : 'habit', sourceId: block?.task_id ?? block?.habit_id ?? '', title: occurrence.title, weeklyQuota, initialDate: occurrence.dateKey, initialTime: (occurrence.startTime ?? '09:00').slice(0, 5) };
-  return <BlockEditor state={state} occurrences={data.occurrences} selectedDate={occurrence.dateKey} todayKey={todayKey} occurrence={occurrence} block={block} doneControl={doneControl} conflict={conflict} autoMove={autoMove} onMoveBack={onMoveBack} onClose={onClose} onSaved={onSaved} />;
-}
-
-function BlockEditor({ state, occurrences, selectedDate, todayKey, occurrence, block, doneControl, conflict, autoMove, onMoveBack, onClose, onSaved }: { state: BlockEditorState; occurrences: PlannerOccurrence[]; selectedDate: string; todayKey: string; occurrence?: PlannerOccurrence; block?: PlannerBlock; doneControl?: ReactNode; conflict?: ConflictTools; autoMove?: PlannerAutoMove; onMoveBack?: (move: PlannerAutoMove) => Promise<string | null>; onClose: () => void; onSaved: (touched?: TouchedBlock) => void }) {
-  const editing = Boolean(occurrence && block);
-  const originalDate = occurrence ? originalDateOf(occurrence) : '';
-  const [date, setDate] = useState(state.initialDate ?? selectedDate);
-  const [time, setTime] = useState(state.initialTime ?? '09:00');
-  const [duration, setDuration] = useState(occurrence?.durationMinutes ?? block?.duration_minutes ?? 30);
-  const [reminders, setReminders] = useState<number[]>(block?.reminder_offsets ?? []);
-  const [weekdays, setWeekdays] = useState<number[]>(block?.quota_weekdays ?? []);
-  const [scope, setScope] = useState<BlockEditScope>('occurrence');
-  const [error, setError] = useState<string | null>(null);
-  const durationField = useDurationField(duration, setDuration, 1440);
-  const [pending, startTransition] = useTransition();
-  const isHabit = state.sourceType === 'habit';
-  // The done control is the first button in the body; open on the item name instead so a key-up from the opening keypress cannot toggle it.
-  const nameRef = useRef<HTMLParagraphElement>(null);
-  const draftConflicts = useMemo(
-    () => findDraftConflicts({ kind: state.sourceType, dateKey: date, startTime: time, durationMinutes: duration, excludeKey: occurrence?.occurrenceKey }, occurrences),
-    [date, duration, occurrence?.occurrenceKey, occurrences, state.sourceType, time],
-  );
-  const savedConflict = conflict && editing ? unchangedSaved(occurrence, occurrences, { date, time, duration }) : undefined;
-  // A one-time change only moves/resizes this occurrence; reminders and preferred days belong to the whole schedule.
-  const seriesFieldsLocked = editing && isHabit && scope === 'occurrence';
-  const dateLocked = editing && isHabit && scope === 'series';
-  // `touched`: the block day(s) the write changes, so an Undo offered for them is withdrawn.
-  const run = (action: () => Promise<{ error: string | null }>, touched?: TouchedBlock) => startTransition(async () => { setError(null); const result = await settled(action); if (result.error) setError(result.error); else onSaved(touched); });
-  const save = () => { if (durationField.check()) send(); };
-  const send = () => {
-    const plan = planBlockSave({ type: state.sourceType, id: state.sourceId }, { date, time, duration, reminders, weekdays }, editing ? { block: block!, originalDate, scope } : undefined);
-    if (plan.action === 'create') return run(() => createPlannerBlock(plan.input));
-    if (plan.action === 'update') return run(() => updatePlannerBlock(plan.id, plan.input), { blockId: plan.id, originalDate: null });
-    return run(() => setPlannerBlockException(plan.id, plan.originalDate, plan.input), { blockId: plan.id, originalDate: plan.originalDate });
-  };
-  const skipOrRemove = () => run(() => isHabit ? setPlannerBlockException(block!.id, originalDate, { skipped: true }) : deletePlannerBlock(block!.id), { blockId: block!.id, originalDate: isHabit ? originalDate : null });
-  const removeSchedule = () => run(() => deletePlannerBlock(block!.id), { blockId: block!.id, originalDate: null });
-  const title = editing ? (isHabit ? 'Edit habit block' : 'Edit work session') : (isHabit ? 'Plan habit time' : 'Schedule work session');
-  return <Modal isOpen onClose={onClose} title={title} initialFocusRef={doneControl ? nameRef : undefined}><div className="space-y-4">
-    <p ref={nameRef} tabIndex={-1} className="font-semibold outline-none">{state.title}</p>
-    {doneControl && <div className="border-b border-[var(--border)] pb-4">{doneControl}</div>}
-    {editing && isHabit && <fieldset><legend className="text-sm font-semibold">Apply changes to</legend><div className="mt-2 grid grid-cols-2 gap-2">{([['occurrence', 'This time only'], ['series', 'All future times']] as const).map(([value, label]) => <label key={value} className={`flex min-h-11 cursor-pointer items-center justify-center rounded-lg border px-3 text-sm font-medium ${scope === value ? 'border-[var(--primary)] bg-[var(--primary-soft)]' : 'border-[var(--border)]'}`}><input type="radio" name="block-scope" className="sr-only" checked={scope === value} onChange={() => setScope(value)} />{label}</label>)}</div></fieldset>}
-    <div className="grid gap-3 sm:grid-cols-2"><Field label="Date"><input type="date" value={date} disabled={dateLocked} onChange={(e) => setDate(e.target.value)} className="planner-input disabled:opacity-60" />{!dateLocked && <div className="mt-2"><DateChips todayKey={todayKey} value={date} onSelect={setDate} /></div>}{dateLocked && <p className="mt-1 text-xs text-[var(--muted-foreground)]">Every time follows the habit’s schedule.</p>}</Field><Field label="Start time"><input type="time" step={300} value={time} onChange={(e) => setTime(e.target.value)} className="planner-input" /></Field></div>
-    {durationField.render('Duration (minutes)')}
-    {autoMove && onMoveBack && <AutoMovedPanel move={autoMove} todayKey={todayKey} onMoveBack={onMoveBack} />}
-    {savedConflict && conflict && <BlockConflictPanel occurrence={savedConflict} search={conflict.search} onAction={conflict.onResolve} />}
-    {state.weeklyQuota && <fieldset disabled={seriesFieldsLocked} className="disabled:opacity-60"><legend className="text-sm font-semibold">Choose {state.weeklyQuota} preferred weekday{state.weeklyQuota === 1 ? '' : 's'}</legend><div className="mt-2 grid grid-cols-7 gap-1">{['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((label, index) => <label key={index} className={`flex min-h-11 items-center justify-center rounded-lg border text-xs font-semibold ${weekdays.includes(index) ? 'border-[var(--primary)] bg-[var(--primary-soft)]' : 'border-[var(--border)]'}`}><input type="checkbox" className="sr-only" checked={weekdays.includes(index)} onChange={() => setWeekdays((items) => items.includes(index) ? items.filter((item) => item !== index) : [...items, index])} />{label}</label>)}</div><p className="mt-2 text-xs text-[var(--muted-foreground)]">The number of selected days must match this habit’s weekly quota.</p></fieldset>}
-    <fieldset disabled={seriesFieldsLocked} className="disabled:opacity-60"><legend className="text-sm font-semibold">Reminders</legend><ReminderChoiceGroups values={reminders} onChange={setReminders} /></fieldset>
-    {seriesFieldsLocked && <p className="text-xs text-[var(--muted-foreground)]">Reminders{state.weeklyQuota ? ' and preferred days' : ''} apply to every time. Choose “All future times” to change them.</p>}
-    {!savedConflict && <ConflictNotice clashes={draftConflicts} />}
-    {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
-    {editing && !isHabit && <p className="text-xs text-[var(--muted-foreground)]">Moving or removing this session never changes the task’s due date or completion.</p>}
-  </div><ModalFooter danger={editing ? <>
-    <Button variant="danger" disabled={pending} onClick={skipOrRemove}>{isHabit ? 'Skip this time' : 'Remove session'}</Button>
-    {isHabit && <Button variant="ghost" disabled={pending} onClick={removeSchedule}>Remove schedule</Button>}
-  </> : undefined}>
-    <Button variant="secondary" onClick={onClose}>Cancel</Button>
-    <Button isLoading={pending} onClick={save}>{editing ? 'Save changes' : 'Add to planner'}</Button>
-  </ModalFooter></Modal>;
-}
-
-/** The editor panel of a block auto-resolve moved this session: what happened, and the Undo (which pins the block). */
-function AutoMovedPanel({ move, todayKey, onMoveBack }: { move: PlannerAutoMove; todayKey: string; onMoveBack: (move: PlannerAutoMove) => Promise<string | null> }) {
-  const headingId = useId();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const because = joinTitles(move.because);
-  const back = async () => {
-    setBusy(true);
-    const failure = await onMoveBack(move).catch(() => `Couldn’t undo. ${move.title} stays at ${move.to.startTime}.`);
-    setBusy(false);
-    setError(failure);
-  };
-  return <section aria-labelledby={headingId} className="rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-3">
-    <h3 id={headingId} className="flex items-center gap-1.5 text-sm font-bold text-[var(--primary-text)]"><CheckIcon /> Moved automatically</h3>
-    <p className="mt-1 text-sm text-[var(--foreground)]">From {move.from.startTime} to {move.to.startTime}{because ? ` because of ${because}` : ''}. Only {move.from.dateKey === todayKey ? 'today’s' : 'this day’s'} occurrence.</p>
-    <button type="button" aria-disabled={busy || undefined} aria-busy={busy || undefined} onClick={busy ? undefined : () => { void back(); }} className="mt-2 flex min-h-11 w-full items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-left text-sm text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] aria-disabled:cursor-wait">
-      <span className="min-w-0 flex-1">
-        <span className="block font-semibold">Move back to {move.from.startTime}</span>
-        <span className="block text-xs text-[var(--muted-foreground)]">{busy ? 'Moving back…' : because ? `Will clash with ${because} again` : 'Puts it back where it was'}</span>
-      </span>
-    </button>
-    {error && <p role="alert" className="mt-2 text-sm font-medium text-[var(--danger)]">{error}</p>}
-  </section>;
+  return <BlockEditor breakDays={data.breakDays} habit={habit} timeZone={data.timeZone} state={state} occurrences={data.occurrences} selectedDate={occurrence.dateKey} todayKey={todayKey} occurrence={occurrence} block={block} doneControl={doneControl} conflict={conflict} autoMove={autoMove} onMoveBack={onMoveBack} onClose={onClose} onSaved={onSaved} />;
 }
 
 /** A read-only Google/Outlook event that clashes: nothing to edit, but the blocks in its way can be moved. */
@@ -952,7 +850,7 @@ function CalendarManager({ isOpen, calendars, onClose, onChanged }: { isOpen: bo
         <div className="grid gap-3 sm:grid-cols-2"><Field label="Calendar color"><Select value={editColor} onChange={(event) => setEditColor(event.target.value as PlannerCalendar['color_token'])} className="planner-input">{colorOptions.map((item) => <option key={item.token} value={item.token}>{item.label}</option>)}</Select></Field><label className="flex min-h-11 items-center gap-2 pt-5 text-sm"><input type="checkbox" checked={editPrivate} onChange={(event) => setEditPrivate(event.target.checked)} /> Private calendar</label></div>
         <div className="flex flex-wrap justify-end gap-2"><Button variant="secondary" disabled={pending} onClick={() => setEditingId(null)}>Cancel edit</Button><Button isLoading={pending} onClick={() => run(() => updatePlannerCalendar(calendar.id, inputFor(calendar, { name: editName, colorToken: editColor, isPrivate: editPrivate })), () => setEditingId(null))}>Save calendar</Button></div>
       </div> : <>
-        <div className="flex min-h-11 items-center gap-3"><span className="h-4 w-4 rounded-full" data-color={calendar.color_token} style={{ background: 'var(--planner-color)' }} /><span className="min-w-0 flex-1 font-medium">{calendar.name}</span>{calendar.is_default && <span className="rounded-full bg-[var(--primary-soft)] px-2 py-1 text-xs font-semibold text-[var(--primary)]">Default</span>}{calendar.is_private && <LockIcon />}</div>
+        <div className="flex min-h-11 items-center gap-3"><span className="h-4 w-4 rounded-full" data-color={calendar.color_token} style={{ background: 'var(--planner-color)' }} /><span className="min-w-0 flex-1 font-medium">{calendar.name}</span>{calendar.is_default && <span className="rounded-full bg-[var(--primary-soft)] px-2 py-1 text-xs font-semibold text-[var(--primary-text)]">Default</span>}{calendar.is_private && <LockIcon />}</div>
         <div className="mt-2 flex flex-wrap gap-1 border-t border-[var(--border)] pt-2">
           {!calendar.is_default && <Button variant="ghost" disabled={pending} onClick={() => run(() => updatePlannerCalendar(calendar.id, inputFor(calendar, { isDefault: true })))}>Set default</Button>}
           <Button variant="ghost" aria-label={`Move ${calendar.name} up`} disabled={pending || index === 0} onClick={() => move(index, -1)}>Move up</Button>
@@ -1019,50 +917,22 @@ function LogField({ field, value, onChange }: { field: PlannerLogField; value: P
   if (field.type === 'checkbox') return <label className="flex min-h-11 items-center gap-3 rounded-xl border border-[var(--border)] px-3 text-sm font-medium"><input type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} />{field.label}</label>;
   if (field.type === 'long_text') return <Field label={field.label}><textarea value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} rows={4} className="planner-input resize-y" /></Field>;
   if (field.type === 'single_choice') return <Field label={field.label}><Select value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} className="planner-input"><option value="">Choose…</option>{field.options?.map((option) => <option key={option}>{option}</option>)}</Select></Field>;
-  if (field.type === 'rating') return <fieldset><legend className="text-sm font-semibold">{field.label}</legend><div className="mt-2 flex gap-2">{[1, 2, 3, 4, 5].map((rating) => <button key={rating} type="button" aria-pressed={Number(value) === rating} onClick={() => onChange(rating)} className={`h-11 w-11 rounded-xl border text-sm font-semibold ${Number(value) === rating ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]' : 'border-[var(--border)]'}`}>{rating}</button>)}</div></fieldset>;
+  if (field.type === 'rating') return <fieldset><legend className="text-sm font-semibold">{field.label}</legend><div className="mt-2 flex gap-2">{[1, 2, 3, 4, 5].map((rating) => <button key={rating} type="button" aria-pressed={Number(value) === rating} onClick={() => onChange(rating)} className={`h-11 w-11 rounded-xl border text-sm font-semibold ${Number(value) === rating ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-text)]' : 'border-[var(--border)]'}`}>{rating}</button>)}</div></fieldset>;
   return <Field label={field.label}><input type={field.type === 'number' ? 'number' : field.type === 'time' ? 'time' : 'text'} value={String(value ?? '')} onChange={(e) => onChange(field.type === 'number' && e.target.value !== '' ? Number(e.target.value) : e.target.value)} className="planner-input" /></Field>;
 }
 
 function WeekdayChoices({ values, onChange }: { values: string[]; onChange: React.Dispatch<React.SetStateAction<string[]>> }) {
-  return <div className="mt-2 flex flex-wrap gap-2">{weekdayCodes.map((day) => <label key={day} className={`flex min-h-11 min-w-11 items-center justify-center rounded-lg border px-2 text-xs font-semibold ${values.includes(day) ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]' : 'border-[var(--border)]'}`}><input type="checkbox" className="sr-only" checked={values.includes(day)} onChange={() => onChange((items) => items.includes(day) ? items.filter((item) => item !== day) : [...items, day])} />{day}</label>)}</div>;
+  return <div className="mt-2 flex flex-wrap gap-2">{weekdayCodes.map((day) => <label key={day} className={`flex min-h-11 min-w-11 items-center justify-center rounded-lg border px-2 text-xs font-semibold ${values.includes(day) ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-text)]' : 'border-[var(--border)]'}`}><input type="checkbox" className="sr-only" checked={values.includes(day)} onChange={() => onChange((items) => items.includes(day) ? items.filter((item) => item !== day) : [...items, day])} />{day}</label>)}</div>;
 }
 
 /** Client-side mirror of the server rule; returns the message to show, or null when valid. */
-function durationProblem(value: number, maxMinutes: number) {
-  try { validateDurationMinutes(value, maxMinutes); return null; } catch (e) { return e instanceof Error ? e.message : 'Enter a valid duration.'; }
-}
-
-/** An editor's minutes field; `check` shows the server rule's message (none when `skip`) and focuses the field, true when valid. */
-function useDurationField(duration: number, setDuration: (value: number) => void, maxMinutes: number) {
-  const [error, setError] = useState<string | null>(null);
-  const ref = useRef<HTMLInputElement>(null);
-  const errorId = useId() + 'duration-error';
-  const check = (skip = false) => { const problem = skip ? null : durationProblem(duration, maxMinutes); setError(problem); if (problem) ref.current?.focus(); return !problem; };
-  const render = (label: string) => <Field label={label}><input ref={ref} type="number" min={5} max={maxMinutes} step={5} value={duration} onChange={(e) => { setDuration(Number(e.target.value)); if (error) setError(durationProblem(Number(e.target.value), maxMinutes)); }} aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined} className="planner-input" />{error && <p id={errorId} className="mt-1 text-xs text-[var(--danger)]">{error}</p>}</Field>;
-  return { check, render };
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) { return <label className="block text-sm font-semibold text-[var(--foreground)]">{label}<div className="mt-1 font-normal">{children}</div></label>; }
 
 function PlusIcon() { return <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 5v14M5 12h14" strokeWidth="2" strokeLinecap="round" /></svg>; }
 function ChevronLeftIcon() { return <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m15 18-6-6 6-6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>; }
 function ChevronRightIcon() { return <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m9 18 6-6-6-6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>; }
 function LockIcon() { return <svg className="inline h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2" strokeWidth="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" strokeWidth="2"/></svg>; }
 /** "Team sync", "Team sync and Read", "Team sync, Read and 2 more". */
-function clashNames(clashes: PlannerOccurrence[]) {
-  const titles = [...new Set(clashes.map((item) => item.title))];
-  if (titles.length <= 2) return titles.join(' and ');
-  return `${titles.slice(0, 2).join(', ')} and ${titles.length - 2} more`;
-}
 
-/** Live warning for an editor draft that overlaps saved items; saving is still allowed. */
-function ConflictNotice({ clashes }: { clashes: PlannerOccurrence[] }) {
-  if (!clashes.length) return null;
-  return <p role="status" className="rounded-xl bg-[var(--warning-soft)] p-3 text-sm text-[var(--warning)]"><WarningIcon /> Clashes with {clashNames(clashes)}. You can still save.</p>;
-}
-
-function WarningIcon() { return <svg className="mr-1 inline h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 4.4 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 4.4a2 2 0 0 0-3.4 0Z" strokeWidth="2" strokeLinecap="round"/></svg>; }
-function CheckIcon() { return <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m5 12 5 5 9-10" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>; }
 function CalendarIcon() { return <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" strokeWidth="2"/><path d="M8 3v4m8-4v4M3 10h18" strokeWidth="2"/></svg>; }
 function TaskIcon() { return <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m5 12 3 3 6-7M13 6h6v14H5v-3" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>; }
 function LogIcon() { return <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M5 3h14v18H5zM8 8h8m-8 4h8m-8 4h5" strokeWidth="2" strokeLinecap="round"/></svg>; }

@@ -1,10 +1,9 @@
 import type { DayTask, Habit, HabitCompletion } from '@/types/database';
-import { isHabitDueOnDate } from '@/lib/habits/scheduling';
 import { clockTimeToMinutes } from '@/lib/habits/time';
 import { calculateDailyProgressFromIndex, createDailyProgressIndex, getDayTaskCompletionDate } from '@/lib/daily-progress';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
 import { addCalendarDays, assertDateKey, dateKeyFromDate, dateKeyFromTimestamp } from '@/lib/calendar-date';
-import { getWeeklyQuotaProgress, startOfMondayWeek } from '@/lib/habits/schedule-rules';
+import { getHabitDayScore, getWeeklyQuotaProgress, startOfMondayWeek } from '@/lib/habits/schedule-rules';
 
 export interface HabitStats {
   habitId: string;
@@ -34,7 +33,7 @@ export interface DailyStats {
   dayTasksScheduled: number;
   dayTasksCompleted: number;
   carryoverTasks: number;
-  /** Break day: not scheduled (scheduled 0) and not scored. */
+  /** Break day: only done habits contribute to the score. */
   isBreak?: boolean;
 }
 
@@ -196,7 +195,8 @@ export interface OnTimeStreak {
 
 /**
  * The current streak as of asOfDateKey, counted in on-time done scheduled days (or met weeks for times_per_week).
- * Break days (and all-break weeks) are skipped and never break it. When asOfDateKey is today (todayKey, default the
+ * Undone break/off-days are skipped; done ones extend it. All-break weeks are skipped unless their plain quota
+ * is met. When asOfDateKey is today (todayKey, default the
  * current date in timeZone), today still undone (or this week not yet met) does not break it: the count runs up to
  * the last on-time done one. For a past as-of date, a miss on that day (or an unmet week) breaks it as usual.
  * Only completions dated on or after windowStartKey are read; times_per_week reads whole Monday weeks from the first
@@ -236,11 +236,12 @@ export function currentOnTimeStreak(
     }
     return { count, unit: 'week', capped: !broken && count > 0 && windowWeek > createdWeek };
   }
-  const doneDates = new Set(onTime.map((completion) => completion.completed_date));
+  const byDate = new Map(completions.filter((completion) => completion.habit_id === habit.id).map((completion) => [completion.completed_date, completion]));
   const from = windowStartKey > createdDate ? windowStartKey : createdDate;
   for (let date = asOfDateKey; date >= from; date = addCalendarDays(date, -1)) {
-    if (!isHabitDueOnDate(habit, date, timeZone, breakSet)) continue;
-    if (doneDates.has(date)) { count += 1; continue; }
+    const score = getHabitDayScore(habit, byDate.get(date), date, timeZone, breakSet);
+    if (!score.scheduled || score.isStreakNeutral) continue;
+    if (score.onTime) { count += 1; continue; }
     if (asOfIsToday && date === asOfDateKey) continue;
     broken = true;
     break;
@@ -260,7 +261,7 @@ export function calculateStreak(
 ): { current: number; longest: number } {
   assertDateKey(endDateKey);
   const createdDate = habit.created_at ? dateKeyFromTimestamp(habit.created_at, timeZone) : endDateKey;
-  const onTime = completions.filter((completion) => completion.habit_id === habit.id && isOnTimeDone(habit, completion));
+  const onTime = completions.filter((completion) => completion.habit_id === habit.id && completion.completed_date <= endDateKey && isOnTimeDone(habit, completion));
   if (habit.schedule_type === 'times_per_week') {
     const firstWeek = startOfMondayWeek(createdDate);
     const lastWeek = startOfMondayWeek(endDateKey);
@@ -276,14 +277,15 @@ export function calculateStreak(
   }
   const current = currentOnTimeStreak(habit, completions, endDateKey, timeZone, breakDays, addCalendarDays(endDateKey, -365), todayKey).count;
   const onTimeDates = onTime.map((completion) => completion.completed_date).sort();
-  const completedDates = new Set(onTimeDates);
+  const byDate = new Map(completions.filter((completion) => completion.habit_id === habit.id).map((completion) => [completion.completed_date, completion]));
   let longestStreak = 0;
   let tempStreak = 0;
   if (onTimeDates.length > 0) {
     const lastDate = onTimeDates[onTimeDates.length - 1];
     for (let checkDate = onTimeDates[0]; checkDate <= lastDate; checkDate = addCalendarDays(checkDate, 1)) {
-      if (!isHabitDueOnDate(habit, checkDate, timeZone, breakDays)) continue;
-      if (completedDates.has(checkDate)) {
+      const score = getHabitDayScore(habit, byDate.get(checkDate), checkDate, timeZone, breakDays);
+      if (!score.scheduled || score.isStreakNeutral) continue;
+      if (score.onTime) {
         tempStreak++;
         longestStreak = Math.max(longestStreak, tempStreak);
       } else {
@@ -314,11 +316,7 @@ export function calculateHabitStats(
   weekly: WeeklyWindow = { completions, endDateKey, closedThrough: endDateKey }
 ): HabitStats {
   const habitCompletions = completions.filter((c) => c.habit_id === habit.id);
-  const completedDates = new Set(
-    habitCompletions
-      .filter((c) => isHabitCompletionComplete(habit, c))
-      .map((c) => c.completed_date)
-  );
+  const byDate = new Map(habitCompletions.map((completion) => [completion.completed_date, completion]));
 
   let totalScheduled = 0;
   let totalCompleted = 0;
@@ -339,9 +337,10 @@ export function calculateHabitStats(
     }
   } else {
     for (let day = startDateKey; day <= endDateKey; day = addCalendarDays(day, 1)) {
-      if (isHabitDueOnDate(habit, day, timeZone, breakDays)) {
+      const score = getHabitDayScore(habit, byDate.get(day), day, timeZone, breakDays);
+      if (score.scheduled) {
         totalScheduled++;
-        if (completedDates.has(day)) totalCompleted++;
+        if (score.completed) totalCompleted++;
       }
     }
   }

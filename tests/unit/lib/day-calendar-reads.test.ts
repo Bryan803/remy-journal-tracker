@@ -80,3 +80,30 @@ it('leaves archived habits out of Home, the calendar and the day view', async ()
   const detail = await loadDayDetail('2026-11-25');
   expect([detail.habits, detail.completions]).toEqual([[], []]);
 });
+
+it('never leaks a locked private habit through a one-off block or a done entry', async () => {
+  mocks.tables.habits[0].is_private = true;
+  mocks.tables.planner_blocks = [{ user_id: 'owner', habit_id: 'run', start_date: '2026-11-25', is_enabled: true, is_one_off: true }];
+  const data = await loadCalendarRangeForUser({ supabase: client as never, userId: 'owner', startDateKey: '2026-11-23', endDateKey: '2026-11-29' });
+  expect([data.habits, data.completions, data.plannedHabitIdsByDate]).toEqual([[], [], {}]);
+  const detail = await loadDayDetail('2026-11-25');
+  expect([detail.habits, detail.completions, detail.plannedHabitIds]).toEqual([[], [], []]);
+});
+
+it('exposes visible enabled one-offs and lists off-day habits without increasing the undone score', async () => {
+  Object.assign(mocks.tables.habits[0], { schedule_type: 'specific_days', schedule_config: { days: [1] } });
+  const block = { user_id: 'owner', habit_id: 'run', start_date: '2026-11-24', is_enabled: true, is_one_off: true };
+  mocks.tables.planner_blocks = [block, { ...block }, { ...block, habit_id: 'hidden' }, { ...block, habit_id: 'disabled', is_enabled: false }];
+  const data = await loadCalendarRangeForUser({ supabase: client as never, userId: 'owner', startDateKey: '2026-11-23', endDateKey: '2026-11-29' });
+  expect(data.plannedHabitIdsByDate).toEqual({ '2026-11-24': ['run'] });
+  const detail = await loadDayDetail('2026-11-24');
+  expect(detail.plannedHabitIds).toEqual(['run']);
+  expect(detail.habits.map((habit) => habit.id)).toEqual(['run']);
+  expect(detail.progress).toMatchObject({ habitsScheduled: 0, habitsCompleted: 0 });
+  mocks.tables.habit_completions = [{ habit_id: 'run', completed_date: '2026-11-24', completed: true }];
+  expect((await loadDayDetail('2026-11-24')).progress).toMatchObject({ habitsScheduled: 1, habitsCompleted: 1 });
+  mocks.tables.planner_blocks = [{ ...block, start_date: '2026-11-23' }];
+  const due = await loadDayDetail('2026-11-23');
+  expect(due.habits.map((habit) => habit.id)).toEqual(['run']);
+  expect(due.plannedHabitIds).toEqual(['run']);
+});

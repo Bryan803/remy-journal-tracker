@@ -475,7 +475,7 @@ export interface Database {
       };
       planner_blocks: {
         Row: PlannerBlock;
-        Insert: Omit<PlannerBlock, 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
+        Insert: Omit<PlannerBlock, 'id' | 'is_all_day' | 'is_one_off' | 'created_at' | 'updated_at'> & { id?: string; is_all_day?: boolean; is_one_off?: boolean; created_at?: string; updated_at?: string };
         Update: Partial<Omit<PlannerBlock, 'id' | 'user_id' | 'created_at'>>;
         Relationships: [];
       };

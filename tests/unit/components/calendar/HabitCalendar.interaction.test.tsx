@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HabitCalendar } from '@/components/calendar/HabitCalendar';
-import { loadCalendarRange } from '@/actions/calendar';
+import { loadCalendarRange } from '@/lib/calendar-client';
+import type { Habit, HabitCompletion } from '@/types/database';
 import type { CalendarRangeData } from '@/lib/calendar-range';
 
 let query = 'view=month&date=2026-08-19';
@@ -10,7 +11,7 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/',
   useSearchParams: () => new URLSearchParams(query),
 }));
-vi.mock('@/actions/calendar', () => ({ loadCalendarRange: vi.fn() }));
+vi.mock('@/lib/calendar-client', () => ({ loadCalendarRange: vi.fn() }));
 
 const monthRange: CalendarRangeData = {
   startDateKey: '2026-07-27', endDateKey: '2026-09-06', timeZone: 'UTC', failureThreshold: 65,
@@ -26,6 +27,17 @@ describe('HabitCalendar URL interactions', () => {
     window.history.replaceState(null, '', `/?${query}`);
     vi.mocked(loadCalendarRange).mockReset();
     vi.mocked(loadCalendarRange).mockResolvedValue(monthRange);
+  });
+
+  it.each(['week', 'day'])('shows break done counts in %s summaries', (view) => {
+    query = `view=${view}&date=2026-08-19`;
+    window.history.replaceState(null, '', `/?${query}`);
+    const data = { ...monthRange, breakDays: ['2026-08-19'],
+      habits: [{ id: 'h', name: 'Read', type: 'yes_no', schedule_type: 'daily', schedule_config: {}, is_active: true, created_at: '2026-01-01T00:00:00Z' } as Habit],
+      completions: [{ id: 'c', habit_id: 'h', completed_date: '2026-08-19', completed: true } as HabitCompletion] };
+    const { container } = render(<HabitCalendar initialRangeData={data} todayKey="2026-08-19" completionUpdates={[]} />);
+    expect(screen.getByText('On break, 1 done')).toBeVisible();
+    expect(container.querySelector('.calendar-summary.calendar-tone--break')).not.toHaveTextContent('100%');
   });
 
   it('prefetches an adjacent range only after navigation intent', () => {

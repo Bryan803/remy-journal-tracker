@@ -81,9 +81,9 @@ describe('isWeeklyQuotaHiddenOn', () => {
   describe('break weeks', () => {
     const allWeek = new Set(['2026-08-24', '2026-08-25', '2026-08-26', '2026-08-27', '2026-08-28', '2026-08-29', '2026-08-30']);
 
-    it('a full-break week stays visible (reads "On break this week")', () => {
+    it('a full-break week stays visible until the plain quota has been met', () => {
       expect(isWeeklyQuotaHiddenOn(weekly, [], '2026-08-26', 'UTC', allWeek)).toBe(false);
-      expect(isWeeklyQuotaHiddenOn(weekly, met, '2026-08-26', 'UTC', allWeek)).toBe(false);
+      expect(isWeeklyQuotaHiddenOn(weekly, met, '2026-08-26', 'UTC', allWeek)).toBe(true);
     });
 
     it('a partial break keeps the weekly-progress target: met before the day still hides', () => {

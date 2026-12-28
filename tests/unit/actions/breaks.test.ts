@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createBreak, deleteBreak, endBreakToday, listBreaks, markBreakDay, unmarkBreakDay, updateBreak } from '@/actions/breaks';
+import { createBreak, deleteBreak, endBreakToday, listBreaks, markBreakDay, unmarkBreakDay, restoreBreakDay, updateBreak } from '@/actions/breaks';
 import { revalidatePath } from 'next/cache';
 
 type Op = { table: string; op: string; payload?: unknown; filters: [string, unknown][] };
@@ -12,6 +12,7 @@ let laterRows: Record<string, unknown>[] | null = null;
 /** Fail the first write of this kind. */
 let failWrite: string | null = null;
 let selectCount = 0;
+let zeroWrite: string | null = null;
 
 /** Applies the range filters a select used, like PostgREST would. */
 function filterRows(rows: Record<string, unknown>[], filters: [string, unknown][]) {
@@ -32,12 +33,14 @@ function builder(table: string) {
       selectCount += 1;
       return { data: filterRows(selectCount > 1 && laterRows ? laterRows : existing, state.filters), error: null };
     }
+    if (zeroWrite === state.op) return { data: null, error: null };
     if (failWrite === state.op) { failWrite = null; return { data: null, error: { message: `${state.op} failed` } }; }
     return { data: { id: 'b1', ...(state.payload as object) }, error: null };
   };
   const b: any = {
     select: () => b,
     eq: (k: string, v: unknown) => { state.filters.push([k, v]); return b; },
+    is: (k: string, v: unknown) => { state.filters.push([`is:${k}`, v]); return b; },
     neq: (k: string, v: unknown) => { state.filters.push([`neq:${k}`, v]); return b; },
     lte: (k: string, v: unknown) => { state.filters.push([`lte:${k}`, v]); return b; },
     gte: (k: string, v: unknown) => { state.filters.push([`gte:${k}`, v]); return b; },
@@ -46,6 +49,7 @@ function builder(table: string) {
     update: (p: unknown) => { state.op = 'update'; state.payload = p; return b; },
     delete: () => { state.op = 'delete'; return b; },
     maybeSingle: async () => {
+      if (state.op !== 'select') return result();
       ops.push(state);
       if (table === 'profiles') return { data: { timezone }, error: null };
       return { data: existing[0] ?? null, error: null };
@@ -58,7 +62,7 @@ function builder(table: string) {
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getClaims: async () => ({ data: claims ? { claims } : null, error: null }) }, from: builder }) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
-beforeEach(() => { ops.length = 0; claims = { sub: 'user-1' }; existing = []; timezone = 'UTC'; laterRows = null; failWrite = null; selectCount = 0; vi.mocked(revalidatePath).mockClear(); });
+beforeEach(() => { ops.length = 0; claims = { sub: 'user-1' }; existing = []; timezone = 'UTC'; laterRows = null; failWrite = null; selectCount = 0; zeroWrite = null; vi.mocked(revalidatePath).mockClear(); });
 const writes = () => ops.filter((o) => o.op !== 'select');
 
 describe('breaks actions', () => {
@@ -190,7 +194,7 @@ describe('breaks actions', () => {
 
     it('marks an isolated day with an owner-scoped 1-day insert and revalidates', async () => {
       const result = await markBreakDay('2026-11-17');
-      expect(result).toEqual({ data: { changed: true, summary: 'Break now Nov 17' }, error: null });
+      expect(result).toMatchObject({ data: { changed: true, summary: 'Break now Nov 17' }, error: null });
       expect(writes()).toHaveLength(1);
       expect(writes()[0]).toMatchObject({ op: 'insert', payload: { user_id: 'user-1', start_date: '2026-11-17', end_date: '2026-11-17', label: null } });
       expect(paths()).toEqual(expect.arrayContaining(['/', '/habits', '/settings/breaks', '/stats', '/planner', '/day/[date]', '/day/2026-11-17']));
@@ -248,7 +252,7 @@ describe('breaks actions', () => {
     it('marking a day already on break is a no-op success', async () => {
       existing = [{ id: 'a', start_date: '2026-11-14', end_date: '2026-11-20', label: null }];
       const result = await markBreakDay('2026-11-17');
-      expect(result).toEqual({ data: { changed: false, summary: 'Nov 17 is already a break day' }, error: null });
+      expect(result).toMatchObject({ data: { changed: false, summary: 'Nov 17 is already a break day' }, error: null });
       expect(writes()).toHaveLength(0);
     });
 
@@ -299,9 +303,45 @@ describe('breaks actions', () => {
 
     it('unmarking a day not on break is a no-op success', async () => {
       const result = await unmarkBreakDay('2026-11-17');
-      expect(result).toEqual({ data: { changed: false, summary: 'Nov 17 is not a break day' }, error: null });
+      expect(result).toMatchObject({ data: { changed: false, summary: 'Nov 17 is not a break day' }, error: null });
       expect(writes()).toHaveLength(0);
       expect(revalidatePath).not.toHaveBeenCalled();
     });
   });
+});
+
+it('rejects malformed Undo snapshots before writes', async () => {
+  expect((await restoreBreakDay({})).error?.message).toMatch(/snapshot/i);
+  expect(writes()).toHaveLength(0);
+});
+
+it('stops before deleting the neighbour if the merge target vanished', async () => {
+  existing = [
+    { id: 'a', start_date: '2026-11-14', end_date: '2026-11-16', label: null },
+    { id: 'b', start_date: '2026-11-18', end_date: '2026-11-20', label: 'Beach' },
+  ];
+  zeroWrite = 'update';
+  expect((await markBreakDay('2026-11-17')).error?.message).toMatch(/breaks have changed/i);
+  expect(writes().map((o) => o.op)).toEqual(['update']);
+  expect(writes()[0].filters).toEqual(expect.arrayContaining([['start_date', '2026-11-14'], ['end_date', '2026-11-16'], ['is:label', null]]));
+});
+it('matches the original label and range when deleting a day', async () => {
+  existing = [{ id: 'a', start_date: '2026-11-17', end_date: '2026-11-17', label: 'Rest' }];
+  zeroWrite = 'delete';
+  expect((await unmarkBreakDay('2026-11-17')).error?.message).toMatch(/breaks have changed/i);
+  expect(writes()[0].filters).toEqual(expect.arrayContaining([['start_date', '2026-11-17'], ['end_date', '2026-11-17'], ['label', 'Rest']]));
+});
+it.each(['update', 'delete'])('rejects a zero-row settings %s', async (op) => {
+  zeroWrite = op;
+  const result = op === 'update' ? await updateBreak('gone', { startDate: '2026-11-17', endDate: '2026-11-17' }) : await deleteBreak('gone');
+  expect(result.error?.message).toMatch(/breaks have changed/i);
+});
+it('rejects a zero-row end-today delete', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-17T12:00:00Z'));
+  try {
+    existing = [{ id: 'a', start_date: '2026-11-17', end_date: '2026-11-17', label: null }];
+    zeroWrite = 'delete';
+    expect((await endBreakToday('a')).error?.message).toMatch(/breaks have changed/i);
+  } finally { vi.useRealTimers(); }
 });

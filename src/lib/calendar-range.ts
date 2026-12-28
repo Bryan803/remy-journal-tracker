@@ -12,6 +12,8 @@ export interface CalendarDaySignals {
 }
 
 export interface CalendarRangeData {
+  breaks?: import('@/lib/breaks').BreakRecord[];
+  plannedHabitIdsByDate?: Record<string, string[]>;
   startDateKey: string;
   endDateKey: string;
   timeZone: string;

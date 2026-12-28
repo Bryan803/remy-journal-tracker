@@ -66,3 +66,21 @@ describe('loadDayDetail habits and completions', () => {
     expect(detail.progress).toMatchObject({ habitsScheduled: 0, habitsCompleted: 0 });
   });
 });
+
+
+it('includes an off-day done habit without a planned tag id', async () => {
+  mocks.tables.habits = [{ id: 'run', name: 'Run', type: 'yes_no', schedule_type: 'specific_days', schedule_config: { days: [1] }, created_at: '2026-11-01T00:00:00Z', categories: null }];
+  mocks.tables.habit_completions = [entry('run')];
+  const detail = await loadDayDetail('2026-11-29');
+  expect(detail.habits.map((habit) => habit.id)).toEqual(['run']);
+  expect(detail.plannedHabitIds).toEqual([]);
+  expect(detail.progress).toMatchObject({ habitsScheduled: 1, habitsCompleted: 1 });
+});
+
+it('passes planned available weekly habits to the shared badge logic', async () => {
+  mocks.tables.habits = [{ id: 'run', name: 'Run', type: 'yes_no', schedule_type: 'times_per_week', schedule_config: { times: 1 }, created_at: '2026-11-01T00:00:00Z', categories: null }];
+  mocks.tables.planner_blocks = [{ habit_id: 'run' }];
+  mocks.tables.habit_completions = [{ ...entry('run'), completed_date: '2026-11-24' }];
+  const detail = await loadDayDetail('2026-11-26');
+  expect(detail.plannedHabitIds).toEqual(['run']);
+});

@@ -81,7 +81,7 @@ export function DayTaskList({ initialTasks, date, todayKey, onTasksChange, headi
   </section>;
 
   return <LateAsOfContext.Provider value={lateContext}><section aria-labelledby={headingId}>
-    <div className="mb-4 flex items-center justify-between gap-3"><h2 ref={headingRef} id={headingId} tabIndex={-1} className="text-lg font-semibold text-[var(--card-foreground)] focus-visible:outline-none">{heading}</h2><div className="flex items-center gap-2">{tasks.length > 0 && <span className="text-sm text-[var(--muted-foreground)]">{completed}/{tasks.length} done</span>}{showAdd && <Button size="sm" onClick={() => { setFormError(''); setAdding(true); }}>Add task</Button>}</div></div>
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 ref={headingRef} id={headingId} tabIndex={-1} className="text-lg font-semibold text-[var(--card-foreground)] focus-visible:outline-none">{heading}</h2><div className="flex flex-wrap items-center gap-2">{tasks.length > 0 && <span className="text-sm text-[var(--muted-foreground)]">{completed}/{tasks.length} done</span>}{showAdd && <Button size="sm" onClick={() => { setFormError(''); setAdding(true); }}>Add task</Button>}</div></div>
     {planningOnly && <p className="mb-3 rounded-xl bg-[var(--secondary)] px-3 py-2 text-sm text-[var(--muted-foreground)]">Future dates are for planning. You can add or edit tasks now and record results when the day arrives.</p>}
     {tasks.length === 0 ? showAdd ? <button onClick={() => { setFormError(''); setAdding(true); }} className="min-h-24 w-full rounded-2xl border border-dashed border-[var(--border)] bg-[var(--secondary)]/45 px-5 text-center text-sm text-[var(--muted-foreground)] transition-colors hover:border-[var(--ring)] hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">Nothing extra planned for this day. Add a one-off yes/no, time, or tracking task.</button> : null : <div className="space-y-3">{tasks.map((task) => <div key={`${task.id}:${date}`} data-row-id={task.id}>{showAssignment && <p className="mb-1.5 px-1 text-xs text-[var(--muted-foreground)]">Originally assigned {task.task_date} · {describeAge(task.task_date, date)}</p>}{planningOnly ? <PlanningTask task={task} date={date} onChange={replaceTask} onDelete={() => removeTask(task.id)} onEdit={() => { setFormError(''); setEditing(task); }} /> : task.type === 'time' ? <TimeTask task={task} date={date} onChange={replaceTask} onDelete={() => removeTask(task.id)} onEdit={() => { setFormError(''); setEditing(task); }} /> : task.type === 'yes_no' ? <YesNoTask task={task} date={date} onChange={replaceTask} onDelete={() => removeTask(task.id)} onEdit={() => { setFormError(''); setEditing(task); }} /> : <TrackTask task={task} date={date} onChange={replaceTask} onDelete={() => removeTask(task.id)} onEdit={() => { setFormError(''); setEditing(task); }} />}</div>)}</div>}
     {notice && <p role="status" className="mt-3 text-sm text-[var(--muted-foreground)]">{notice}{noticeDate && <> · <Link href={`/?date=${noticeDate}`} className="font-semibold text-[var(--primary)] underline underline-offset-2">View</Link></>}</p>}
@@ -183,7 +183,7 @@ function TaskShell({ task, date, pending, error = '', onChange, onEdit, onDelete
   const lateDays = late.asOf ? breakAwareDaysLate(task.task_date, late.asOf, late.breakDays) : 0;
   // Kept out of the click-to-complete button (onToggle) so the link is never nested inside a button.
   const fromTasksLink = <Link href="/tasks" aria-label={`From Tasks: ${task.name}`} className="interaction-target mt-0.5 inline-flex min-h-11 items-center text-xs text-[var(--muted-foreground)] underline underline-offset-2 hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">From Tasks</Link>;
-  const titleBlock = <span className="min-w-0"><span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"><span className={`min-w-0 truncate ${complete ? 'text-[var(--success)]' : 'text-[var(--card-foreground)]'}`}>{task.name}</span><LateBadge days={lateDays} className="shrink-0" /></span><span className="mt-0.5 block text-xs font-normal text-[var(--muted-foreground)]">{meta}</span>{linked && !onToggle && fromTasksLink}</span>;
+  const titleBlock = <span className="min-w-0"><span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"><span className={`min-w-0 [overflow-wrap:anywhere] ${complete ? 'text-[var(--success)]' : 'text-[var(--card-foreground)]'}`}>{task.name}</span><LateBadge days={lateDays} className="shrink-0" /></span><span className="mt-0.5 block [overflow-wrap:anywhere] text-xs font-normal text-[var(--muted-foreground)]">{meta}</span>{linked && !onToggle && fromTasksLink}</span>;
   const deleteConfirm = linked ? <ConfirmModal open={confirmingDelete} title="Delete this day task?" pending={pending} onConfirm={() => { setConfirmingDelete(false); onDelete(); }} onClose={() => setConfirmingDelete(false)}>This removes it from this day. It stays in your Tasks list{complete ? ' as done' : ''}.</ConfirmModal> : null;
   const noteEditor = date && onChange ? <EntryNoteEditor label={task.name} initialNote={task.note} open={noteOpen} onSave={async (note) => { const result = await updateDayTaskNote(task.id, date, note).catch(() => null); if (!result?.data || result.error) throw result?.error ?? new Error('Could not save note.'); onChange(result.data as DayTask); return (result.data as DayTask).note ?? null; }} /> : null;
 
@@ -191,13 +191,13 @@ function TaskShell({ task, date, pending, error = '', onChange, onEdit, onDelete
   // a sibling of the note toggle and trailing actions, so those stay interactive and the markup is
   // valid (no nested buttons). Mirrors YesNoHabit.
   if (onToggle) {
-    return <article aria-busy={pending || undefined} className={`rounded-2xl border p-4 transition-colors ${complete ? 'border-[var(--done-border)] bg-[var(--done-soft)]' : 'border-[var(--border)] bg-[var(--card)]'}`}>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+    return <article aria-busy={pending || undefined} className={`@container/task rounded-2xl border p-4 transition-colors ${complete ? 'border-[var(--done-border)] bg-[var(--done-soft)]' : 'border-[var(--border)] bg-[var(--card)]'}`}>
+      <div className="grid grid-cols-1 @min-[12rem]/task:grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
         <button type="button" onClick={onToggle} disabled={pending} aria-pressed={complete} aria-label={toggleLabel} className="interaction-target -m-1 flex min-w-0 items-start gap-2 rounded-xl p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:opacity-60">
           <span className="flex items-start pt-0.5"><StatusMark done={complete} size={22} /></span>
           {titleBlock}
         </button>
-        <div className="flex items-start gap-1">{noteToggle}{trailing}</div>
+        <div className="flex flex-wrap items-start gap-1">{noteToggle}{trailing}</div>
       </div>
       {linked && <div className="pl-[30px]">{fromTasksLink}</div>}
       {noteEditor}
@@ -206,7 +206,7 @@ function TaskShell({ task, date, pending, error = '', onChange, onEdit, onDelete
     </article>;
   }
 
-  return <article aria-busy={pending || undefined} className={`rounded-2xl border p-4 transition-colors ${complete ? 'border-[var(--done-border)] bg-[var(--done-soft)]' : 'border-[var(--border)] bg-[var(--card)]'}`}>
+  return <article aria-busy={pending || undefined} className={`@container/task rounded-2xl border p-4 transition-colors ${complete ? 'border-[var(--done-border)] bg-[var(--done-soft)]' : 'border-[var(--border)] bg-[var(--card)]'}`}>
     <EntryCardHeader
       status={<StatusMark done={complete} size={22} />}
       title={titleBlock}

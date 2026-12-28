@@ -14,6 +14,7 @@ interface PlannerConflictDraft {
   startTime: string;
   durationMinutes: number;
   isAllDay?: boolean;
+  isBreakDay?: boolean;
   /** Leave out the occurrence being edited. */
   excludeKey?: string;
   /** Leave out every occurrence of the source being edited (e.g. all occurrences of a recurring event). */
@@ -23,8 +24,8 @@ interface PlannerConflictDraft {
 const isEventKind = (kind: PlannerOccurrenceKind) => kind === 'event' || kind === 'external';
 
 /** Absolute minutes for a timed item, or null when it can never conflict (all-day, note, zero length). */
-export function intervalOf(item: { kind: PlannerOccurrenceKind; dateKey: string; startTime: string | null; durationMinutes: number | null; isAllDay?: boolean }): Interval | null {
-  if (item.isAllDay || item.kind === 'note' || !item.startTime || !item.durationMinutes || item.durationMinutes <= 0) return null;
+export function intervalOf(item: { kind: PlannerOccurrenceKind; dateKey: string; startTime: string | null; durationMinutes: number | null; isAllDay?: boolean; isBreakDay?: boolean }): Interval | null {
+  if (item.isAllDay || item.isBreakDay || item.kind === 'note' || !item.startTime || !item.durationMinutes || item.durationMinutes <= 0) return null;
   const start = dayNumber(item.dateKey) * DAY_MINUTES + minutesFromTime(item.startTime);
   if (!Number.isFinite(start)) return null;
   return { kind: item.kind, start, end: start + item.durationMinutes };

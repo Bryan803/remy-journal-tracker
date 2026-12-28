@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { loadCalendarRange } from '@/actions/calendar';
+import { loadCalendarRange } from '@/lib/calendar-client';
 import { parseCalendarUrlState } from '@/lib/calendar-view';
 import type { CalendarRangeData } from '@/lib/calendar-range';
 

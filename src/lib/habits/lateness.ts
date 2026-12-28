@@ -4,7 +4,7 @@
 import { addCalendarDays, assertDateKey } from '@/lib/calendar-date';
 import { daysLate, firstMissedDateKey } from '@/lib/lateness';
 import type { Habit, HabitCompletion } from '@/types/database';
-import { getWeeklyQuotaProgress, isHabitDueOnDate, startOfMondayWeek } from './schedule-rules';
+import { getHabitDayScore, getWeeklyQuotaProgress, startOfMondayWeek } from './schedule-rules';
 import { isHabitCompletionComplete } from './status';
 
 /** Same lookback as NUDGE_LOOKBACK_DAYS: misses older than this are not read, so the count caps here. */
@@ -29,7 +29,7 @@ function dateRange(start: string, end: string): string[] {
  * longer reach its quota, and every done entry's date also counts as a done scheduled day (catching up ends the run). (Planner habit blocks use the push rules instead: see src/lib/planner/block-lateness.ts.)
  * Break days (local date keys) are never scheduled and never counted: the weekly target is break-adjusted, break days
  * are not "days left" in the week, and the day count skips them. An entry done on a break day still counts as a
- * scheduled, done date, so it ends an earlier miss run (same rule as the push nudges).
+ * scheduled, done date, as does a done off-day, so it ends an earlier miss run.
  */
 export function habitDaysLate(
   habit: Habit,
@@ -79,11 +79,9 @@ export function habitDaysLate(
     }
     scheduled.sort();
   } else {
-    scheduled = dateRange(from, todayKey).filter((date) => isHabitDueOnDate(habit, date, timeZone, breakDays));
+    const byDate = new Map(own.map((completion) => [completion.completed_date, completion]));
+    scheduled = dateRange(from, todayKey).filter((date) => getHabitDayScore(habit, byDate.get(date), date, timeZone, breakDays).scheduled);
     done = new Set(own.filter((completion) => isHabitCompletionComplete(habit, completion)).map((completion) => completion.completed_date));
-    // An entry done on a break day counts as a scheduled, done date: it ends an earlier miss run.
-    const breakDone = [...done].filter((date) => breakDays?.has(date) && date >= from && date <= todayKey);
-    if (breakDone.length) scheduled = [...scheduled, ...breakDone].sort();
   }
 
   let lateSince = firstMissedDateKey(scheduled, done, todayKey);

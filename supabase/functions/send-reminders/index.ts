@@ -1,7 +1,7 @@
 // send-reminders — cron-triggered (pg_cron, every minute). Service-role job, does its own auth.
 // Expands each subscribed user's Planner events + habit/task blocks, collects reminders whose fire
 // time fell in the catch-up window plus one daily "Late N days" nudge per undone item (merged with that item's
-// at-start reminder when both fall in the same tick; block reminders and nudges are skipped on break days), claims each in
+// at-start or all-day on-the-day reminder in the same tick; block reminders and nudges skip break days), claims each in
 // reminder_deliveries (dedupe), then sends Web Push; a claim is released only if a temporary error stopped every send. Pure logic lives in ../_shared (unit-tested).
 
 import { createClient } from 'jsr:@supabase/supabase-js@2';
@@ -37,7 +37,7 @@ const NUDGE_TTL_SECONDS = 15 * 60;
 // completion or exception can never nudge or remind wrongly. Keep this equal to the project's max_rows.
 const PAGE_SIZE = 1000;
 const EVENT_COLUMNS = 'id, calendar_id, title, is_all_day, start_date, start_time, recurrence, recurrence_until, reminder_offsets';
-const BLOCK_COLUMNS = 'id, source_type, task_id, habit_id, start_date, start_time, reminder_offsets, quota_weekdays';
+const BLOCK_COLUMNS = 'id, source_type, task_id, habit_id, start_date, start_time, reminder_offsets, quota_weekdays, is_all_day, is_one_off';
 const BLOCK_EXCEPTION_COLUMNS = 'block_id, original_date, is_skipped, moved_date, start_time';
 
 Deno.serve(async () => {
@@ -74,6 +74,7 @@ Deno.serve(async () => {
       // Offsets can reach up to a day ahead, so cover yesterday → +2 days.
       const rangeStart = addCalendarDays(todayKey, -1);
       const rangeEnd = addCalendarDays(todayKey, 2);
+      const quotaRangeEnd = addCalendarDays(startOfCalendarWeek(rangeEnd), 6);
       // Nudges read habit history back NUDGE_LOOKBACK_DAYS (60) days; older misses cap the count at 60.
       // Weekly quota habits are scored per Monday week, so history starts on that window's Monday.
       const historyStart = startOfCalendarWeek(addCalendarDays(todayKey, -NUDGE_LOOKBACK_DAYS));
@@ -89,7 +90,7 @@ Deno.serve(async () => {
           .order('id').range(from, to)),
         selectAll((from, to) => supabase.from('planner_event_exceptions').select('event_id, original_date, is_cancelled, moved_date, override_data')
           .eq('user_id', userId).order('event_id').order('original_date').range(from, to)),
-        supabase.from('habits').select('id, name, type, tracker_mode, target_value, schedule_type, schedule_config, created_at')
+        supabase.from('habits').select('id, name, type, tracker_mode, target_value, schedule_type, schedule_config, created_at, allow_over_target')
           .eq('user_id', userId).eq('is_active', true).eq('is_private', false),
         selectAll((from, to) => supabase.from('planner_blocks').select(BLOCK_COLUMNS)
           .eq('user_id', userId).eq('is_enabled', true).lte('start_date', rangeEnd).order('id').range(from, to)),
@@ -98,7 +99,7 @@ Deno.serve(async () => {
           .eq('user_id', userId).or(`original_date.gte.${historyStart},moved_date.gte.${historyStart}`)
           .order('block_id').order('original_date').range(from, to)),
         selectAll<{ start_date: string; end_date: string }>((from, to) => supabase.from('user_breaks').select('start_date, end_date')
-          .eq('user_id', userId).lte('start_date', rangeEnd).gte('end_date', historyStart)
+          .eq('user_id', userId).lte('start_date', quotaRangeEnd).gte('end_date', historyStart)
           .order('start_date').order('id').range(from, to)),
       ]);
       const firstError = [calendars, habits].find((r) => r.error)?.error;
@@ -130,7 +131,7 @@ Deno.serve(async () => {
       const oneOff = new Set(taskBlockIds);
       const blockExceptions = [...historyExceptions.filter((item) => !oneOff.has(item.block_id)), ...taskExceptions];
 
-      const breakDays = breakDaySet(userBreaks, historyStart, rangeEnd);
+      const breakDays = breakDaySet(userBreaks, historyStart, quotaRangeEnd);
       const visibleCalendars = new Set((calendars.data ?? []).map((c) => c.id));
       const userEvents = events.filter((e) => visibleCalendars.has(e.calendar_id));
       const habitMap = new Map((habits.data ?? []).map((h) => [h.id, h as NudgeHabit]));
@@ -220,17 +221,15 @@ Deno.serve(async () => {
 
       const occurrences = [
         ...expandEventOccurrences(userEvents, eventExceptions, rangeStart, rangeEnd),
-        // Block occurrences carry isDone so after-start reminders are skipped once the item is done
-        // (and drop after-start offsets when done state is unknown).
+        // Done blocks stay quiet; unknown history drops timed after-start offsets only.
         ...expandBlockOccurrencesWithDone(sources, rangeStart, rangeEnd),
       ];
       // One nudge per item per local day (key nudge:<habit|task>:<id>:<todayKey>). The claim's fire_at is fixed per
       // local date and independent of time zone, so re-timing a block or changing the profile time zone the same day
       // cannot claim a second nudge.
       const nudgeDayIso = `${todayKey}T00:00:00.000Z`;
-      // An at-start reminder and a nudge for the same item in the same tick become one push, claimed under both keys.
-      // B7: task/habit block reminders on a break day (occurrence date) and nudges on a break day (today) are dropped;
-      // event reminders still fire.
+      // A timed at-start or all-day on-the-day reminder and its nudge become one push, claimed under both keys.
+      // Task/habit reminders use the occurrence's break date; nudges use today. Events still fire.
       const pushes = mergeAtStartNudges(
         collectDuePlannerReminders(occurrences, timeZone, previousTick, now, breakDays),
         collectDueNudges(buildNudgeCandidates(sources), timeZone, previousTick, now, breakDays),
@@ -242,7 +241,7 @@ Deno.serve(async () => {
         const startsAt = new Date(reminder.startsAtIso);
         await deliver([reminder, { ...nudge, fireAtIso: nudgeDayIso }], (sendNow) => ({
           title: nudge.title || reminder.title || 'Planner reminder',
-          body: formatStartingLateBody(startsAt, sendNow, timeZone, nudge.daysLate),
+          body: formatStartingLateBody(startsAt, sendNow, timeZone, nudge.daysLate, reminder.isAllDay, reminder.allDayDates),
           url: reminder.href,
           tag: `${reminder.occurrenceKey}:${reminder.offsetMinutes}`,
           ttl: reminderTtlSeconds(startsAt, sendNow, reminder.offsetMinutes),
@@ -253,7 +252,7 @@ Deno.serve(async () => {
         const startsAt = new Date(reminder.startsAtIso);
         await deliver([reminder], (sendNow) => ({
           title: reminder.title || 'Planner reminder',
-          body: `${formatReminderBody(startsAt, sendNow, timeZone)} · ${reminder.startsAtLabel}`,
+          body: `${formatReminderBody(startsAt, sendNow, timeZone, reminder.isAllDay, reminder.allDayDates)} · ${reminder.startsAtLabel}`,
           url: reminder.href,
           tag: `${reminder.occurrenceKey}:${reminder.offsetMinutes}`,
           ttl: reminderTtlSeconds(startsAt, sendNow, reminder.offsetMinutes),

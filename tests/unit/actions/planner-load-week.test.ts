@@ -92,6 +92,32 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+describe('loadPlannerWeek habit tray modes', () => {
+  it('loads due habits first and retains planned and off-day habits', async () => {
+    tableRows.habits = [habit({ id: 'off', schedule_type: 'specific_days', schedule_config: { days: [1] } }), habit()];
+    tableRows.planner_blocks = [block()];
+    const result = await loadPlannerWeek(WEEK_START, TODAY);
+    expect(result.dueHabits.map((row) => [row.id, row.isDue, row.isPlannedOnDate])).toEqual([['h1', true, true], ['off', false, false]]);
+  });
+
+  it('passes breaks to occurrence expansion and keeps the break habit in the tray', async () => {
+    tableRows.habits = [habit()];
+    tableRows.planner_blocks = [block()];
+    tableRows.user_breaks = [{ id: 'br', user_id: 'user-1', start_date: TODAY, end_date: TODAY }];
+    const result = await loadPlannerWeek(WEEK_START, TODAY);
+    expect(result.occurrences.find((item) => item.dateKey === TODAY)).toMatchObject({ kind: 'habit', isBreakDay: true, hasConflict: false });
+    expect(result.dueHabits).toEqual([expect.objectContaining({ id: 'h1', isDue: false, isPlannedOnDate: true })]);
+  });
+
+  it('does not let a one-off select the weekdays or reserve the week of a weekly habit', async () => {
+    tableRows.habits = [habit({ schedule_type: 'times_per_week', schedule_config: { times: 2 } })];
+    tableRows.planner_blocks = [block({ is_one_off: true, start_date: '2026-08-25', quota_weekdays: [2] })];
+    const result = await loadPlannerWeek(WEEK_START, TODAY);
+    expect(result.dueHabits).toEqual([expect.objectContaining({ id: 'h1', isDue: true, isPlanned: false, isPlannedThisWeek: false })]);
+    expect(result.occurrences.map((item) => item.dateKey)).toEqual(['2026-08-25']);
+  });
+});
+
 describe('loadPlannerWeek input guards', () => {
   it('rejects a selected date outside the requested week before reading anything', async () => {
     await expect(loadPlannerWeek(WEEK_START, '2026-08-31')).rejects.toThrow(/inside the requested week/);
@@ -249,7 +275,7 @@ describe('loadPlannerWeek late badge data', () => {
     tableRows.habits = [habit()];
     tableRows.planner_blocks = [block()];
     await loadPlannerWeek(WEEK_START, TODAY);
-    const [history] = pagedCalls('habit_completions');
+    const history = pagedCalls('habit_completions').find((call) => call.ops.includes('lte:completed_date,2026-08-26'))!;
     expect(history.ops).toEqual(expect.arrayContaining(['gte:completed_date,2026-06-22', `lte:completed_date,${TODAY}`, 'eq:habits.user_id,user-1']));
   });
 
@@ -291,7 +317,7 @@ describe('loadPlannerWeek habit completions for planned habits', () => {
     id: 'c1', habit_id: 'h1', completed_date: '2026-08-25', completed: true, value: null, input_text: null, input_image_url: null,
     completed_time: null, tracker_response: null, created_at: '2026-08-25T09:00:00.000Z', ...over,
   });
-  const weekReads = () => callsTo('habit_completions').filter((call) => !call.range);
+  const weekReads = () => callsTo('habit_completions').filter((call) => call.ops.includes(`lte:completed_date,${WEEK_END}`));
 
   it('reads the week range once and keys rows by habit and date', async () => {
     tableRows.habits = [habit()];
@@ -300,7 +326,7 @@ describe('loadPlannerWeek habit completions for planned habits', () => {
     const result = await loadPlannerWeek(WEEK_START, TODAY);
     expect(weekReads()).toHaveLength(1);
     expect(weekReads()[0].ops).toEqual(expect.arrayContaining([
-      'eq:habits.user_id,user-1', 'gte:completed_date,2026-08-23', `lte:completed_date,${WEEK_END}`,
+      'eq:habits.user_id,user-1', 'gte:completed_date,2026-08-17', `lte:completed_date,${WEEK_END}`,
     ]));
     expect(Object.keys(result.habitCompletions ?? {}).sort()).toEqual([`h1:2026-08-25`, `h1:${TODAY}`]);
     expect(result.habitCompletions?.['h1:2026-08-25']).toMatchObject({ id: 'c1', habit_id: 'h1', completed_date: '2026-08-25', done: true });
@@ -318,6 +344,18 @@ describe('loadPlannerWeek habit completions for planned habits', () => {
     const result = await loadPlannerWeek(WEEK_START, TODAY);
     expect(result.habitCompletions?.['h1:2026-08-24']).toMatchObject({ value: 3, done: false });
     expect(result.habitCompletions?.['h1:2026-08-25']).toMatchObject({ value: 8, done: true });
+  });
+
+  it('pages the reminder completion history so a done entry beyond 1000 rows still hides its cue', async () => {
+    tableRows.habits = [habit()];
+    tableRows.planner_blocks = [block()];
+    tableRows.habit_completions = [
+      ...Array.from({ length: 1000 }, (_, index) => completion({ id: `old-${index}`, habit_id: `other-${index}` })),
+      completion({ id: 'last' }),
+    ];
+    const result = await loadPlannerWeek(WEEK_START, TODAY);
+    expect(result.habitCompletions?.['h1:2026-08-25']).toMatchObject({ id: 'last', done: true });
+    expect(weekReads().map((call) => call.range)).toEqual([[0, 999], [1000, 1999]]);
   });
 
   it('drops rows outside the week and rows of habits without blocks this week', async () => {

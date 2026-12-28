@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { loadPlannerPreferencesForUser, loadProfileForUser } from '@/lib/auth/current';
 import type { createClient } from '@/lib/supabase/server';
 import { requireClaimsClient } from '@/lib/auth/server-client';
-import { addCalendarDays, calendarDaysBetween, startOfCalendarWeek } from '@/lib/calendar-date';
+import { addCalendarDays, calendarDaysBetween, dateKeyFromTimestamp, startOfCalendarWeek } from '@/lib/calendar-date';
 import { planPlannerAutoResolve } from '@/lib/planner/auto-resolve';
 import { STALE_UNDO_ERROR } from '@/lib/planner/auto-resolve-notice';
 import { plannerBlockDoneCheck } from '@/lib/planner/block-status';
@@ -410,23 +410,27 @@ export interface PlannerBlockInput {
   durationMinutes: number;
   reminderOffsets?: number[];
   quotaWeekdays?: number[];
+  isAllDay?: boolean;
+  isOneOff?: boolean;
 }
 
 function validateBlockInput(input: PlannerBlockInput) {
-  const duration = validateDurationMinutes(input.durationMinutes, 1440);
-  const quota = [...new Set(input.quotaWeekdays ?? [])].map(Number);
+  if (input.isOneOff && input.sourceType !== 'habit') throw new Error('Only habit blocks can be just this day.');
+  const duration = input.isAllDay ? 1440 : validateDurationMinutes(input.durationMinutes, 1440);
+  const quota = input.isOneOff ? [] : [...new Set(input.quotaWeekdays ?? [])].map(Number);
   if (quota.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) throw new Error('Preferred weekdays are invalid.');
   return {
     source_type: input.sourceType,
     task_id: input.sourceType === 'task' ? input.sourceId : null,
     habit_id: input.sourceType === 'habit' ? input.sourceId : null,
-    start_date: validateDate(input.startDate), start_time: validateTime(input.startTime)!, duration_minutes: duration,
-    reminder_offsets: validateReminderOffsets(input.reminderOffsets ?? []), quota_weekdays: quota, is_enabled: true,
+    start_date: validateDate(input.startDate), start_time: input.isAllDay ? '00:00' : validateTime(input.startTime)!, duration_minutes: duration,
+    is_all_day: Boolean(input.isAllDay), is_one_off: Boolean(input.isOneOff),
+    reminder_offsets: validateReminderOffsets(input.reminderOffsets ?? []), quota_weekdays: input.isOneOff ? [] : quota, is_enabled: true,
   };
 }
 
 function applyHabitQuota(block: ReturnType<typeof validateBlockInput>, habit: Pick<Habit, 'schedule_type' | 'schedule_config'>) {
-  if (habit.schedule_type !== 'times_per_week') {
+  if (block.is_one_off || habit.schedule_type !== 'times_per_week') {
     block.quota_weekdays = [];
     return;
   }
@@ -435,14 +439,18 @@ function applyHabitQuota(block: ReturnType<typeof validateBlockInput>, habit: Pi
 }
 
 /** Validates a block input against its owned task or habit (a habit's weekly quota included). */
-async function validatedBlock(supabase: Client, userId: string, input: PlannerBlockInput) {
+async function validatedBlock(supabase: Client, userId: string, input: PlannerBlockInput, previousStartDate?: string) {
   const validated = validateBlockInput(input);
   if (input.sourceType === 'task') {
     const { data: source } = await supabase.from('day_tasks').select('id').eq('id', input.sourceId).eq('user_id', userId).maybeSingle();
     if (!source) throw new Error('Task not found.');
   } else {
-    const { data: source } = await supabase.from('habits').select('id,schedule_type,schedule_config').eq('id', input.sourceId).eq('user_id', userId).maybeSingle();
-    if (!source) throw new Error('Habit not found.');
+    const { data: sourceData } = await supabase.from('habits').select('*').eq('id', input.sourceId).eq('user_id', userId).maybeSingle();
+    const source = sourceData as Habit | null;
+    if (!source || source.is_active === false) throw new Error('Habit not found.');
+    const context = await readContextFor(supabase, userId);
+    if (source.is_private && !context.includePrivate) throw new Error('Unlock Private to plan this habit.');
+    if (validated.start_date !== previousStartDate && source.created_at && validated.start_date < dateKeyFromTimestamp(source.created_at, context.timeZone)) throw new Error('Choose a date on or after the habit’s first day.');
     applyHabitQuota(validated, source as Pick<Habit, 'schedule_type' | 'schedule_config'>);
   }
   return validated;
@@ -457,7 +465,29 @@ export async function createPlannerBlock(input: PlannerBlockInput): Promise<Plan
 
 export async function updatePlannerBlock(id: string, input: PlannerBlockInput): Promise<PlannerActionResult<PlannerBlock>> {
   return plannerMutation(async (supabase, userId) => {
-    const validated = await validatedBlock(supabase, userId, input);
+    const current = written<PlannerBlock | null>(await supabase.from('planner_blocks').select('*').eq('id', id).eq('user_id', userId).maybeSingle());
+    if (!current) throw new Error('Planner block not found.');
+    const validated = await validatedBlock(supabase, userId, input, current.habit_id === input.sourceId ? current.start_date : undefined);
+    if (Boolean(current.is_one_off) !== validated.is_one_off) {
+      const exceptions = written<PlannerBlockException[]>(await selectAllPages<PlannerBlockException>((from, to) => supabase.from('planner_block_exceptions').select('*').eq('user_id', userId).eq('block_id', id).order('id').range(from, to))) ?? [];
+      // Readers, including reminders, must never see the new mode with old exceptions.
+      try {
+        written(await plannerWriteClient(supabase).from('planner_blocks').update({ is_enabled: false }).eq('id', id).eq('user_id', userId).select().single());
+        written(await supabase.from('planner_block_exceptions').delete().eq('user_id', userId).eq('block_id', id));
+        return written<PlannerBlock>(await plannerWriteClient(supabase).from('planner_blocks').update(validated).eq('id', id).eq('user_id', userId).select().single());
+      } catch (error) {
+        try {
+          // Restore moves before enabling the original block; failed recovery leaves it disabled.
+          written(await plannerWriteClient(supabase).from('planner_blocks').update({ is_enabled: false }).eq('id', id).eq('user_id', userId).select().single());
+          if (exceptions.length) written(await plannerWriteClient(supabase).from('planner_block_exceptions').upsert(exceptions, { onConflict: 'block_id,original_date' }));
+          written(await plannerWriteClient(supabase).from('planner_blocks').update(current).eq('id', id).eq('user_id', userId).select().single());
+        } catch {
+          plannerRefresh();
+          throw new Error('The mode change could only be partly saved. The block may be disabled; check it before trying again.');
+        }
+        throw error;
+      }
+    }
     return written<PlannerBlock>(await plannerWriteClient(supabase).from('planner_blocks').update(validated).eq('id', id).eq('user_id', userId).select().single());
   });
 }
@@ -469,7 +499,33 @@ export async function deletePlannerBlock(id: string): Promise<PlannerActionResul
   });
 }
 
-type PlannerBlockPlacement = Pick<PlannerBlock, 'id' | 'source_type' | 'start_time' | 'duration_minutes'>;
+type PlannerBlockPlacement = Pick<PlannerBlock, 'id' | 'source_type' | 'start_time' | 'duration_minutes' | 'is_all_day' | 'is_one_off'>;
+
+async function validateOneOffDate(supabase: Client, userId: string, block: PlannerBlock, date: string) {
+  if (block.source_type !== 'habit') return;
+  const { data, error } = await supabase.from('habits').select('created_at').eq('id', block.habit_id!).eq('user_id', userId).maybeSingle();
+  const habit = data as Pick<Habit, 'created_at'> | null;
+  if (error) throw error;
+  if (!habit) throw new Error('Habit not found.');
+  const context = await readContextFor(supabase, userId);
+  if (habit.created_at && date < dateKeyFromTimestamp(habit.created_at, context.timeZone)) throw new Error('Choose a date on or after the habit’s first day.');
+}
+
+/** Pin failures must not turn an already saved placement into a failed move. */
+async function pinOneOff(supabase: Client, userId: string, blockId: string, date: string, pin: boolean) {
+  try {
+    const rows = written<PlannerBlockException[]>(await supabase.from('planner_block_exceptions').select('*').eq('user_id', userId).eq('block_id', blockId)) ?? [];
+    if (pin || rows.some((row) => row.keep_in_place)) {
+      written(await plannerWriteClient(supabase).from('planner_block_exceptions').upsert({
+        user_id: userId, block_id: blockId, original_date: date, keep_in_place: true,
+        is_skipped: false, moved_date: null, start_time: null, duration_minutes: null,
+      }, { onConflict: 'block_id,original_date' }));
+    }
+    for (const row of rows.filter((row) => row.original_date !== date)) {
+      written(await supabase.from('planner_block_exceptions').delete().eq('user_id', userId).eq('block_id', blockId).eq('original_date', row.original_date));
+    }
+  } catch { /* The placement itself has already been saved. */ }
+}
 
 /**
  * Whether a block occurrence placed at `dateKey`/`startTime` for `durationMinutes` overlaps an event (Remy or external),
@@ -482,7 +538,7 @@ async function placementClashesWithEvent(supabase: Client, userId: string, block
     const context = await readContextFor(supabase, userId);
     const week = await loadPlannerWeekForUser({ ...context, includePrivate: true }, startOfCalendarWeek(dateKey), dateKey);
     return findDraftConflicts({
-      kind: block.source_type, dateKey, startTime, durationMinutes, excludeKey: `${block.source_type}:${block.id}:${originalDate}`,
+      kind: block.source_type, dateKey, startTime, durationMinutes, isBreakDay: block.source_type === 'habit' && Boolean(week.breakDays?.includes(dateKey)), excludeKey: `${block.source_type}:${block.id}:${originalDate}`,
     }, week.occurrences).length > 0;
   } catch {
     return false;
@@ -494,26 +550,43 @@ async function placementClashesWithEvent(supabase: Client, userId: string, block
  * occurrence (keep_in_place) so auto-resolve leaves it where the user put it. A pin is never cleared here: when the
  * placement does not clash, keep_in_place is left out of the upsert so an existing pin survives.
  */
-export async function setPlannerBlockException(blockId: string, originalDate: string, input: { skipped?: boolean; movedDate?: string | null; startTime?: string | null; durationMinutes?: number | null }): Promise<PlannerActionResult<PlannerBlockException>> {
+export async function setPlannerBlockException(blockId: string, originalDate: string, input: { skipped?: boolean; movedDate?: string | null; startTime?: string | null; durationMinutes?: number | null; isAllDay?: boolean }): Promise<PlannerActionResult<PlannerBlockException | null>> {
   return plannerMutation(async (supabase, userId) => {
     const dateKey = validateDate(originalDate);
     const movedDate = input.movedDate ? validateDate(input.movedDate) : null;
     const startTime = input.startTime ? validateTime(input.startTime) : null;
     const duration = input.durationMinutes == null ? null : validateDurationMinutes(input.durationMinutes, 1440);
-    const { data: blockData, error: blockError } = await supabase.from('planner_blocks').select('id,source_type,start_time,duration_minutes').eq('id', blockId).eq('user_id', userId).maybeSingle();
+    const { data: blockData, error: blockError } = await supabase.from('planner_blocks').select('*').eq('id', blockId).eq('user_id', userId).maybeSingle();
     if (blockError) throw blockError;
     if (!blockData) throw new Error('Planner block not found.');
-    const block = blockData as PlannerBlockPlacement;
+    const block = blockData as PlannerBlock;
+    if (block.is_one_off) {
+      if (input.skipped) written(await supabase.from('planner_blocks').delete().eq('id', blockId).eq('user_id', userId));
+      else {
+        const date = movedDate ?? dateKey;
+        await validateOneOffDate(supabase, userId, block, date);
+        const pin = !block.is_all_day && await placementClashesWithEvent(supabase, userId, block, dateKey, date, startTime ?? block.start_time, duration ?? block.duration_minutes);
+        written(await plannerWriteClient(supabase).from('planner_blocks').update({
+        start_date: movedDate ?? dateKey,
+        start_time: block.is_all_day ? '00:00' : startTime ?? block.start_time,
+        duration_minutes: block.is_all_day ? 1440 : duration ?? block.duration_minutes,
+      }).eq('id', blockId).eq('user_id', userId));
+        await pinOneOff(supabase, userId, blockId, date, pin);
+      }
+      return null;
+    }
+    if ((input.isAllDay !== undefined && input.isAllDay !== Boolean(block.is_all_day)) || (block.is_all_day && ((startTime && startTime !== '00:00') || (duration !== null && duration !== 1440)))) throw new Error('Choose “All future times” to change all-day.');
+    if (movedDate) await validateOneOffDate(supabase, userId, block, movedDate);
     // Task sessions are deleted, never skipped: a skip record outside the bounded lateness reads would read as a
     // missed task and nudge "Late 60 days".
     if (input.skipped && block.source_type === 'task') throw new Error('Task blocks cannot be skipped; delete the session instead.');
     const placedStart = startTime ?? block.start_time;
     // The placement's effective day: the written moved_date, or the original day when none is written.
-    const pin = !input.skipped && Boolean(placedStart) && await placementClashesWithEvent(
+    const pin = !block.is_all_day && !input.skipped && Boolean(placedStart) && await placementClashesWithEvent(
       supabase, userId, block, dateKey, movedDate ?? dateKey, placedStart, duration ?? block.duration_minutes,
     );
     const row = {
-      user_id: userId, block_id: blockId, original_date: dateKey, is_skipped: Boolean(input.skipped), moved_date: movedDate, start_time: startTime, duration_minutes: duration,
+      user_id: userId, block_id: blockId, original_date: dateKey, is_skipped: Boolean(input.skipped), moved_date: movedDate, start_time: block.is_all_day ? null : startTime, duration_minutes: block.is_all_day ? null : duration,
       ...(pin ? { keep_in_place: true } : {}),
     };
     return written<PlannerBlockException>(await plannerWriteClient(supabase).from('planner_block_exceptions').upsert(row, { onConflict: 'block_id,original_date' }).select().single());
@@ -566,9 +639,27 @@ export async function restorePlannerBlockException(blockId: string, originalDate
       ? { ...exceptionValues(previous), ...(pin ? { keep_in_place: true } : {}) }
       : pin ? { is_skipped: false, moved_date: null, start_time: null, duration_minutes: null, keep_in_place: true } : null;
     if (row && !row.is_skipped && !row.moved_date && !row.start_time && row.duration_minutes === null && !('keep_in_place' in row && row.keep_in_place)) throw new Error('Nothing to restore.');
-    const { data: block, error: blockError } = await supabase.from('planner_blocks').select('id,source_type').eq('id', blockId).eq('user_id', userId).maybeSingle();
+    const { data: blockData, error: blockError } = await supabase.from('planner_blocks').select('*').eq('id', blockId).eq('user_id', userId).maybeSingle();
+    const block = blockData as PlannerBlock | null;
     if (blockError) throw blockError;
     if (!block) throw new Error('Planner block not found.');
+    if (block.is_one_off) {
+      if (!previous?.movedDate || (!block.is_all_day && (!previous.startTime || previous.durationMinutes == null))) throw new Error('The full previous block placement is required to undo this move.');
+      const values = { start_date: previous.movedDate ?? dateKey, start_time: previous.startTime ?? block.start_time, duration_minutes: previous.durationMinutes ?? block.duration_minutes };
+      await validateOneOffDate(supabase, userId, block, values.start_date);
+      const query = plannerWriteClient(supabase).from('planner_blocks').update(values);
+      const restored = written<unknown[]>(await whereStillStored(query, {
+        id: blockId, user_id: userId,
+        ...(expected ? { start_date: expected.movedDate ?? dateKey, start_time: expected.startTime ?? block.start_time, duration_minutes: expected.durationMinutes ?? block.duration_minutes } : {}),
+      }).select('id'));
+      if (!restored.length) throw new Error(STALE_UNDO_ERROR);
+      await pinOneOff(supabase, userId, blockId, values.start_date, pin);
+      return null;
+    }
+    if (block.is_all_day) {
+      if (row) { row.start_time = null; row.duration_minutes = null; }
+      if (expectedValues) { expectedValues.start_time = null; expectedValues.duration_minutes = null; }
+    }
     if (row?.is_skipped && (block as Pick<PlannerBlock, 'source_type'>).source_type === 'task') throw new Error('Task blocks cannot be skipped; delete the session instead.');
     const table = plannerWriteClient(supabase).from('planner_block_exceptions');
     const key = { user_id: userId, block_id: blockId, original_date: dateKey };
@@ -639,7 +730,10 @@ export interface PlannerAutoResolveResult {
  * there was none, otherwise an update matching every read value (and still unpinned). Returns false when another writer
  * (a second tab, a drag, an Undo) changed it first, so the same occurrence is never moved twice.
  */
-async function claimAutoMove(supabase: Client, userId: string, blockId: string, originalDate: string, previous: PlannerBlockException | undefined, startTime: string) {
+async function claimAutoMove(supabase: Client, userId: string, blockId: string, originalDate: string, previous: PlannerBlockException | undefined, startTime: string, block?: PlannerBlock) {
+  if (block?.is_one_off) {
+    return written<unknown[]>(await plannerWriteClient(supabase).from('planner_blocks').update({ start_time: startTime }).eq('id', blockId).eq('user_id', userId).eq('start_time', block.start_time).eq('start_date', block.start_date).eq('duration_minutes', block.duration_minutes).eq('is_one_off', true).eq('is_all_day', false).select('id')).length > 0;
+  }
   const table = plannerWriteClient(supabase).from('planner_block_exceptions');
   if (!previous) {
     const { data, error } = await table.upsert(
@@ -714,14 +808,16 @@ export async function autoResolvePlannerConflicts(weekStart: string, selectedDat
       for (const { order, occurrence, to, because } of plan.moves) {
         const item = describe(occurrence);
         const previous = exceptions.get(`${item.blockId}:${item.originalDate}`);
-        if (!await claimAutoMove(supabase, userId, item.blockId, item.originalDate, previous, to.startTime)) {
+        if (!await claimAutoMove(supabase, userId, item.blockId, item.originalDate, previous, to.startTime, week.blocks.find((block) => block.id === item.blockId))) {
           result.couldNotMove = stuck.filter((entry) => entry.order < order).map((entry) => entry.item);
           result.stoppedEarly = true;
           break;
         }
         result.moved.push({
           ...item, from: { dateKey: occurrence.dateKey, startTime: occurrence.startTime!.slice(0, 5) }, to, because,
-          previous: previous ? exceptionSnapshot(previous) : null,
+          previous: week.blocks.find((block) => block.id === item.blockId)?.is_one_off
+            ? { isSkipped: false, movedDate: occurrence.dateKey, startTime: occurrence.startTime!.slice(0, 5), durationMinutes: occurrence.durationMinutes }
+            : previous ? exceptionSnapshot(previous) : null,
         });
       }
     } catch (error) {

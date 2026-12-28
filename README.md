@@ -64,13 +64,21 @@ private storage with short-lived signed URLs.
   Archiving hides a habit and keeps its history until you restore it.
 - **Home and statistics:** selected-date editing, carried day tasks, completion
   calendars, streaks, rolling averages, range/scope filters, and full habit entry logs.
+- **Breaks:** mark the viewed day as a break from Home, with Undo, or pick a date
+  range. A completed habit still counts on a break or an off day; an unfinished
+  one counts against you only when it is due.
 - **Tasks:** quick-capture list with notes, checklist items, due dates,
   priority, tags, and touch drag reordering; scheduling links a task to a day
   task (completion stays in sync), plus a Home quick-add card, a "Tasks
-  completed" statistic, and a 30-day history with deleted-task restoration.
+  completed" statistic, and a 30-day history that labels completed, deleted, and
+  moved tasks and restores deleted ones.
 - **Planner:** Day/Week views with vertical or horizontal timelines, recurring
-  events, all-day spans, task sessions, habit blocks, drag-and-drop, in-app
-  reminders, and daily logs with reusable typed templates. Overlapping items
+  events, all-day spans, task sessions, habit blocks, drag-and-drop, and daily
+  logs with reusable typed templates. Any active habit can be planned, for one
+  day or every day it is due; habit and task blocks can be all-day, and habit
+  blocks stay visible on break days. In-app and push reminders offer preset and
+  custom times, and skip finished tasks and habits (a met weekly goal too, unless
+  the habit allows going over target). Overlapping items
   sit side by side; durations use 5-minute steps; three zoom levels; tasks and
   habits that clash with events can be moved (with Undo), or moved
   automatically within working hours when auto-resolve is on.
@@ -201,10 +209,8 @@ not a standalone image archive or a cross-account storage transfer.
 | `npm run audit:prod` | Audit production dependencies |
 | `npm run verify` | Lint, typecheck, unit tests, build, and production audit |
 
-`npm run verify` currently passes clean: ESLint (0 errors, 0 warnings),
-TypeScript, **220 unit files / 2,490 tests**, the production build, and the
-production audit with zero vulnerabilities. Some component tests emit React
-`act` warnings. These checks do not establish authenticated browser coverage.
+Some component tests emit React `act` warnings. `npm run verify` does not run
+the browser tests, so it does not establish authenticated browser coverage.
 
 Playwright runs public desktop/mobile checks by default. Add the dedicated
 account credentials in [E2E testing](docs/e2e-testing.md) to include signed-in

@@ -21,7 +21,7 @@ const habit = (id: string, overrides: Partial<Habit> = {}): Habit => ({
 });
 const block = (id: string, habitId: string, overrides: Partial<PlannerBlock> = {}): PlannerBlock => ({
   id, user_id: 'user', source_type: 'habit', task_id: null, habit_id: habitId, start_date: '2026-08-01',
-  start_time: '09:00', duration_minutes: 30, reminder_offsets: [], quota_weekdays: [], is_enabled: true,
+  start_time: '09:00', duration_minutes: 30, reminder_offsets: [], quota_weekdays: [], is_enabled: true, is_all_day: false, is_one_off: false,
   created_at: '', updated_at: '', ...overrides,
 });
 const exception = (blockId: string, originalDate: string, overrides: Partial<PlannerBlockException> = {}): PlannerBlockException => ({
@@ -201,5 +201,25 @@ describe('habitBlockLateness with break days', () => {
     expect(habitBlockLateness(input).b?.lateSince).toBe('2026-08-21');
     expect(habitBlockLateness({ ...input, breakDays: span('2026-08-21', '2026-08-25') })).toEqual({});
     expect(habitBlockLateness({ ...input, breakDays: span('2026-08-21', '2026-08-23') }).b).toEqual({ runStart: '2026-08-24', lateSince: '2026-08-24' });
+  });
+
+  it('one-off habits never become late, including on due days', () => {
+    const input = { habits: [habit('h')], blocks: [block('once', 'h', { is_one_off: true })], blockExceptions: [], completions: [], todayKey: TODAY, timeZone: TZ };
+    expect(habitBlockLateness(input)).toEqual({});
+    expect(buildNudgeCandidates({ ...input, habits: new Map(input.habits.map(h => [h.id, h as NudgeHabit])), tasks: [], taskStates: [], habitCompletions: [], historyLoaded: true })).toEqual([]);
+  });
+
+  it('a done off-day ends the repeating block miss run', () => {
+    const input = { habits: [habit('h', { schedule_type: 'specific_days', schedule_config: { days: [1, 3, 5] } })], blocks: [block('b', 'h')], blockExceptions: [], todayKey: TODAY, timeZone: TZ };
+    expect(habitBlockLateness({ ...input, completions: [] }).b).toBeDefined();
+    expect(habitBlockLateness({ ...input, completions: [done('h', '2026-08-25')] })).toEqual({});
+    expect(buildNudgeCandidates({ ...input, habits: new Map(input.habits.map(h => [h.id, h as NudgeHabit])), tasks: [], taskStates: [], habitCompletions: [edgeCompletion(done('h', '2026-08-25'))], historyLoaded: true })).toEqual([]);
+  });
+
+  it('all-day repeating habits retain the same lateness as timed blocks', () => {
+    const input = { habits: [habit('h')], blockExceptions: [], completions: [], todayKey: TODAY, timeZone: TZ };
+    const timed = habitBlockLateness({ ...input, blocks: [block('b', 'h')] });
+    expect(timed.b).toBeDefined();
+    expect(habitBlockLateness({ ...input, blocks: [block('b', 'h', { is_all_day: true, start_time: '00:00', duration_minutes: 1440 })] })).toEqual(timed);
   });
 });

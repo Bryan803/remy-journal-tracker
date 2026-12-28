@@ -146,6 +146,25 @@ describe('planner settings', () => {
   });
 });
 
+describe('planner block flags', () => {
+  const backupOf = (extra: object): Backup => ({ version: 1, app: 're;my', exported_at: new Date().toISOString(), sections: { planner: { planner_blocks: [{ id, ...fixtures.planner_blocks, ...extra }] } } });
+  it('includes both columns and round-trips their values', () => {
+    expect(tableColumns('planner_blocks')).toEqual(expect.arrayContaining(['is_all_day', 'is_one_off']));
+    const backup = backupOf({ start_time: '00:00:00', duration_minutes: 1440, is_all_day: true, is_one_off: true });
+    expect(parseBackup(stringifyBackup(backup))).toEqual(backup);
+  });
+  it('accepts old backups and defaults absent or null flags to false', () => {
+    const backup = backupOf({});
+    expect(parseBackup(stringifyBackup(backup))).toEqual(backup);
+    const row = backup.sections.planner!.planner_blocks[0];
+    expect(withImportDefaults('planner_blocks', row)).toEqual({ ...row, is_all_day: false, is_one_off: false });
+    expect(withImportDefaults('planner_blocks', { ...row, is_all_day: null, is_one_off: null })).toEqual({ ...row, is_all_day: false, is_one_off: false });
+  });
+  it.each(['is_all_day', 'is_one_off'])('rejects a non-boolean %s', (field) => {
+    expect(() => stringifyBackup(backupOf({ [field]: 'yes' }))).toThrow(`${field}: Expected boolean`);
+  });
+});
+
 describe('habit schedules from a file', () => {
   const mk = (schedule_type: string, schedule_config: object) => ({ version: 1, app: 're;my', exported_at: new Date().toISOString(), sections: { habits: { habits: [{ id, name: 'H', type: 'yes_no', schedule_type, schedule_config }] } } }) as unknown as Backup;
   it.each([

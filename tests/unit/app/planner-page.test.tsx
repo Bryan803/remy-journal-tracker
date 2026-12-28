@@ -13,8 +13,15 @@ vi.mock('@/lib/planner/load-week', () => ({ loadPlannerWeekForUser: mocks.load }
 vi.mock('@/components/planner/PlannerWorkspace', () => ({ PlannerWorkspace: () => null }));
 
 import PlannerPage from '@/app/planner/page';
+import type { PlannerWeekData } from '@/types/planner';
 
-const week = { occurrences: [], timeZone: 'Asia/Jakarta' };
+const week: PlannerWeekData = {
+  startDateKey: '2026-11-30', endDateKey: '2026-12-06', selectedDateKey: '2026-11-30', timeZone: 'Asia/Jakarta',
+  calendars: [], externalConnections: [], externalCalendars: [], events: [], eventExceptions: [],
+  blocks: [], blockExceptions: [], occurrences: [], openTasks: [], dueHabits: [], blockHabits: [], noteReminders: [],
+  journalExists: false, dayLog: null, dayLogTemplate: null, logTemplates: [], privateLogNotice: true,
+  habitCompletions: {}, blockTaskStatus: {}, breakDays: [],
+};
 
 beforeEach(() => {
   vi.clearAllMocks();

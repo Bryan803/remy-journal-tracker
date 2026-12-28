@@ -1,4 +1,4 @@
-import { addCalendarDays } from '@/lib/calendar-date';
+import { addCalendarDays, dateKeyFromTimestamp } from '@/lib/calendar-date';
 import { isHabitDueOnDate } from '@/lib/habits/schedule-rules';
 import { findPlannerConflicts } from '@/lib/planner/conflicts';
 import { expandPlannerRecurrence } from '@/lib/planner/recurrence';
@@ -75,10 +75,10 @@ function eventOccurrences(
     });
 }
 
-function blockOccurs(block: PlannerBlock, habit: Habit | undefined, dateKey: string, timeZone: string, breakDays?: ReadonlySet<string>) {
+function blockOccurs(block: PlannerBlock, habit: Habit | undefined, dateKey: string, timeZone: string) {
   if (block.source_type === 'task') return dateKey === block.start_date;
-  // Habit blocks pause on break days (task blocks and events still show: they may be the trip).
-  if (!habit || dateKey < block.start_date || breakDays?.has(dateKey)) return false;
+  if (!habit?.is_active || dateKey < block.start_date || dateKey < dateKeyFromTimestamp(habit.created_at, timeZone)) return false;
+  if (block.is_one_off) return dateKey === block.start_date;
   if (habit.schedule_type === 'times_per_week') {
     const weekday = new Date(`${dateKey}T00:00:00.000Z`).getUTCDay();
     return block.quota_weekdays.includes(weekday);
@@ -96,22 +96,24 @@ function blockOccurrences(
   timeZone: string,
   breakDays?: ReadonlySet<string>,
 ) {
-  const exceptionByDate = new Map(exceptions.filter((item) => item.block_id === block.id).map((item) => [item.original_date, item]));
+  if (block.source_type === 'habit' && !habit?.is_active) return [];
+  const applicableExceptions = block.is_one_off ? [] : exceptions;
+  const exceptionByDate = new Map(applicableExceptions.filter((item) => item.block_id === block.id).map((item) => [item.original_date, item]));
   const dates: string[] = [];
   // A session lasts at most 24 hours, so only the day before can still reach into the range.
   for (let dateKey = addCalendarDays(rangeStart, -1); dateKey <= rangeEnd; dateKey = addCalendarDays(dateKey, 1)) {
-    if (blockOccurs(block, habit, dateKey, timeZone, breakDays)) dates.push(dateKey);
+    if (blockOccurs(block, habit, dateKey, timeZone)) dates.push(dateKey);
   }
-  const movedFromOutside = exceptions.filter((item) => item.block_id === block.id && item.moved_date && item.moved_date <= rangeEnd && !dates.includes(item.original_date));
+  const movedFromOutside = applicableExceptions.filter((item) => item.block_id === block.id && item.moved_date && item.moved_date <= rangeEnd && !dates.includes(item.original_date));
   return [...dates.map((dateKey) => ({ dateKey, exception: exceptionByDate.get(dateKey) })), ...movedFromOutside.map((exception) => ({ dateKey: exception.original_date, exception }))]
     .flatMap(({ dateKey, exception }): PlannerOccurrence[] => {
       if (exception?.is_skipped) return [];
       const effectiveDate = exception?.moved_date ?? dateKey;
-      // A habit block is judged by the day it actually lands on (as push reminders are): one moved onto a break day pauses.
-      if (block.source_type === 'habit' && breakDays?.has(effectiveDate)) return [];
-      const startTime = exception?.start_time ?? block.start_time;
-      const durationMinutes = exception?.duration_minutes ?? block.duration_minutes;
-      const endDateKey = endDateForDuration(effectiveDate, startTime, durationMinutes);
+      if (habit && effectiveDate < dateKeyFromTimestamp(habit.created_at, timeZone)) return [];
+      const isBreakDay = block.source_type === 'habit' && breakDays?.has(effectiveDate);
+      const startTime = block.is_all_day ? null : (exception?.start_time ?? block.start_time);
+      const durationMinutes = block.is_all_day ? null : (exception?.duration_minutes ?? block.duration_minutes);
+      const endDateKey = block.is_all_day ? effectiveDate : endDateForDuration(effectiveDate, startTime!, durationMinutes!);
       if (endDateKey < rangeStart || effectiveDate > rangeEnd) return [];
       return [{
         id: `${block.id}:${dateKey}`,
@@ -121,7 +123,9 @@ function blockOccurrences(
         title: block.source_type === 'task' ? task?.name ?? 'Task session' : habit?.name ?? 'Habit',
         dateKey: effectiveDate,
         endDateKey,
-        isAllDay: false,
+        isAllDay: block.is_all_day,
+        ...(isBreakDay ? { isBreakDay: true } : {}),
+        ...(block.is_one_off ? { isOneOff: true } : {}),
         startTime,
         durationMinutes,
         colorToken: block.source_type === 'task' ? 'blue' : 'forest',
@@ -188,7 +192,7 @@ interface BuildPlannerOccurrencesInput {
   rangeStart: string;
   rangeEnd: string;
   timeZone: string;
-  /** Break day keys: habit blocks do not occur on them. */
+  /** Break day keys: habit occurrences stay visible and are flagged as optional. */
   breakDays?: ReadonlySet<string>;
 }
 

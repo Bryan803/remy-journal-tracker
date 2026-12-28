@@ -207,6 +207,14 @@ Planner `DATE` and `TIME` columns are profile-local wall values. Recurrence expa
 
 Migration `20261208095243_planner_five_minute_durations.sql` relaxes the block and event duration checks to 5-minute steps with a 5-minute minimum. Migration `20261208104539_planner_working_hours.sql` adds the `profiles.planner_*` working-hours and auto-resolve columns. Migration `20261208165427_planner_keep_in_place.sql` adds `planner_block_exceptions.keep_in_place`, which pins an occurrence so auto-resolve does not move it again.
 
+Migration `20261228120000_planner_block_modes.sql` adds non-null boolean
+`planner_blocks.is_all_day` and `is_one_off`, both defaulting to false. All-day
+blocks store `start_time = '00:00'` and `duration_minutes = 1440`; a check
+constraint enforces that shape for both habit and task blocks. One-off blocks
+must have `source_type = 'habit'` (the existing source constraint requires a
+habit reference). Existing rows retain their values and timestamps. Older
+clients can omit both columns, and older backups restore them as false.
+
 Every Planner table has RLS enabled and a direct `user_id`. Child-table insert/update policies also verify ownership through their calendar, event, block, task, habit, or template foreign key. API roles cannot execute the default-selection and seed trigger helpers. A public `Personal` calendar and customizable `Daily log` template are seeded for existing users and after future profile creation.
 
 Migrations `20260825121051_planner_external_calendars.sql`, `20260825121148_planner_external_events_connection_index.sql`, and `20260825121948_planner_external_event_urls.sql` add and harden the read-only external calendar cache:

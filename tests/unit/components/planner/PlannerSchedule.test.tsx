@@ -18,6 +18,48 @@ function usePointerEvents() {
 }
 
 describe('PlannerSchedule', () => {
+  it('opens a card after an unfinished grid press without creating', () => {
+    usePointerEvents();
+    const onCreate = vi.fn();
+    const onOpen = vi.fn();
+    render(<PlannerSchedule dates={[dates[1]]} selectedDate={dates[1]} todayKey={dates[1]} orientation="vertical" occurrences={[occurrence]} onSelectDate={vi.fn()} onCreate={onCreate} onOpen={onOpen} onReschedule={vi.fn()} />);
+    const grid = screen.getByRole('gridcell');
+    const card = screen.getByRole('button', { name: /^Deep work,/ });
+    grid.setPointerCapture = vi.fn();
+    card.setPointerCapture = vi.fn();
+    fireEvent.pointerDown(grid, { pointerId: 1, clientY: 100 });
+    fireEvent.pointerDown(card, { pointerId: 2, clientY: 512 });
+    fireEvent.pointerUp(card, { pointerId: 2, clientY: 512 });
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(occurrence);
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it('ignores another finger and creates once from the original tap', () => {
+    usePointerEvents();
+    const onCreate = vi.fn();
+    render(<PlannerSchedule dates={[dates[1]]} selectedDate={dates[1]} todayKey={dates[1]} orientation="vertical" occurrences={[]} onSelectDate={vi.fn()} onCreate={onCreate} onOpen={vi.fn()} />);
+    const grid = screen.getByRole('gridcell');
+    grid.setPointerCapture = vi.fn();
+    fireEvent.pointerDown(grid, { pointerId: 1, clientY: 512 });
+    fireEvent.pointerDown(grid, { pointerId: 2, clientY: 100 });
+    fireEvent.pointerUp(grid, { pointerId: 2, clientY: 100 });
+    expect(onCreate).not.toHaveBeenCalled();
+    fireEvent.pointerUp(grid, { pointerId: 1, clientY: 512 });
+    expect(onCreate).toHaveBeenCalledExactlyOnceWith(dates[1], '08:00', 60);
+  });
+
+  it('never creates from a press interrupted by scrolling', () => {
+    usePointerEvents();
+    const onCreate = vi.fn();
+    const { container } = render(<PlannerSchedule dates={[dates[1]]} selectedDate={dates[1]} todayKey={dates[1]} orientation="vertical" occurrences={[]} onSelectDate={vi.fn()} onCreate={onCreate} onOpen={vi.fn()} />);
+    const grid = screen.getByRole('gridcell');
+    grid.setPointerCapture = vi.fn();
+    fireEvent.pointerDown(grid, { pointerId: 1, clientY: 100 });
+    fireEvent.scroll(container.querySelector('.planner-scroll')!);
+    fireEvent.pointerUp(grid, { pointerId: 1, clientY: 100 });
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
   it('places the Now line by the profile time zone, not the device clock', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-08-25T07:30:00.000Z'));
@@ -312,5 +354,48 @@ describe('PlannerSchedule', () => {
       expect(blockFor(/^Quick call,/).style.height).toBe('28px');
       expect(blockFor(/^Focus,/).style.left).toBe('calc(50% + 2px)');
     });
+  });
+});
+
+
+describe('all-day blocks and breaks', () => {
+  it('keeps repeated all-day break habits as separate pills with distinct done states', () => {
+    const items = dates.slice(0, 3).map((dateKey) => ({ ...occurrence, kind: 'habit' as const, dateKey, endDateKey: dateKey, occurrenceKey: `habit:1:${dateKey}`, isAllDay: true, startTime: null, durationMinutes: null, isBreakDay: true }));
+    const { container } = render(<PlannerSchedule dates={dates} selectedDate={dates[1]} todayKey={dates[1]} orientation="horizontal" occurrences={items} isDone={(item) => item.dateKey === dates[1]} lateDaysFor={() => 3} onSelectDate={vi.fn()} onCreate={vi.fn()} onOpen={vi.fn()} />);
+    const wideLane = screen.getByLabelText('All-day events');
+    expect(within(wideLane).getAllByRole('button')).toHaveLength(3);
+    const done = within(wideLane).getByRole('button', { name: /all day, done, On break/ });
+    expect(done).toHaveClass('is-done', 'is-on-break');
+    expect(within(wideLane).getAllByRole('button', { name: /not done, On break/ })).toHaveLength(2);
+    expect(container.querySelector('.planner-occurrence')).not.toBeInTheDocument();
+    expect(wideLane).not.toHaveTextContent(/Late|Conflict|null|1440/);
+  });
+
+  it.each(['habit', 'task'] as const)('opens an all-day %s once without creating or dragging', (kind) => {
+    const item = { ...occurrence, kind, isAllDay: true, startTime: null, durationMinutes: null };
+    const onOpen = vi.fn(); const onCreate = vi.fn(); const onReschedule = vi.fn();
+    const { container } = render(<PlannerSchedule dates={dates} selectedDate={dates[1]} todayKey={dates[1]} orientation="vertical" occurrences={[item]} isDone={() => true} onSelectDate={vi.fn()} onCreate={onCreate} onOpen={onOpen} onReschedule={onReschedule} />);
+    const pills = screen.getAllByRole('button', { name: /Deep work, all day.*done/ });
+    expect(pills).toHaveLength(2);
+    for (const pill of pills) {
+      expect(pill).toHaveClass('is-done');
+      expect(pill.querySelector('.status-mark--done')).toBeInTheDocument();
+      expect(pill).not.toHaveAttribute('draggable', 'true');
+      fireEvent.pointerDown(pill); fireEvent.pointerMove(pill); fireEvent.pointerUp(pill); fireEvent.click(pill);
+    }
+    expect(onOpen).toHaveBeenCalledTimes(2);
+    expect(onCreate).not.toHaveBeenCalled(); expect(onReschedule).not.toHaveBeenCalled();
+    expect(container.querySelector('.planner-occurrence')).not.toBeInTheDocument();
+    expect(container.querySelector('.planner-mobile-all-day')).not.toHaveTextContent(/null|1440|00:00/);
+  });
+
+  it.each([false, true])('keeps break habits readable with done=%s and hides late and conflict labels', (done) => {
+    const item = { ...occurrence, kind: 'habit' as const, isBreakDay: true };
+    const { container } = render(<PlannerSchedule dates={dates} selectedDate={dates[1]} todayKey={dates[1]} orientation="vertical" occurrences={[item]} isDone={() => done} lateDaysFor={() => 3} onSelectDate={vi.fn()} onCreate={vi.fn()} onOpen={vi.fn()} />);
+    const card = screen.getByRole('button', { name: /Deep work.*On break/ });
+    expect(card).toHaveClass('is-on-break');
+    expect(card.classList.contains('is-done')).toBe(done);
+    expect(card).not.toHaveAccessibleName(/late|conflict/i);
+    expect(container).not.toHaveTextContent(/Late|Conflict/);
   });
 });

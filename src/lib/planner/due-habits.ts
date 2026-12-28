@@ -1,7 +1,9 @@
+import { addCalendarDays, dateKeyFromTimestamp } from '@/lib/calendar-date';
+import { startOfMondayWeek } from '@/lib/habits/schedule-rules';
 import type { Habit } from '@/types/database';
-import type { PlannerBlock, PlannerOccurrence } from '@/types/planner';
+import type { PlannerBlock, PlannerOccurrence, PlannerTrayHabit } from '@/types/planner';
 
-interface SelectUnplannedDueHabitsInput {
+interface SelectPlannerHabitTrayInput {
   /** All visible habits (used to resolve any habit-block links). */
   habits: Habit[];
   /** Habits already computed as due on the selected date (may contain duplicates). */
@@ -12,36 +14,36 @@ interface SelectUnplannedDueHabitsInput {
   occurrences: PlannerOccurrence[];
   /** The date the planner is focused on. */
   selectedDateKey: string;
+  timeZone?: string;
   /** UTC weekday (0–6) of the selected date. Accepted for callers; occurrences already encode weekday. */
   weekday?: number;
 }
 
-/**
- * Returns the habits that are due on `selectedDateKey` but are NOT already planned as a habit
- * block on that day, deduplicated by id. A habit is considered planned when it has a habit-block
- * occurrence on the selected date — occurrences are used (not raw blocks) so cancelled/skipped
- * block exceptions correctly leave the habit in the Due list.
- */
-export function selectUnplannedDueHabits({ habits, dueHabits, blocks, occurrences, selectedDateKey }: SelectUnplannedDueHabitsInput): Habit[] {
-  // Habit blocks that actually occur on the selected day (skipped exceptions are already dropped
-  // from `occurrences`). Occurrence.sourceId is the block id for habit occurrences.
-  const plannedBlockIds = new Set(
-    occurrences.filter((occurrence) => occurrence.kind === 'habit' && occurrence.dateKey === selectedDateKey).map((occurrence) => occurrence.sourceId),
-  );
-  const plannedHabitIds = new Set(
-    blocks
-      .filter((block) => block.source_type === 'habit' && block.habit_id && plannedBlockIds.has(block.id))
-      .map((block) => block.habit_id as string),
-  );
-  void habits; // habits kept in the signature for callers/tests that resolve names; not needed here.
-
-  const seen = new Set<string>();
-  const result: Habit[] = [];
-  for (const habit of dueHabits) {
-    if (plannedHabitIds.has(habit.id)) continue;
-    if (seen.has(habit.id)) continue;
-    seen.add(habit.id);
-    result.push(habit);
+/** All eligible habits, due first, with plans retained and marked. Skipped occurrences do not count.
+ * Privacy filtering belongs to the caller: omit locked private habits from habits and dueHabits. */
+export function selectPlannerHabitTray({ habits, dueHabits, blocks, occurrences, selectedDateKey, timeZone = 'UTC' }: SelectPlannerHabitTrayInput): PlannerTrayHabit[] {
+  const weekStart = startOfMondayWeek(selectedDateKey);
+  const weekEnd = addCalendarDays(weekStart, 6);
+  const blockById = new Map(blocks.filter((block) => block.is_enabled && block.source_type === 'habit').map((block) => [block.id, block]));
+  const plannedOnDate = new Set<string>();
+  const plannedThisWeek = new Set<string>();
+  for (const occurrence of occurrences) {
+    if (occurrence.kind !== 'habit') continue;
+    const block = blockById.get(occurrence.sourceId);
+    if (!block?.habit_id) continue;
+    if (occurrence.dateKey === selectedDateKey) plannedOnDate.add(block.habit_id);
+    if (!block.is_one_off && occurrence.dateKey >= weekStart && occurrence.dateKey <= weekEnd) plannedThisWeek.add(block.habit_id);
   }
-  return result;
+  const eligible = new Map(habits.filter((habit) => habit.is_active && dateKeyFromTimestamp(habit.created_at, timeZone) <= selectedDateKey).map((habit) => [habit.id, habit]));
+  const dueIds = new Set(dueHabits.map((habit) => habit.id));
+  const seen = new Set<string>();
+  return [...dueHabits, ...habits].flatMap((candidate) => {
+    const habit = eligible.get(candidate.id);
+    if (!habit || seen.has(habit.id)) return [];
+    seen.add(habit.id);
+    const isPlannedOnDate = plannedOnDate.has(habit.id);
+    const isPlannedThisWeek = plannedThisWeek.has(habit.id);
+    return [{ ...habit, isDue: dueIds.has(habit.id), isPlannedOnDate, isPlannedThisWeek,
+      isPlanned: isPlannedOnDate || (habit.schedule_type === 'times_per_week' && isPlannedThisWeek) }];
+  });
 }

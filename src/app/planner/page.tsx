@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { PlannerWorkspace } from '@/components/planner/PlannerWorkspace';
 import { assertDateKey, dateKeyFromDate, startOfCalendarWeek } from '@/lib/calendar-date';
 import { loadPlannerWeekForUser } from '@/lib/planner/load-week';
-import { buildPlannerReminderCues } from '@/lib/planner/reminders';
+import { buildPlannerReminderCuesFromWeek } from '@/lib/planner/reminders';
 import { isPrivacyUnlocked } from '@/lib/privacy';
 import { createClient } from '@/lib/supabase/server';
 
@@ -31,7 +31,7 @@ async function PlannerPage({ searchParams }: { searchParams: Promise<{ date?: st
     loadPlannerWeekForUser({ supabase, userId, timeZone, includePrivate }, startOfCalendarWeek(selectedDate), selectedDate),
     loadPlannerPreferencesForUser(supabase, userId),
   ]);
-  const reminderCues = buildPlannerReminderCues(data.occurrences, data.timeZone);
+  const reminderCues = buildPlannerReminderCuesFromWeek(data);
   return <PlannerWorkspace initialData={data} reminderCues={reminderCues} todayKey={todayKey} initialOrientation={orientation} initialView={view} workingHours={{ start: preferences.workStart, end: preferences.workEnd }} autoResolve={preferences.autoResolve} />;
 }
 

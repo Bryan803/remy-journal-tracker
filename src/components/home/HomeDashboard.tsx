@@ -13,10 +13,11 @@ import { endBreakToday } from '@/actions/breaks';
 import { DayTaskList } from '@/components/day-tasks';
 import { HomeTasksCard } from '@/components/home/HomeTasksCard';
 import { ReminderCueStrip } from '@/components/planner/ReminderCueStrip';
-import { getHabitsDueOnDate } from '@/lib/habits/scheduling';
+import { getHabitDayScore } from '@/lib/habits/schedule-rules';
 import { isHabitCompletionComplete } from '@/lib/habits/status';
-import { dateKeyFromTimestamp, formatCalendarDateKey } from '@/lib/calendar-date';
-import { breakAwareDaysLate } from '@/lib/breaks';
+import { addCalendarDays, dateKeyFromTimestamp, formatCalendarDateKey } from '@/lib/calendar-date';
+import { useHomeBreakControls } from './useHomeBreakControls';
+import { breakDaySet, breakAwareDaysLate } from '@/lib/breaks';
 import { reminderWhenLabel } from '@/lib/notes/display';
 import type { CalendarRangeData } from '@/lib/calendar-range';
 import type { ListTask } from '@/lib/tasks/list';
@@ -119,12 +120,33 @@ export function HomeDashboard({
   );
   const breakSet = useMemo(() => new Set(homeBreakDays), [homeBreakDays]);
   const onBreakDay = breakSet.has(activeDate);
+  const breakControls = useHomeBreakControls({
+    day: activeDate, onBreak: onBreakDay,
+    covering: homeRange.breaks?.find((item) => item.start_date <= activeDate && item.end_date >= activeDate)
+      ?? (currentBreak && currentBreak.start_date <= activeDate && currentBreak.end_date >= activeDate ? currentBreak : undefined),
+    onChanged: (before, after) => {
+      const replaceDays = (days: readonly string[], start: string, end: string) => {
+        const removed = breakDaySet(before, start, end);
+        return [...new Set([...days.filter((day) => !removed.has(day)), ...breakDaySet(after, start, end)])].sort();
+      };
+      setLookbackBreakDays((days) => replaceDays(days, addCalendarDays(todayKey, -400), todayKey));
+      setHomeRange((range) => ({
+        ...range,
+        breakDays: replaceDays(range.breakDays ?? [], range.startDateKey, range.endDateKey),
+        breaks: [...(range.breaks ?? []).filter((item) => !before.some((old) => old.id === item.id)), ...after],
+      }));
+      setCurrentBreak((current) => after.find((item) => item.start_date <= todayKey && item.end_date >= todayKey)
+        ?? (current && !before.some((item) => item.id === current.id) ? current : null));
+      setCalendarRefreshKey((value) => value + 1);
+    },
+  });
+
   // Ending a break frees today onward; drop those days locally while the calendar reloads from the server.
   const handleBreakEnded = (ended: ActiveBreak) => {
     const freed = (day: string) => day < todayKey || day > ended.end_date;
     setCurrentBreak(null);
     setLookbackBreakDays((days) => days.filter(freed));
-    setHomeRange((range) => ({ ...range, breakDays: range.breakDays?.filter(freed) }));
+    setHomeRange((range) => ({ ...range, breakDays: range.breakDays?.filter(freed), breaks: range.breaks?.flatMap((item) => item.id !== ended.id ? [item] : item.start_date < todayKey ? [{ ...item, end_date: addCalendarDays(todayKey, -1) }] : []) }));
     setCalendarRefreshKey((value) => value + 1);
     // The card (and the button that opened its confirm) is gone: land on today's habits, now due again.
     // Done in an effect after the card has unmounted (see below), so the closing confirm's focus return to the
@@ -150,26 +172,29 @@ export function HomeDashboard({
     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   });
   const selectedHasJournal = homeRange.signalsByDate[activeDate]?.hasJournal ?? (activeDate === dateKey && hasJournalEntry);
-  const dueToday = useMemo(
-    () => getHabitsDueOnDate(homeRange.habits, activeDate, timeZone, breakSet),
-    [homeRange.habits, activeDate, timeZone, breakSet]
+  const dayScores = useMemo(
+    () => {
+      const byHabit = new Map(completions.filter((completion) => completion.completed_date === activeDate).map((completion) => [completion.habit_id, completion]));
+      return homeRange.habits.map((habit) => getHabitDayScore(habit, byHabit.get(habit.id), activeDate, timeZone, breakSet));
+    },
+    [homeRange.habits, activeDate, timeZone, breakSet, completions]
   );
   // A carried row (a carry-over habit's missed day, today only) is one more item to do today.
   const carriedRows = useCarriedHabitRows({ habits: homeRange.habits, lateHistory, completions, viewedDateKey: activeDate, todayKey, timeZone, breakSet });
-  const dueCount = dueToday.length + carriedRows.length;
+  const dueCount = dayScores.filter((score) => score.scheduled).length + carriedRows.length;
   const completedToday = useMemo(() => {
     const completionByKey = new Map(completions.map((completion) => [`${completion.habit_id}:${completion.completed_date}`, completion]));
     const habitById = new Map(homeRange.habits.map((habit) => [habit.id, habit]));
-    const doneDue = dueToday.filter((habit) => isHabitCompletionComplete(habit, completionByKey.get(`${habit.id}:${activeDate}`))).length;
+    const doneDue = dayScores.filter((score) => score.completed).length;
     const doneCarried = carriedRows.filter((row) => {
       const habit = habitById.get(row.habitId);
       return habit && isHabitCompletionComplete(habit, completionByKey.get(`${row.habitId}:${row.dateKey}`));
     }).length;
     return doneDue + doneCarried;
-  }, [dueToday, carriedRows, completions, activeDate, homeRange.habits]);
+  }, [dayScores, carriedRows, completions, homeRange.habits]);
 
   const completionLabel = onBreakDay
-    ? 'On break · habits are paused'
+    ? `On break${completedToday > 0 ? ` · ${completedToday} done` : ''}`
     : dueCount === 0
       ? 'A slow day, by design'
       : `${completedToday} of ${dueCount} habits complete`;
@@ -203,10 +228,10 @@ export function HomeDashboard({
 
   const habitsCard = (
     <Card padding="lg">
-      <div className="mb-2 flex items-center justify-between gap-3 px-1">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-3 px-1">
         <h2 data-home-habits-heading="" tabIndex={-1} className="text-lg font-semibold text-[var(--card-foreground)] focus:outline-none">Today’s habits</h2>
         {onBreakDay ? (
-          <span className="rounded-full bg-[var(--secondary)] px-2.5 py-1 text-xs font-semibold text-[var(--muted-foreground)]">On break</span>
+          <span className="rounded-full bg-[var(--secondary)] px-2.5 py-1 text-xs font-semibold text-[var(--muted-foreground)]">{completionLabel}</span>
         ) : (
           <span className="rounded-full bg-[var(--primary-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--success)] tabular-nums">
             {dueCount === 0 ? 'Open day' : `${completedToday}/${dueCount}`}
@@ -214,6 +239,7 @@ export function HomeDashboard({
         )}
       </div>
       <TodayHabitList
+        showBreakLine={!currentBreak}
         key={activeDate}
         habits={homeRange.habits as HabitWithCategory[]}
         completions={completions}
@@ -225,13 +251,10 @@ export function HomeDashboard({
         breakDays={homeBreakDays}
         completionStore={completionStore}
         hideMetWeeklyQuotas
+        plannedHabitIds={homeRange.plannedHabitIdsByDate?.[activeDate] ?? []}
         carriedRows={carriedRows}
       />
-      {!currentBreak && (
-        <div className="mt-1 px-1">
-          <Link href="/settings/breaks?add=1" className="interaction-target inline-flex min-h-11 items-center text-sm text-[var(--muted-foreground)] underline-offset-4 hover:text-[var(--card-foreground)] hover:underline">Take a break</Link>
-        </div>
-      )}
+      {breakControls.controls}
     </Card>
   );
 
@@ -295,7 +318,8 @@ export function HomeDashboard({
   ) : null;
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-1 py-3 sm:px-2 sm:py-6">
+    <div className="@container/home mx-auto w-full max-w-6xl [overflow-wrap:anywhere] px-1 py-3 sm:px-2 sm:py-6">
+      {breakControls.dialog}
       <section className="rounded-3xl bg-[var(--hero)] px-6 py-6 text-[var(--hero-foreground)] sm:px-8">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
@@ -314,7 +338,7 @@ export function HomeDashboard({
             {heroCaption && <p className="mt-2 text-xs font-medium text-[var(--hero-muted)]">— {heroCaption}</p>}
             <p className="mt-3 text-sm text-[var(--hero-muted)]">{completionLabel}</p>
           </div>
-          <Link href={`/journal/${activeDate}/edit`} className="interaction-target inline-flex min-h-11 w-fit shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-[var(--hero-action)] px-4 py-2.5 text-sm font-semibold text-[var(--hero-action-foreground)]">
+          <Link href={`/journal/${activeDate}/edit`} className="interaction-target inline-flex min-h-11 w-fit shrink-0 items-center max-w-full gap-2 rounded-xl bg-[var(--hero-action)] px-4 py-2.5 text-sm font-semibold text-[var(--hero-action-foreground)]">
             <PencilIcon className="h-4 w-4" />
             {selectedHasJournal ? 'Continue writing' : isToday ? 'Write today' : 'Write for this day'}
           </Link>
@@ -324,7 +348,7 @@ export function HomeDashboard({
       {currentBreak && <div className="mt-6"><HomeBreakCard activeBreak={currentBreak} todayKey={todayKey} onEnded={handleBreakEnded} /></div>}
 
       {/* Below xl: stacked hero → reminders → habits → day column → tasks. */}
-      <div className="mt-6 space-y-6 xl:hidden">
+      <div data-home-layout="stacked" className="mt-6 space-y-6 xl:@min-[52rem]/home:hidden">
         {reminderCards}
         {habitsCard}
         {dayColumn}
@@ -332,7 +356,7 @@ export function HomeDashboard({
       </div>
 
       {/* xl: two columns — left (wider) reminders/habits/tasks, right the day column. */}
-      <div className="mt-6 hidden gap-6 xl:grid xl:grid-cols-[minmax(0,1.6fr)_minmax(22rem,1fr)]">
+      <div data-home-layout="wide" className="mt-6 hidden gap-6 xl:@min-[52rem]/home:grid xl:grid-cols-[minmax(0,1.6fr)_minmax(22rem,1fr)]">
         <div className="space-y-6">
           {reminderCards}
           {habitsCard}
@@ -379,9 +403,9 @@ function HomeBreakCard({ activeBreak, todayKey, onEnded }: { activeBreak: Active
         <div className="min-w-0">
           <h2 id={headingId} className="text-lg font-semibold text-[var(--card-foreground)]">{until}</h2>
           {activeBreak.label && <p className="mt-0.5 break-words text-sm font-medium text-[var(--card-foreground)]">{activeBreak.label}</p>}
-          <p className="mt-1 text-sm text-[var(--muted-foreground)]">Habits are paused and nothing turns late while you’re away.</p>
+          <p className="mt-1 text-sm text-[var(--muted-foreground)]">On break. Nothing is due, but anything you do still counts.</p>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" onClick={() => setConfirming(true)}>End break</Button>
           <Link href="/settings/breaks" className={buttonClass('ghost', 'md')}>Manage breaks</Link>
         </div>

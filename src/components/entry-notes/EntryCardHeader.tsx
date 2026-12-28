@@ -13,7 +13,7 @@ export function NoteToggle({ hasNote, open, onToggle, controlsId }: { hasNote: b
       onClick={onToggle}
       aria-expanded={open}
       aria-controls={controlsId}
-      className="mt-0.5 shrink-0 text-[11px] font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded"
+      className="-my-3 min-h-11 min-w-11 shrink-0 text-[11px] font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded"
     >
       ✎ Note{hasNote ? ' •' : ''}
     </button>
