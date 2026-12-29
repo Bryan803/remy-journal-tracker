@@ -154,6 +154,7 @@ export default async function HabitDetailPage({ params }: PageProps) {
           completion={todayCompletion}
           dateKey={endDateKey}
           userId={userId}
+          history={completions}
         />
       </section>}
 

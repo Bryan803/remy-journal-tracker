@@ -17,15 +17,17 @@ interface TrackerHabitProps {
   flat?: boolean;
   /** Carried row: saves for `dateKey` (the missed day) through the late path. */
   late?: boolean;
+  /** Number trackers: the last logged value, shown as the empty field's placeholder. */
+  lastValue?: number | null;
 }
 
 // Flat rows drop the bordered card; the bordered card is kept elsewhere (e.g. habit detail).
 const shellClass = (flat: boolean) =>
   flat ? 'habit-row rounded-2xl border border-[var(--border)] p-3' : 'habit-row rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4';
 
-export function TrackerHabit({ habit, completion, dateKey, onUpdate, flat = false, late = false }: TrackerHabitProps) {
+export function TrackerHabit({ habit, completion, dateKey, onUpdate, flat = false, late = false, lastValue = null }: TrackerHabitProps) {
   if (habit.tracker_mode === 'number') {
-    return <NumberTrackerHabit habit={habit} completion={completion} dateKey={dateKey} onUpdate={onUpdate} flat={flat} late={late} />;
+    return <NumberTrackerHabit habit={habit} completion={completion} dateKey={dateKey} onUpdate={onUpdate} flat={flat} late={late} lastValue={lastValue} />;
   }
   return <ChoiceTrackerHabit habit={habit} completion={completion} dateKey={dateKey} onUpdate={onUpdate} flat={flat} late={late} />;
 }
@@ -63,7 +65,7 @@ function ChoiceTrackerHabit({ habit, completion: suppliedCompletion, dateKey, on
   );
 }
 
-function NumberTrackerHabit({ habit, completion: suppliedCompletion, dateKey, onUpdate, flat = false, late = false }: TrackerHabitProps) {
+function NumberTrackerHabit({ habit, completion: suppliedCompletion, dateKey, onUpdate, flat = false, late = false, lastValue = null }: TrackerHabitProps) {
   const { completion, isPending, saveError, save: saveCompletion, retry, updateNote } = useHabitCompletion(habit, suppliedCompletion, dateKey, onUpdate, late);
   const inputId = useId();
   const errorId = `${inputId}-error`;
@@ -82,7 +84,7 @@ function NumberTrackerHabit({ habit, completion: suppliedCompletion, dateKey, on
   return <div className={shellClass(flat)} aria-busy={isPending || undefined}>
     <div className="flex min-w-0 items-center gap-2"><StatusMark done={completion?.value !== null && completion?.value !== undefined} size={22} className="shrink-0" />{habit.categories && <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: habit.categories.color }} />}<span className="truncate font-medium">{habit.name}</span>{completion?.value !== null && completion?.value !== undefined && <span className="habit-done-pop ml-auto text-xs font-semibold text-[var(--muted-foreground)]">Logged</span>}</div>
     {habit.description && <p className="mt-1 text-sm text-[var(--muted-foreground)]">{habit.description}</p>}
-    <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end"><label htmlFor={inputId} className="min-w-0 flex-1 text-sm font-medium">Value{habit.target_unit && <span className="font-normal text-[var(--muted-foreground)]"> ({habit.target_unit})</span>}<input id={inputId} type="text" inputMode="decimal" value={value} onChange={(event) => { setValue(event.target.value); }} onBlur={() => setTouched(true)} aria-invalid={Boolean(touched && value && !valid)} aria-describedby={touched && value && !valid ? errorId : undefined} className="mt-1.5 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 tabular-nums" placeholder="0 or -1.5" /></label><Button type="submit" disabled={!valid || isPending} isLoading={isPending}>{isPending ? 'Saving…' : 'Save value'}</Button></form>
+    <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end"><label htmlFor={inputId} className="min-w-0 flex-1 text-sm font-medium">Value{habit.target_unit && <span className="font-normal text-[var(--muted-foreground)]"> ({habit.target_unit})</span>}<input id={inputId} type="text" inputMode="decimal" value={value} onChange={(event) => { setValue(event.target.value); }} onBlur={() => setTouched(true)} aria-invalid={Boolean(touched && value && !valid)} aria-describedby={touched && value && !valid ? errorId : undefined} className="mt-1.5 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 tabular-nums" placeholder={lastValue === null ? '0 or -1.5' : String(lastValue)} /></label><Button type="submit" disabled={!valid || isPending} isLoading={isPending}>{isPending ? 'Saving…' : 'Save value'}</Button></form>
     {touched && value && !valid && <p id={errorId} role="alert" className="mt-2 text-sm text-[var(--danger)]">Enter a signed decimal number, such as 0, -1.5, or +2.</p>}
     {saveError && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">Could not save. <button type="button" className="interaction-target min-h-11 font-semibold underline" onClick={retry}>Retry</button></p>}
     <div className="mt-3"><HabitEntryNote habitId={habit.id} habitName={habit.name} dateKey={dateKey} completion={completion} onUpdate={updateNote} /></div>

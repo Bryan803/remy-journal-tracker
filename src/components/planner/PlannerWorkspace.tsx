@@ -35,6 +35,7 @@ import { HabitTray } from './HabitTray';
 import { settled, type ConflictTools, type TouchedBlock, Field, useDurationField, unchangedSaved, ConflictNotice } from './PlannerEditorFields';
 import { autoMoveClearedEvent, EMPTY_AUTO_NOTICE, joinTitles, mergeAutoNotice, STALE_UNDO_ERROR, unmovedClashLabel, type PlannerAutoMove, type PlannerAutoNotice, type PlannerAutoStuck } from '@/lib/planner/auto-resolve-notice';
 import { plannerBlockDoneCheck, plannerHabitCompletionKey } from '@/lib/planner/block-status';
+import { carriedCountValue } from '@/lib/habits/previous-values';
 import { findDraftConflicts } from '@/lib/planner/conflicts';
 import { DEFAULT_PLANNER_WORKING_HOURS, type PlannerWorkingHours } from '@/lib/planner/free-slots';
 import { PLANNER_ZOOM_HOUR_HEIGHT, PLANNER_ZOOM_LABELS, PLANNER_ZOOM_LEVELS } from '@/lib/planner/zoom';
@@ -207,7 +208,7 @@ export function PlannerWorkspace({ initialData, reminderCues, todayKey, initialO
       // A failed completions read leaves the state unknown: no mark, so a log can't overwrite a real value.
       if (!habit || !habitCompletions) return null;
       const completion = habitCompletions[plannerHabitCompletionKey(habit.id, occurrence.dateKey)];
-      return <HabitBlockControl key={occurrence.occurrenceKey} habit={habit} dateKey={occurrence.dateKey} todayKey={todayKey} completion={completion} onDone={() => router.refresh()} />;
+      return <HabitBlockControl key={occurrence.occurrenceKey} habit={habit} dateKey={occurrence.dateKey} todayKey={todayKey} completion={completion} carriedValue={carriedCountValue(habit, Object.values(habitCompletions), occurrence.dateKey)} onDone={() => router.refresh()} />;
     };
   }, [initialData, todayKey, router]);
 

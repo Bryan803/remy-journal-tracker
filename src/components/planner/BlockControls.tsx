@@ -119,9 +119,9 @@ type HabitLocal = { done: boolean; value: number };
  * arrives. No completion shows as not done. Yes/no habits toggle; count habits and number trackers log through
  * a stepper; every other type shows its status read-only.
  */
-export function HabitBlockControl({ habit, dateKey, todayKey, completion, onDone }: { habit: Habit; dateKey: string; todayKey: string; completion: PlannerHabitCompletion | undefined; onDone: () => void }) {
+export function HabitBlockControl({ habit, dateKey, todayKey, completion, carriedValue = 0, onDone }: { habit: Habit; dateKey: string; todayKey: string; completion: PlannerHabitCompletion | undefined; /** See carriedCountValue. */ carriedValue?: number; onDone: () => void }) {
   const serverDone = completion?.done ?? false;
-  const serverValue = completion?.value ?? 0;
+  const serverValue = completion?.value ?? carriedValue;
   const { local, setLocal, saving, runSave } = useServerSeededState<HabitLocal>(`${serverDone}|${serverValue}`, () => ({ done: serverDone, value: serverValue }));
   const [draft, setDraft] = useState(local.value);
   const [error, setError] = useState<string | null>(null);
