@@ -8,6 +8,7 @@ import { isHabitCompletionComplete } from '@/lib/habits/status';
 import { habitDaysLate, habitLatenessHistoryStart } from '@/lib/habits/lateness';
 import { mergeCompletionHistory, type CarriedRow } from '@/lib/habits/carried-rows';
 import { getCarryOverDateKey } from '@/lib/habits/carry-over';
+import { carriedCountValue, lastTrackerValue } from '@/lib/habits/previous-values';
 import { currentOnTimeStreak, type OnTimeStreak } from '@/lib/stats/calculations';
 import { breakAwareDaysLate } from '@/lib/breaks';
 import { calendarDaysBetween, dateKeyFromTimestamp, formatCalendarDateKey } from '@/lib/calendar-date';
@@ -155,8 +156,8 @@ export function TodayHabitList({ plannedHabitIds, showBreakLine = true, habits, 
     let control;
     switch (habit.type) {
       case 'yes_no': control = <YesNoHabit {...props} />; break;
-      case 'tracker': control = <TrackerHabit {...props} />; break;
-      case 'count': control = <CountHabit {...props} />; break;
+      case 'tracker': control = <TrackerHabit {...props} lastValue={lastTrackerValue(habit, history ?? localCompletions, rowDateKey)} />; break;
+      case 'count': control = <CountHabit {...props} carriedValue={carriedCountValue(habit, history ?? localCompletions, rowDateKey)} />; break;
       case 'timed': control = <TimedHabit {...props} />; break;
       case 'time': control = <TimeHabit {...props} />; break;
       case 'input': control = <InputHabit {...props} userId={userId} />; break;

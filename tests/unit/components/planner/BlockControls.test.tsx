@@ -76,6 +76,12 @@ describe('HabitBlockControl (block editor)', () => {
     expect(isDone()).toBe(true);
   });
 
+  it('opens the stepper at the count carried from earlier in the week', () => {
+    render(<HabitBlockControl habit={habit({ type: 'count', target_value: 80, schedule_type: 'times_per_week', schedule_config: { times: 1 } })} dateKey={TODAY} todayKey={TODAY} completion={undefined} carriedValue={20} onDone={vi.fn()} />);
+    fireEvent.click(logButton());
+    expect(screen.getByRole('textbox', { name: 'Read value' })).toHaveValue('20');
+  });
+
   it('shows a partial count as not done and opens the stepper at the logged value', () => {
     renderHabit({ habit: habit({ type: 'count', target_value: 8, target_unit: 'glasses' }), completion: completion({ value: 3, done: false }) });
     expect(isDone()).toBe(false);

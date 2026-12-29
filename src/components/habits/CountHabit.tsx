@@ -16,11 +16,13 @@ interface CountHabitProps {
   flat?: boolean;
   /** Carried row: saves for `dateKey` (the missed day) through the late path. */
   late?: boolean;
+  /** Shown while this day has no number of its own (see carriedCountValue). */
+  carriedValue?: number;
 }
 
-export function CountHabit({ habit, completion: suppliedCompletion, dateKey, onUpdate, flat = false, late = false }: CountHabitProps) {
+export function CountHabit({ habit, completion: suppliedCompletion, dateKey, onUpdate, flat = false, late = false, carriedValue = 0 }: CountHabitProps) {
   const { completion, isPending, saveError, save, retry, updateNote } = useHabitCompletion(habit, suppliedCompletion, dateKey, onUpdate, late);
-  const currentValue = completion?.value ?? 0;
+  const currentValue = completion?.value ?? carriedValue;
   const targetValue = habit.target_value ?? 1;
   const step = habit.increment_step ?? 1;
   const isCompleted = currentValue >= targetValue;
